@@ -124,7 +124,7 @@
   padding-block: 118px 62vh;
 }
 .stock-text {
-  width: min(100%, 600px);
+  width: min(100%, 600px, max(46vw, 390px));
 }
 .stock h2,
 .stock .h2 {
@@ -287,13 +287,15 @@
   mask: linear-gradient(#000 70%, transparent 82%);
 }
 .gives h2 {
-  max-width: 11ch;
+  width: min(100%, 54vw);
   margin: -0.4em 0 0.4em auto;
   font-size: clamp(3rem, 8.6vw, 8.4rem);
 }
 .gives .lead {
+  width: min(100%, 54vw);
+  max-width: none;
   margin-left: auto;
-  max-width: 48ch;
+  padding-right: 6vw;
 }
 
 .update {
@@ -531,11 +533,11 @@
     max-width: none;
     margin: -14% 0 0 -30%;
   }
-  .gives h2 {
-    margin-left: 0;
-  }
+  .gives h2,
   .gives .lead {
+    width: 100%;
     margin-left: 0;
+    padding-right: 0;
   }
   .try {
     border-radius: 32px;

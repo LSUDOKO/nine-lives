@@ -1,4 +1,6 @@
+/* The replay arrives after the page. The height keeps the footer from jumping. */
 .runs {
+  min-height: 150dvh;
   padding-block: 128px 0;
 }
 .runs h1 {
