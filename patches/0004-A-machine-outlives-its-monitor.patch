@@ -11,7 +11,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/lives/alloc.rs           | 106 ++++++
  worker/vmm/src/lives/book.rs            | 260 +++++++++++++
  worker/vmm/src/lives/heir.rs            | 309 ++++++++++++++++
- worker/vmm/src/lives/keeper.rs          | 471 ++++++++++++++++++++++++
+ worker/vmm/src/lives/keeper.rs          | 473 ++++++++++++++++++++++++
  worker/vmm/src/lives/mod.rs             | 202 ++++++++++
  worker/vmm/src/lives/snapshot.rs        | 156 ++++++++
  worker/vmm/src/lives/sys.rs             | 319 ++++++++++++++++
@@ -27,7 +27,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/vm/virtio/net.rs         |  12 +
  worker/vmm/src/vm/virtio/tap.rs         |  31 ++
  worker/vmm/src/vm/virtio/vhost_user.rs  |  30 ++
- 22 files changed, 2301 insertions(+), 40 deletions(-)
+ 22 files changed, 2303 insertions(+), 40 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -846,10 +846,10 @@ index 000000000..26e8574ca
 +}
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 new file mode 100644
-index 000000000..548515b13
+index 000000000..47bf54967
 --- /dev/null
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -0,0 +1,471 @@
+@@ -0,0 +1,473 @@
 +//! The keeper: the process that a machine's monitor leaves behind when it dies.
 +//!
 +//! It is made with `clone(CLONE_VM | CLONE_FILES)` and is no thread of the
@@ -884,7 +884,7 @@ index 000000000..548515b13
 +/// So many lives in a row that each lasted less than [`SHORT`] are the end:
 +/// what kills the monitor then is most likely the machine itself.
 +const LIVES: usize = 9;
-+const SHORT: u64 = 1_000_000_000;
++const SHORT: u64 = 250_000_000;
 +/// The deaths that are remembered one by one; those before are only counted.
 +const REMEMBERED: usize = 64;
 +/// How long a new monitor has to take the machine on before it is given up.
@@ -1123,6 +1123,7 @@ index 000000000..548515b13
 +    let envelope = proto::Envelope::decode(envelope).context("the journal cannot be read")?;
 +    anyhow::ensure!(envelope.busy.is_some(), "it was not started yet");
 +    let (state, unserved, regions) = super::snapshot::take(machine, &envelope)?;
++    let read = sys::now();
 +    deaths.push(proto::Death {
 +        pid: pid(),
 +        at: died,
@@ -1157,7 +1158,7 @@ index 000000000..548515b13
 +            sys::close(descriptor);
 +        }
 +    });
-+    let read = sys::now();
++    let closed = sys::now();
 +    let program = PROGRAM
 +        .get()
 +        .context("the monitor's program is not known")?;
@@ -1176,10 +1177,11 @@ index 000000000..548515b13
 +        match hand_over(program, file, &heirloom, &handed) {
 +            Ok(successor) => {
 +                sys::say(&format!(
-+                    "virtax-keeper: monitor {} {}; its machine was read in {} us, and monitor {successor} has it {} us after\n",
++                    "virtax-keeper: monitor {} {}; its machine was read in {} us, what served it closed in {} us, and monitor {successor} has it {} us after\n",
 +                    pid(),
 +                    if renewed { "made way" } else { "died" },
 +                    (read - died) / 1000,
++                    (closed - read) / 1000,
 +                    (sys::now() - died) / 1000,
 +                ));
 +                return Ok(());
@@ -1307,10 +1309,10 @@ index 000000000..548515b13
 +    fn only_short_lives_in_a_row_are_counted() {
 +        let died = 100_000 * 1_000_000;
 +        assert_eq!(short_lives(&[], died), 0);
-+        assert_eq!(short_lives(&[death(99_500)], died), 1);
++        assert_eq!(short_lives(&[death(99_800)], died), 1);
 +        assert_eq!(short_lives(&[death(90_000)], died), 0);
-+        // 98.0 to 98.5 was short, and 95 to 98 before it was not.
-+        let deaths = [death(95_000), death(98_000), death(98_500), death(99_300)];
++        // 99.6 to 99.7 was short, and 95 to 99.6 before it was not.
++        let deaths = [death(95_000), death(99_600), death(99_700), death(99_900)];
 +        assert_eq!(short_lives(&deaths, died), 3);
 +    }
 +
