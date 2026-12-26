@@ -31,6 +31,24 @@
   z-index: 2;
 }
 
+/* Without the scene there is one picture behind the hero, and the rest reads as a plain page. */
+.still .stage-view {
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 0;
+}
+.still .stage-view img {
+  mask: linear-gradient(#000 72%, transparent);
+}
+.still .stock {
+  gap: 72px;
+  padding-block: var(--band) 0;
+}
+.still .steps {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 56px var(--gap);
+}
+
 /* Hero */
 .hero {
   display: grid;

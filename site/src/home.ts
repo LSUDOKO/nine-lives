@@ -104,8 +104,9 @@ async function startScene() {
   const { LifeScene } = await import("./scene/scene.ts");
   await document.fonts.ready;
   const life = new LifeScene(canvas);
-  life.bendHeading($(".hero h1"));
-  life.render(0);
+  const bent = life.bendHeading($(".hero h1"));
+  await life.prepare();
+  $(".hero h1").classList.toggle("in-scene", bent);
   document.documentElement.classList.add("ready");
   scrollStory(life);
   let near = false;
@@ -124,12 +125,15 @@ const idle = new Promise<void>((done) => {
   else addEventListener("load", () => done(), { once: true });
 });
 await idle;
+let scene = false;
 if (moving && document.createElement("canvas").getContext("webgl2")) {
-  await startScene().catch((error: unknown) => {
+  scene = await startScene().then(() => true).catch((error: unknown) => {
     document.documentElement.classList.remove("ready");
     $(".hero h1").classList.remove("in-scene");
     console.warn("The 3D scene did not start. The page shows a still picture.", error);
+    return false;
   });
 }
+document.documentElement.classList.toggle("still", !scene);
 drawThread($("[data-thread]"), moving);
 ScrollTrigger.refresh();
