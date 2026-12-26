@@ -14,7 +14,7 @@ if ! [ -x out/virtax-vmm ]; then
     mkdir -p out
     from=https://github.com/LSUDOKO/nine-lives/releases/latest/download
     curl -fsSL "$from/virtax-vmm" -o out/virtax-vmm.part
-    curl -fsSL "$from/SHA256SUMS" | sed 's/virtax-vmm$/out\/virtax-vmm.part/' | sha256sum --check --quiet
+    curl -fsSL "$from/SHA256SUMS" | sed -n 's/virtax-vmm$/out\/virtax-vmm.part/p' | sha256sum --check --quiet
     chmod +x out/virtax-vmm.part
     mv out/virtax-vmm.part out/virtax-vmm
 fi
