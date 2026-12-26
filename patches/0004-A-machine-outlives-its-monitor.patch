@@ -20,7 +20,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/orders.rs                | 135 ++++--
  worker/vmm/src/storage.rs               |  45 +-
  worker/vmm/src/vm/arch/x86_64/legacy.rs |   3 +
- worker/vmm/src/vm/arch/x86_64/state.rs  |  60 ++-
+ worker/vmm/src/vm/arch/x86_64/state.rs  |  66 ++-
  worker/vmm/src/vm/hotplug.rs            |  40 +-
  worker/vmm/src/vm/mod.rs                |  36 +-
  worker/vmm/src/vm/pci.rs                |  71 ++-
@@ -33,7 +33,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/vm/virtio/tap.rs         |  35 ++
  worker/vmm/src/vm/virtio/vhost_user.rs  |  33 ++
  worker/vmm/src/vm/virtio/vsock/mod.rs   |   9 +-
- 28 files changed, 2936 insertions(+), 83 deletions(-)
+ 28 files changed, 2942 insertions(+), 83 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -2830,7 +2830,7 @@ index e3edefd32..a2f52b7c2 100644
      }
  }
 diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
-index 675c733f3..a89a38371 100644
+index 675c733f3..50d56d86e 100644
 --- a/worker/vmm/src/vm/arch/x86_64/state.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/state.rs
 @@ -2,7 +2,7 @@ use anyhow::Context;
@@ -2851,19 +2851,22 @@ index 675c733f3..a89a38371 100644
      step("events");
      Ok(saved::Processor {
          cpuid: cpuid.as_slice().iter().map(bytes).collect(),
-@@ -186,6 +186,19 @@ pub fn read_processor(
+@@ -186,6 +186,22 @@ pub fn read_processor(
      })
  }
  
 +const NMI: u8 = 2;
 +
-+/// On an AMD host KVM may say an NMI whose delivery an exit cut short as an
-+/// injected exception of the NMI's vector, which it then refuses to take back.
-+/// It is said as what it is: an NMI to be injected again.
++/// KVM may say an NMI whose delivery an exit cut short as an injected exception
++/// of the NMI's vector, which it then refuses to take back. It is said as what
++/// it is: an NMI to be injected again. NMIs are not blocked by one that was not
++/// delivered, and an Intel processor is not entered with one to inject while
++/// they are.
 +fn as_kvm_takes(mut events: kvm_vcpu_events) -> kvm_vcpu_events {
 +    if events.exception.injected != 0 && events.exception.nr == NMI {
 +        events.exception = Default::default();
 +        events.nmi.injected = 1;
++        events.nmi.masked = 0;
 +    }
 +    events
 +}
@@ -2871,7 +2874,7 @@ index 675c733f3..a89a38371 100644
  fn entries(saved: &saved::Processor) -> anyhow::Result<Vec<kvm_cpuid_entry2>> {
      saved
          .cpuid
-@@ -276,16 +289,22 @@ pub fn restore_processor(
+@@ -276,16 +292,22 @@ pub fn restore_processor(
      vcpu.set_cpuid2(&cpuid)
          .context("this host does not take the machine's CPUID")?;
      count_as(vcpu, saved)?;
@@ -2900,7 +2903,7 @@ index 675c733f3..a89a38371 100644
      let mut msrs: Vec<_> = saved
          .msrs
          .iter()
-@@ -302,7 +321,9 @@ pub fn restore_processor(
+@@ -302,7 +324,9 @@ pub fn restore_processor(
      });
      for chunk in msrs.chunks(CHUNK) {
          let wrapped = Msrs::from_entries(chunk).map_err(|error| anyhow::anyhow!("{error:?}"))?;
@@ -2911,22 +2914,25 @@ index 675c733f3..a89a38371 100644
          if let Some(refused) = chunk.get(written) {
              anyhow::bail!(
                  "this host does not take the machine's MSR {:#x}",
-@@ -310,7 +331,13 @@ pub fn restore_processor(
+@@ -310,7 +334,16 @@ pub fn restore_processor(
              );
          }
      }
 -    vcpu.set_vcpu_events(&read(&saved.events, "pending events")?)?;
-+    vcpu.set_vcpu_events(&read(&saved.events, "pending events")?)
-+        .with_context(|| {
-+            format!(
-+                "this host does not take the pending events {:02x?}",
-+                saved.events
-+            )
-+        })?;
++    let events: kvm_vcpu_events = read(&saved.events, "pending events")?;
++    if events.nmi.injected != 0 {
++        tracing::info!("a processor is given an NMI again that it had not taken whole");
++    }
++    vcpu.set_vcpu_events(&events).with_context(|| {
++        format!(
++            "this host does not take the pending events {:02x?}",
++            saved.events
++        )
++    })?;
      Ok(())
  }
  
-@@ -373,6 +400,19 @@ mod tests {
+@@ -373,6 +406,19 @@ mod tests {
          }
      }
  
@@ -2940,7 +2946,7 @@ index 675c733f3..a89a38371 100644
 +        events.nmi.masked = 1;
 +        let taken = as_kvm_takes(events);
 +        assert_eq!(taken.exception, Default::default());
-+        assert_eq!((taken.nmi.injected, taken.nmi.masked), (1, 1));
++        assert_eq!((taken.nmi.injected, taken.nmi.masked), (1, 0));
 +    }
 +
      #[test]
