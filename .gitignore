@@ -7,3 +7,7 @@ dist/
 .virtax/
 .jury/
 .worktrees/
+/out/
+/.build/
+/kills*.json
+/logs/

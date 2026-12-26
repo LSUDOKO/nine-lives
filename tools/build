@@ -1,0 +1,41 @@
+#!/bin/bash
+# Builds virtax's monitor with Nine Lives from virtax's own source:
+#   tools/build         puts it at out/virtax-vmm
+#   tools/build test    runs the monitor's own tests on it as well
+# It needs git, curl, make, gcc, rustup and the headers of a kernel, as virtax
+# itself does. Everything else is fetched into .build/ and checked.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. tools/release
+build=$PWD/.build
+source=$build/virtax
+mkdir -p "$build" out
+
+if ! [ -x "$build/zig/zig" ]; then
+    name=zig-x86_64-linux-$ZIG
+    for from in https://pkg.hexops.org/zig https://zig.chainsafe.dev "https://ziglang.org/download/$ZIG"; do
+        curl -fsSL --retry 2 --max-time 300 -o "$build/zig.tar.xz" "$from/$name.tar.xz" &&
+            echo "$ZIG_SHA256  $build/zig.tar.xz" | sha256sum --check --quiet && break
+        rm -f "$build/zig.tar.xz"
+    done
+    mkdir -p "$build/zig"
+    tar -xJf "$build/zig.tar.xz" -C "$build/zig" --strip-components=1
+    rm "$build/zig.tar.xz"
+fi
+export PATH=$build/zig:$PATH
+
+[ -d "$source/.git" ] || git clone -q --depth 1 --branch "v$VIRTAX_RELEASE" https://github.com/boxd-sh/virtax.git "$source"
+cd "$source"
+[ "$(git rev-parse "v$VIRTAX_RELEASE^{commit}")" = "$VIRTAX_COMMIT" ] || { echo "virtax v$VIRTAX_RELEASE is not the commit it was" >&2; exit 1; }
+git checkout -q --force --detach "$VIRTAX_COMMIT"
+git clean -qfd
+git -c user.name=nine-lives -c user.email=nine-lives@localhost am -q ../../patches/*.patch
+
+export CARGO_TARGET_DIR=$build/target CARGO_INCREMENTAL=0
+export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+export VIRTAX_RELEASE VIRTAX_COMMIT
+cargo build --release --locked --package virtax-vmm
+[ "${1:-}" != test ] || cargo test --release --locked --package virtax-vmm --lib
+install -m 755 "$CARGO_TARGET_DIR/release/virtax-vmm" ../../out/virtax-vmm
+cd ../..
+sha256sum out/virtax-vmm
