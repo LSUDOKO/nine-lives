@@ -3,13 +3,28 @@
   <head>
     <!-- head -->
     <script type="module" src="/src/site.ts"></script>
+    <script type="module" src="/src/docs.ts"></script>
   </head>
   <body>
     <!-- part nav -->
-    <main id="main" class="wrap band">
+    <main id="main" class="docs wrap">
       <h1 class="chrome">Docs</h1>
-      <p class="lead">Lead text for Docs.</p>
-      <p><a class="btn btn-ember glass" href="/how">Kill the monitor<span class="lamp"><!-- icon arrow-right --></span></a> <a class="btn glass" href="/how">How it works<span class="lamp"><!-- icon arrow-right --></span></a></p>
+      <div class="docs-grid">
+        <nav class="toc" aria-label="On this page">
+          <a href="#install">Install</a>
+          <a href="#commands">Commands</a>
+          <a href="#proof">Run the proof</a>
+          <a href="#limits">Limits</a>
+          <a href="#data">The runs file</a>
+        </nav>
+        <div class="doc">
+          <section id="install" aria-labelledby="install-title"><h2 id="install-title">Install</h2><!-- md install --></section>
+          <section id="commands" aria-labelledby="commands-title"><h2 id="commands-title">Commands</h2><!-- md commands --></section>
+          <section id="proof" aria-labelledby="proof-title"><h2 id="proof-title">Run the proof</h2><!-- md proof --></section>
+          <section id="limits" aria-labelledby="limits-title"><h2 id="limits-title">Limits</h2><!-- md limits --></section>
+          <section id="data" aria-labelledby="data-title"><h2 id="data-title">The runs file</h2><!-- md runs-file --></section>
+        </div>
+      </div>
     </main>
     <!-- part foot -->
   </body>
