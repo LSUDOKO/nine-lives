@@ -47,6 +47,7 @@ def main():
         assert bool(list(keepers(monitor))) == (which == "nine")
         seen[which].append(said)
         print(which, said, flush=True)
+        vx("machine", "stop", machine, "--force")
         vx("machine", "remove", machine, "--disks", "all")
     table = {key: {which: statistics.median(one[key] for one in all_of) for which, all_of in seen.items()} for key in seen["nine"][0]}
     for key, row in table.items():
