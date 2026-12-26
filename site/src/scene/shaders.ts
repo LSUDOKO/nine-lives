@@ -40,7 +40,7 @@ export const glass = {
   fragment: /* glsl */ `
     uniform sampler2D uBehind;
     uniform vec2 uScreen;
-    uniform float uBend, uLampY, uFade;
+    uniform float uBend, uLampY, uFade, uShine;
     varying vec3 vN, vP, vLocal;
     varying vec4 vLight;
     ${NOISE}
@@ -65,7 +65,7 @@ export const glass = {
       vec3 c = behind * (.97 - rim * .8);
       c += through * rim * .2;
       c += vec3(1., .86, .74) * pow(1. - facing, 7.) * (.3 + .5 * smoothstep(-.4, .9, N.y));
-      c += mirror * (.03 + rim * .9);
+      c += mirror * uShine * (.03 + rim * .9);
       c += vLight.rgb * vLight.a * near * (.1 + rim * 1.1);
       gl_FragColor = vec4((1. - exp(-c * 1.25)) * uFade, 1.);
       #include <colorspace_fragment>
@@ -74,7 +74,7 @@ export const glass = {
   `,
   /** The far wall of each vessel. It only adds light, so it needs no sorting. */
   back: /* glsl */ `
-    uniform float uLampY, uFade;
+    uniform float uLampY, uFade, uShine;
     varying vec3 vN, vP, vLocal;
     varying vec4 vLight;
     ${STUDIO}
@@ -84,7 +84,7 @@ export const glass = {
       float rim = pow(1. - clamp(dot(-V, N), 0., 1.), 2.2);
       vec3 lampAt = vLocal - vec3(0., uLampY, 0.);
       float near = 1. / (.5 + dot(lampAt, lampAt) * 9.);
-      vec3 c = studio(reflect(V, N), .06) * (.02 + rim * .55) + vLight.rgb * vLight.a * near * (.06 + rim * .6);
+      vec3 c = studio(reflect(V, N), .06) * uShine * (.02 + rim * .55) + vLight.rgb * vLight.a * near * (.06 + rim * .6);
       gl_FragColor = vec4(c * uFade, 1.);
       #include <colorspace_fragment>
       gl_FragColor.rgb *= .55;
@@ -103,7 +103,7 @@ export const cells = {
       float page = step(.6, fract(aSeed * 7.31 + floor(uClock * .9 + aSeed * 5.) * .381));
       vOn = page * (.35 + .65 * smoothstep(-.2, 1., beat));
       vLost = smoothstep(aSeed * .55, aSeed * .55 + .45, uLost);
-      vec3 p = position * (.72 + vOn * .4) * (1. - vLost * .55) + aCell * .2;
+      vec3 p = position * (.72 + vOn * .4) * (1. - vLost) + aCell * .2;
       p.y -= vLost * vLost * (1.1 + aSeed * 1.2);
       p.xz += aCell.xz * vLost * vLost * .16;
       vec3 n = normalize(mat3(modelMatrix) * normal);

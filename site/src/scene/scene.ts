@@ -49,14 +49,16 @@ type Shot = { at: [number, number, number]; look: [number, number, number]; fov:
 
 const WIDE: Shot[] = [
   { at: [0.7, 2.75, 11], look: [-1.35, 1.5, 0], fov: 33 },
-  { at: [-2.6, 1.7, 7.6], look: [-1.75, 1.12, 0], fov: 33 },
-  { at: [1.7, 2.3, 7.8], look: [-1.55, 1.05, 0], fov: 33 },
+  { at: [-1.1, 2.5, 10.4], look: [1.95, 2.0, 0], fov: 33 },
+  { at: [1.4, 2.7, 9.9], look: [-1.75, 1.95, 0], fov: 33 },
 ];
 const TALL: Shot[] = [
-  { at: [0.2, 3.1, 11.8], look: [0, 0.85, 0], fov: 40 },
-  { at: [-1.6, 2, 9.4], look: [0, -0.35, 0], fov: 40 },
-  { at: [1.2, 2.7, 9.6], look: [0, -0.35, 0], fov: 40 },
+  { at: [0.3, 3.3, 13.6], look: [0, 0.72, 0], fov: 40 },
+  { at: [-1.4, 3.2, 12], look: [0, 2.75, 0], fov: 40 },
+  { at: [1, 3.4, 11.6], look: [0, 2.6, 0], fov: 40 },
 ];
+/** Where the burning lamp stands, as an angle from the front of the ring. */
+const FRONT = { wide: 0.6, tall: 0.24 };
 
 const RING = 2.85;
 const CORE_Y = 1.36;
@@ -151,11 +153,11 @@ export class LifeScene {
     const coreShape = new RoundedBoxGeometry(1.62, 1.62, 1.62, 5, 0.32);
     coreShape.setAttribute("aLight", new InstancedBufferAttribute(new Float32Array(4), 4));
 
-    const glassMaterial = (side: typeof FrontSide | typeof BackSide, lampY: number, bend: number, fade: number) =>
+    const glassMaterial = (side: typeof FrontSide | typeof BackSide, lampY: number, bend: number, fade: number, shine = 1) =>
       new ShaderMaterial({
         vertexShader: shader.glass.vertex,
         fragmentShader: side === FrontSide ? shader.glass.fragment : shader.glass.back,
-        uniforms: { ...this.u, uBehind: fade < 1 ? { value: this.blank } : this.u.uBehind, uBend: { value: bend }, uLampY: { value: lampY }, uFade: { value: fade } },
+        uniforms: { ...this.u, uBehind: fade < 1 ? { value: this.blank } : this.u.uBehind, uBend: { value: bend }, uLampY: { value: lampY }, uFade: { value: fade }, uShine: { value: shine } },
         side,
         depthWrite: side === FrontSide,
         blending: side === FrontSide ? NormalBlending : AdditiveBlending,
@@ -190,10 +192,10 @@ export class LifeScene {
       }));
       place(core, lattice, base, 0);
       if (parent === world) {
-        const shell = new InstancedMesh(coreShape, glassMaterial(FrontSide, 0, 0.06, fade), 1);
+        const shell = new InstancedMesh(coreShape, glassMaterial(FrontSide, 0, 0.06, fade, 0.3), 1);
         shell.setMatrixAt(0, new Object3D().matrix);
         place(core, shell, base + 5, 1);
-        const shellBack = new InstancedMesh(coreShape, glassMaterial(BackSide, 0, 0, fade), 1);
+        const shellBack = new InstancedMesh(coreShape, glassMaterial(BackSide, 0, 0, fade, 0.3), 1);
         shellBack.setMatrixAt(0, new Object3D().matrix);
         place(core, shellBack, base + 1, 0);
       }
@@ -355,15 +357,18 @@ export class LifeScene {
     if (!this.running) this.render(0);
   }
 
+  private get tall() {
+    return this.size.x / this.size.y < 0.9;
+  }
+
   private aim(dt: number) {
-    const tall = this.size.x / this.size.y < 0.9;
-    const shots = tall ? TALL : WIDE;
+    const shots = this.tall ? TALL : WIDE;
     const i = Math.min(shots.length - 2, Math.floor(this.view.shot));
     const t = this.view.shot - i;
     const a = shots[i]!;
     const b = shots[i + 1]!;
     const mix = (n: 0 | 1 | 2, key: "at" | "look") => a[key][n] + (b[key][n] - a[key][n]) * t;
-    const wide = tall ? 1 : Math.max(1, 1.5 / (this.size.x / this.size.y));
+    const wide = this.tall ? 1 : Math.max(1, 1.5 / (this.size.x / this.size.y));
     this.lean.lerp(this.pointer, 1 - Math.exp(-dt * 3));
     this.camera.fov = a.fov + (b.fov - a.fov) * t;
     this.camera.aspect = this.size.x / this.size.y;
@@ -373,12 +378,23 @@ export class LifeScene {
   }
 
   private lampAngle(i: number) {
-    return ((i - this.spin) / LIVES) * Math.PI * 2 + 0.52;
+    return ((this.spin - i) / LIVES) * Math.PI * 2 + (this.tall ? FRONT.tall : FRONT.wide);
   }
 
   private spot(i: number, y: number, out = new Vector3()) {
     const a = this.lampAngle(i);
     return out.set(Math.sin(a) * RING, y * LAMP, Math.cos(a) * RING);
+  }
+
+  /** True when a point of the page lies on the lamp that burns. */
+  isOnActiveLamp(x: number, y: number) {
+    const box = this.canvas.getBoundingClientRect();
+    const low = this.spot(this.active, 0).project(this.camera);
+    const high = this.spot(this.active, 1.46).project(this.camera);
+    const toX = (n: number) => box.left + ((n + 1) / 2) * box.width;
+    const toY = (n: number) => box.top + ((1 - n) / 2) * box.height;
+    const tall = toY(low.y) - toY(high.y);
+    return Math.abs(x - toX(high.x)) < tall * 0.3 && y > toY(high.y) - 8 && y < toY(low.y) + 8;
   }
 
   render(dt: number) {
