@@ -1,0 +1,15 @@
+# What needs no server: the operator's tool and the scripts.
+name: check
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tool:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/test_ninelives.py
+      - run: for one in $(grep -lr "^#!/bin/bash" tools 2> /dev/null); do bash -n "$one"; done
