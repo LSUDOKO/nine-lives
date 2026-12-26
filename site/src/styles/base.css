@@ -127,6 +127,22 @@ kbd {
   background: var(--ember);
   color: var(--ink);
 }
+.table-wrap {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.todo {
+  padding: 14px 18px;
+  border: 2px dashed var(--amber);
+  border-radius: var(--r-inner);
+}
+[hidden] {
+  display: none !important;
+}
 .icon {
   width: 1.15em;
   height: 1.15em;
