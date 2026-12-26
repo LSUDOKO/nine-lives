@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """Kills the monitor of a machine that works, again and again, with SIGKILL.
 
-    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|both] [--out FILE]
+    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|heir|both|mixed] [--out FILE]
 
 Two machines are made: one counts, writes its disk and answers; the other asks it
-over one TCP connection. Only the first one's monitor is killed. It says what
+over one TCP connection. Only what holds the first one is killed. It says what
 the machine lost, which is to be nothing, and exits with 1 if it was more.
+
+    monitor  the process that runs the machine
+    keeper   the process that waits for the monitor's death: it is to be made again
+    heir     the monitor, and then at some instant of its work the new monitor
+    mixed    one of these three each time
+    both     keeper and monitor at once, which is to end the machine
 """
-import argparse, glob, json, os, random, signal, statistics, subprocess, sys, threading, time
+import argparse, glob, json, os, random, signal, subprocess, sys, time
 from pathlib import Path
 
 here = Path(__file__).parent
@@ -35,6 +41,14 @@ def holders():
     return found
 
 
+def keepers(monitor):
+    for path in Path(f"/proc/{monitor}/task").glob("*/children"):
+        try:
+            yield from (int(one) for one in path.read_text().split() if Path(f"/proc/{one}/comm").read_text().strip() == "virtax-keeper")
+        except OSError:
+            pass
+
+
 def lives(machine):
     for path in glob.glob(f"{RUN}/**/*.lives", recursive=True):
         try:
@@ -42,6 +56,8 @@ def lives(machine):
         except (OSError, ValueError):
             continue
         if said["machine"] == machine:
+            # The file names the first keeper that the monitor had.
+            said["keeper"] = next(iter(keepers(said["monitor"])), said["keeper"])
             return said
     return None
 
@@ -53,11 +69,56 @@ def alive(pid):
         return False
 
 
+def held(pid):
+    """What a monitor has: that is to be no more in a later life than in an earlier one."""
+    try:
+        status = Path(f"/proc/{pid}/status").read_text()
+        return dict(descriptors=len(os.listdir(f"/proc/{pid}/fd")), rss_kib=int(status.split("RssAnon:")[1].split()[0]))
+    except (OSError, IndexError):
+        return {}
+
+
+def end(machine, said, target, pid):
+    """Kills, and waits for what comes after: what is then said of the machine, or nothing if it is gone."""
+    until = time.monotonic() + 10
+    if not said:  # A monitor of virtax's own.
+        os.kill(pid, signal.SIGKILL)
+        time.sleep(2)
+        return None
+    if target in ("keeper", "both"):
+        os.kill(said["keeper"], signal.SIGKILL)
+    if target != "keeper":
+        os.kill(said["monitor"], signal.SIGKILL)
+    dead = {said["monitor"]}
+    if target == "heir":
+        children = Path(f"/proc/{said['keeper']}/task/{said['keeper']}/children")
+        while time.monotonic() < until:
+            try:
+                if found := children.read_text().split():
+                    break
+            except OSError:
+                return None
+        time.sleep(random.uniform(0, 0.025))
+        heir = int(found[0])
+        os.kill(heir, signal.SIGKILL)
+        dead.add(heir)
+    while time.monotonic() < until:
+        now = lives(machine)
+        if target == "keeper":
+            # Nothing says so until the monitor's thread has made another.
+            time.sleep(0.05)
+            return now if alive(said["monitor"]) and set(keepers(said["monitor"])) - {said["keeper"]} else None
+        if now and now["life"] > said["life"] and now["monitor"] not in dead and now["deaths"]:
+            return now
+        time.sleep(0.001)
+    return None
+
+
 def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("--kills", type=int, default=100)
     ask.add_argument("--every", type=float, default=0.4)
-    ask.add_argument("--target", choices=["monitor", "keeper", "both"], default="monitor")
+    ask.add_argument("--target", choices=["monitor", "keeper", "heir", "both", "mixed"], default="monitor")
     ask.add_argument("--out", type=Path, default=Path("kills.json"))
     ask.add_argument("--seed", type=int, default=9)
     given = ask.parse_args()
@@ -90,35 +151,20 @@ def main():
     time.sleep(1)
     for number in range(given.kills):
         said = lives(machine)
-        pids = {"monitor": [said["monitor"]], "keeper": [said["keeper"]], "both": [said["keeper"], said["monitor"]]}[given.target] if said else [pid]
+        target = random.choice(["monitor", "keeper", "heir"]) if given.target == "mixed" else given.target
         at = time.time()
-        for one in pids:
-            os.kill(one, signal.SIGKILL)
-        entry = dict(t_ms=round((at - began) * 1000, 1), target=given.target, pid=pids[-1])
-        until = time.monotonic() + 10
-        now = None
-        while time.monotonic() < until:
-            now = lives(machine)
-            if said is None:
-                time.sleep(2)
-                break
-            if given.target == "keeper":
-                if now and now["keeper"] != said["keeper"] or alive(said["monitor"]) and time.time() - at > 0.2:
-                    break
-            elif now and now["life"] > said["life"] and now["deaths"]:
-                break
-            time.sleep(0.001)
-        else:
-            now = None
+        entry = dict(t_ms=round((at - began) * 1000, 1), target=target, pid=said["monitor"] if said else pid)
+        now = end(machine, said, target, pid)
         entry["survived"] = bool(now)
-        if now and given.target != "keeper":
+        if now and target != "keeper":
             death = now["deaths"][-1]
-            entry["standstill_ms"] = death["standstill_us"] / 1000
-            entry["failed"] = death["failed"]
+            entry.update(standstill_ms=death["standstill_us"] / 1000, failed=death["failed"], life=now["life"])
+        if now:
+            entry.update(held(now["monitor"]))
         killed.append(entry)
         if not now:
             lost = number + 1
-            print(f"the machine did not come back from kill {lost}", flush=True)
+            print(f"the machine did not come back from kill {lost}, of its {target}", flush=True)
             break
         time.sleep(random.uniform(0, 2 * given.every))
     try:
@@ -133,6 +179,7 @@ def main():
     after, earlier = client_said.get("after") or {}, client_said.get("before") or {}
     checks = {
         "every kill was survived": lost is None and len(killed) == given.kills,
+        "no monitor hung": all(one.get("standstill_ms", 0) < 5000 for one in killed),
         "the TCP connection held, no answer lost, repeated or out of order": not client_said["broken"],
         "the same boot": bool(after) and after.get("boot") == earlier.get("boot"),
         "the count in its memory is right": client_said.get("counted") is True,
@@ -152,8 +199,11 @@ def main():
     print(json.dumps(result["summary"]))
     print(f"{result['asked']} questions, the slowest took {max((took for _, took in result['slow'] or [[0, 0]]), default=0)} ms; "
           f"{result['steps']} steps counted; {result['disk']}; its phase is {phase}; broken: {result['broken']}")
-    for what, held in checks.items():
-        print(" ok " if held else "FAIL", what)
+    some = [one for one in killed if "descriptors" in one]
+    for one in some[:: max(1, len(some) // 10)]:
+        print(f"life {one.get('life', '-')}: {one['descriptors']} descriptors, {one['rss_kib']} KiB of its own, stood still for {one.get('standstill_ms')} ms")
+    for what, so in checks.items():
+        print(" ok " if so else "FAIL", what)
     sys.exit(not all(checks.values()))
 
 
