@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Nine Lives: machines of virtax that outlive their monitor.
+
+    ninelives status              every machine on this server, and its lives
+    ninelives watch               the same, as it changes
+    ninelives history MACHINE     each death: when, how long the machine stood still
+    ninelives kill MACHINE        ends its monitor with SIGKILL, and says what came of it
+    ninelives install FILE        puts a patched virtax-vmm in the place of virtax's own
+    ninelives renew [MACHINE...]  has monitors make way for the build that is installed now,
+                                  one after the other, while their machines run
+    ninelives undo                puts virtax's own virtax-vmm back
+
+MACHINE is an id or its beginning. --json prints JSON for status and history.
+It needs root, for the monitors are root's.
+"""
+import json, os, shutil, signal, subprocess, sys, time
+from pathlib import Path
+
+RUN = Path(os.environ.get("NINELIVES_RUN", "/run/virtax/vmm"))
+MONITOR = Path(os.environ.get("NINELIVES_MONITOR", "/usr/local/bin/virtax-vmm"))
+OWN = MONITOR.with_name(MONITOR.name + ".virtax")
+PATIENCE = 20
+
+
+class Refused(Exception):
+    """What is said, and nothing else is done."""
+
+
+def process(pid):
+    """The state and the name of a process, or nothing when it is gone."""
+    try:
+        name, rest = Path(f"/proc/{pid}/stat").read_text().split("(", 1)[1].rsplit(")", 1)
+    except (OSError, IndexError):
+        return None
+    return None if rest.split()[0] in "ZX" else name
+
+
+def outdated(pid):
+    """Whether the program that the process runs is no longer the one at its path."""
+    try:
+        return os.readlink(f"/proc/{pid}/exe").endswith(" (deleted)")
+    except OSError:
+        return False
+
+
+def machines():
+    found = []
+    for path in sorted(RUN.glob("*.lives")):
+        try:
+            said = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue  # It ended meanwhile.
+        said["alive"] = process(said["monitor"]) is not None
+        said["kept"] = process(said["keeper"]) == "virtax-keeper"
+        said["outdated"] = outdated(said["monitor"])
+        found.append(said)
+    return found
+
+
+def machine(asked):
+    found = [one for one in machines() if one["machine"].startswith(asked) or one["machine"].removeprefix("mch_").startswith(asked)]
+    if len(found) != 1:
+        raise Refused(f"{asked} is {'no machine' if not found else 'the beginning of more than one machine'} that outlives its monitor on this server")
+    return found[0]
+
+
+def span(microseconds):
+    return f"{microseconds / 1000:.1f} ms"
+
+
+def ago(at_ns):
+    seconds = max(0, (time.clock_gettime_ns(time.CLOCK_MONOTONIC) - at_ns) // 10**9)
+    for size, unit in ((86400, "d"), (3600, "h"), (60, "min")):
+        if seconds >= size:
+            return f"{seconds // size} {unit} ago"
+    return f"{seconds} s ago"
+
+
+def table(rows):
+    widths = [max(len(str(row[column])) for row in rows) for column in range(len(rows[0]))]
+    return "\n".join("  ".join(str(cell).ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows)
+
+
+def status():
+    found = machines()
+    if not found:
+        return "No machine on this server outlives its monitor."
+    rows = [("MACHINE", "LIFE", "MONITOR", "KEEPER", "LAST DEATH", "STOOD STILL", "BUILD")]
+    for one in found:
+        last = one["deaths"][-1] if one["deaths"] else None
+        rows.append((one["machine"], one["life"], one["monitor"] if one["alive"] else "gone", one["keeper"] if one["kept"] else "none",
+                     (("renewed " if last["renewed"] else "") + ago(last["at_ns"])) if last else "never",
+                     span(last["standstill_us"]) if last else "-", "before" if one["outdated"] else "installed"))
+    return table(rows)
+
+
+def history(one):
+    if not one["deaths"]:
+        return f"{one['machine']} is in its first life."
+    earlier = one["life"] - 1 - len(one["deaths"])
+    rows = [("LIFE", "MONITOR", "ENDED", "BY", "STOOD STILL", "TRIED IN VAIN")]
+    for number, death in enumerate(one["deaths"], earlier + 1):
+        rows.append((number, death["pid"], ago(death["at_ns"]), "renewal" if death["renewed"] else "a death", span(death["standstill_us"]), death["failed"]))
+    still = sorted(death["standstill_us"] for death in one["deaths"])
+    return (table(rows) + f"\nIt is in life {one['life']}. Of the last {len(still)}, half stood still for {span(still[len(still) // 2])} at most, the longest {span(still[-1])}."
+            + (f" {earlier} earlier are not listed." if earlier else ""))
+
+
+def end(one, by):
+    """Ends the machine's monitor and waits for its next life."""
+    if not one["kept"]:
+        raise Refused(f"{one['machine']} has no keeper now, and would end with its monitor")
+    os.kill(one["monitor"], by)
+    until = time.monotonic() + PATIENCE
+    while time.monotonic() < until:
+        now = next((now for now in machines() if now["machine"] == one["machine"]), None)
+        if now and now["life"] > one["life"]:
+            return now, now["deaths"][-1]
+        time.sleep(0.002)
+    raise Refused(f"{one['machine']} did not come back within {PATIENCE} s: the log beside its socket in {RUN} says why")
+
+
+def kill(one):
+    now, death = end(one, signal.SIGKILL)
+    return f"{one['machine']}: monitor {one['monitor']} was killed; monitor {now['monitor']} has it. It stood still for {span(death['standstill_us'])}, and is in life {now['life']}."
+
+
+def spares():
+    """The monitors that wait for a machine: those without a processor of KVM's."""
+    for path in Path("/proc").glob("[0-9]*"):
+        try:
+            if (path / "comm").read_text().strip() == "virtax-vmm" and not any("kvm-vcpu" in os.readlink(link) for link in (path / "fd").iterdir()):
+                yield int(path.name)
+        except OSError:
+            pass
+
+
+def replace(by):
+    """Puts the program `by` in the monitor's place in one step, and has the worker start its spares from it."""
+    new = MONITOR.with_name(MONITOR.name + ".new")
+    shutil.copy2(by, new)
+    new.chmod(0o755)
+    os.replace(new, MONITOR)
+    for pid in list(spares()):
+        os.kill(pid, signal.SIGTERM)
+
+
+def install(file):
+    file = Path(file)
+    try:
+        helped = subprocess.run([file.resolve(), "--help"], capture_output=True, text=True, timeout=10)
+    except OSError as error:
+        raise Refused(f"{file} does not run here: {error}") from None
+    if helped.returncode or "--orders" not in helped.stdout:
+        raise Refused(f"{file} is not a virtax-vmm")
+    if not MONITOR.exists():
+        raise Refused(f"there is no virtax worker on this server: {MONITOR} is missing")
+    if not OWN.exists():
+        shutil.copy2(MONITOR, OWN)
+    replace(file)
+    return "It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper."
+
+
+def renew(asked):
+    failed = 0
+    wanted = [machine(one) for one in asked] if asked else [one for one in machines() if one["outdated"]]
+    if not wanted:
+        print("Every machine's monitor is of the build that is installed.")
+    for one in wanted:
+        now, death = end(one, signal.SIGUSR2)
+        failed += now["outdated"]
+        print(f"{one['machine']}: " + (f"the build that is installed did not take it on, and the one before went on with it after {span(death['standstill_us'])}"
+                                       if now["outdated"] else f"renewed, stood still for {span(death['standstill_us'])}"), flush=True)
+        if now["outdated"]:
+            print("The rest are left as they are.")
+            break
+    return failed
+
+
+def undo():
+    if not OWN.exists():
+        return "virtax's own monitor is in its place."
+    replace(OWN)
+    OWN.unlink()
+    left = len(machines())
+    return "virtax's own monitor is back in its place." + (f" {left} machines run on the patched one until they are stopped or moved." if left else "")
+
+
+def watch():
+    try:
+        while True:
+            print("\x1b[H\x1b[2J" + status(), flush=True)
+            time.sleep(0.25)
+    except KeyboardInterrupt:
+        return ""
+
+
+def main(words):
+    as_json = "--json" in words
+    words = [word for word in words if word != "--json"]
+    match words:
+        case ["status"] | []:
+            print(json.dumps(machines()) if as_json else status())
+        case ["history", asked]:
+            one = machine(asked)
+            print(json.dumps(one) if as_json else history(one))
+        case ["watch"]:
+            print(watch())
+        case ["kill", asked]:
+            print(kill(machine(asked)))
+        case ["install", file]:
+            print(install(file))
+        case ["renew", *asked]:
+            return 1 if renew(asked) else 0
+        case ["undo"]:
+            print(undo())
+        case ["help" | "--help" | "-h"]:
+            print(__doc__.strip())
+        case _:
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Refused as refused:
+        sys.exit(f"ninelives: {refused}")
+    except PermissionError:
+        sys.exit("ninelives: the monitors are root's: run it with sudo")
