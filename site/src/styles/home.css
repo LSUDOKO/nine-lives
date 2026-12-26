@@ -424,6 +424,10 @@
   width: 100%;
   height: auto;
 }
+.limits-list > p {
+  max-width: 40ch;
+  margin-top: clamp(36px, 4.4vw, 64px);
+}
 .limits-list ul {
   display: grid;
   gap: clamp(36px, 4.4vw, 64px);
