@@ -85,7 +85,10 @@ def main():
     print(f"machine {machine} at {address}, monitor {pid}, lives {lives(machine)}", flush=True)
     time.sleep(3)
 
-    seconds = given.kills * given.every + 4
+    # A monitor that is killed young counts as a short life, and nine of those in a
+    # row are the end: the next has to live for longer.
+    least = 0.3 if given.target in ("young", "mixed") else 0
+    seconds = given.kills * (given.every + least) + 4
     client = subprocess.Popen(["vx", "machine", "exec", asks, "--", "python3", "-c", (here / "guest/client.py").read_text(),
                                address, str(seconds)], text=True, stdout=subprocess.PIPE)
     first = client.stdout.readline()
@@ -111,7 +114,7 @@ def main():
             lost = number + 1
             print(f"the machine did not come back from kill {lost}, of its {target}", flush=True)
             break
-        time.sleep(random.uniform(0, 2 * given.every))
+        time.sleep(least + random.uniform(0, 2 * given.every))
     try:
         said = client.communicate(timeout=seconds + 120)[0].strip().splitlines()
         client_said = json.loads(said[-1]) if said else {"broken": "it said nothing"}
