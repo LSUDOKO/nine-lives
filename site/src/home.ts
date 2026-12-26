@@ -125,7 +125,7 @@ const idle = new Promise<void>((done) => {
 });
 await idle;
 let scene = false;
-if (moving && document.createElement("canvas").getContext("webgl2")) {
+if (moving && "WebGL2RenderingContext" in window) {
   scene = await startScene().then(() => true).catch((error: unknown) => {
     document.documentElement.classList.remove("ready");
     $(".hero h1").classList.remove("in-scene");
