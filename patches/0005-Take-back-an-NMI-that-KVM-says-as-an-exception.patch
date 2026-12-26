@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 04:58:27 +0530
+Subject: [PATCH] Take back an NMI that KVM says as an exception
+
+And say which part of a processor's state a host refuses.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ worker/vmm/src/vm/arch/x86_64/state.rs | 66 ++++++++++++++++++++++----
+ 1 file changed, 56 insertions(+), 10 deletions(-)
+
+diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
+index 675c733f3..50d56d86e 100644
+--- a/worker/vmm/src/vm/arch/x86_64/state.rs
++++ b/worker/vmm/src/vm/arch/x86_64/state.rs
+@@ -2,7 +2,7 @@ use anyhow::Context;
+ use kvm_bindings::{
+     CpuId, KVM_IRQCHIP_IOAPIC, KVM_IRQCHIP_PIC_MASTER, KVM_IRQCHIP_PIC_SLAVE,
+     KVM_MAX_CPUID_ENTRIES, Msrs, kvm_clock_data, kvm_cpuid_entry2, kvm_irqchip, kvm_msr_entry,
+-    kvm_xsave,
++    kvm_vcpu_events, kvm_xsave,
+ };
+ use kvm_ioctls::{Cap, Kvm, VcpuFd, VmFd};
+ use zerocopy::{FromBytes, Immutable, IntoBytes};
+@@ -162,7 +162,7 @@ pub fn read_processor(
+     step("cpuid");
+     let msrs = read_msrs(vcpu, &host.msrs)?;
+     step("msrs");
+-    let events = vcpu.get_vcpu_events()?;
++    let events = as_kvm_takes(vcpu.get_vcpu_events()?);
+     step("events");
+     Ok(saved::Processor {
+         cpuid: cpuid.as_slice().iter().map(bytes).collect(),
+@@ -186,6 +186,22 @@ pub fn read_processor(
+     })
+ }
+ 
++const NMI: u8 = 2;
++
++/// KVM may say an NMI whose delivery an exit cut short as an injected exception
++/// of the NMI's vector, which it then refuses to take back. It is said as what
++/// it is: an NMI to be injected again. NMIs are not blocked by one that was not
++/// delivered, and an Intel processor is not entered with one to inject while
++/// they are.
++fn as_kvm_takes(mut events: kvm_vcpu_events) -> kvm_vcpu_events {
++    if events.exception.injected != 0 && events.exception.nr == NMI {
++        events.exception = Default::default();
++        events.nmi.injected = 1;
++        events.nmi.masked = 0;
++    }
++    events
++}
++
+ fn entries(saved: &saved::Processor) -> anyhow::Result<Vec<kvm_cpuid_entry2>> {
+     saved
+         .cpuid
+@@ -276,16 +292,22 @@ pub fn restore_processor(
+     vcpu.set_cpuid2(&cpuid)
+         .context("this host does not take the machine's CPUID")?;
+     count_as(vcpu, saved)?;
+-    vcpu.set_mp_state(read(&saved.mp_state, "processor state")?)?;
+-    vcpu.set_regs(&read(&saved.regs, "registers")?)?;
+-    vcpu.set_sregs(&read(&saved.sregs, "special registers")?)?;
++    vcpu.set_mp_state(read(&saved.mp_state, "processor state")?)
++        .context("this host does not take the processor's state")?;
++    vcpu.set_regs(&read(&saved.regs, "registers")?)
++        .context("this host does not take the registers")?;
++    vcpu.set_sregs(&read(&saved.sregs, "special registers")?)
++        .context("this host does not take the special registers")?;
+     let xsave: kvm_xsave = read(&saved.xsave, "XSAVE area")?;
+     // SAFETY: the area is a whole kvm_xsave, the size KVM_SET_XSAVE reads.
+     unsafe { vcpu.set_xsave(&xsave) }
+         .context("this host does not take the machine's XSAVE area")?;
+-    vcpu.set_xcrs(&read(&saved.xcrs, "extended control registers")?)?;
+-    vcpu.set_debug_regs(&read(&saved.debug_regs, "debug registers")?)?;
+-    vcpu.set_lapic(&read(&saved.lapic, "local APIC")?)?;
++    vcpu.set_xcrs(&read(&saved.xcrs, "extended control registers")?)
++        .context("this host does not take the extended control registers")?;
++    vcpu.set_debug_regs(&read(&saved.debug_regs, "debug registers")?)
++        .context("this host does not take the debug registers")?;
++    vcpu.set_lapic(&read(&saved.lapic, "local APIC")?)
++        .context("this host does not take the local APIC")?;
+     let mut msrs: Vec<_> = saved
+         .msrs
+         .iter()
+@@ -302,7 +324,9 @@ pub fn restore_processor(
+     });
+     for chunk in msrs.chunks(CHUNK) {
+         let wrapped = Msrs::from_entries(chunk).map_err(|error| anyhow::anyhow!("{error:?}"))?;
+-        let written = vcpu.set_msrs(&wrapped)?;
++        let written = vcpu
++            .set_msrs(&wrapped)
++            .context("this host does not take the machine's MSRs")?;
+         if let Some(refused) = chunk.get(written) {
+             anyhow::bail!(
+                 "this host does not take the machine's MSR {:#x}",
+@@ -310,7 +334,16 @@ pub fn restore_processor(
+             );
+         }
+     }
+-    vcpu.set_vcpu_events(&read(&saved.events, "pending events")?)?;
++    let events: kvm_vcpu_events = read(&saved.events, "pending events")?;
++    if events.nmi.injected != 0 {
++        tracing::info!("a processor is given an NMI again that it had not taken whole");
++    }
++    vcpu.set_vcpu_events(&events).with_context(|| {
++        format!(
++            "this host does not take the pending events {:02x?}",
++            saved.events
++        )
++    })?;
+     Ok(())
+ }
+ 
+@@ -373,6 +406,19 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn an_nmi_said_as_an_exception_is_injected_again_as_an_nmi() {
++        let mut events = kvm_vcpu_events::default();
++        events.exception.injected = 1;
++        events.exception.nr = 14;
++        assert_eq!(as_kvm_takes(events), events, "a page fault is one");
++        events.exception.nr = NMI;
++        events.nmi.masked = 1;
++        let taken = as_kvm_takes(events);
++        assert_eq!(taken.exception, Default::default());
++        assert_eq!((taken.nmi.injected, taken.nmi.masked), (1, 0));
++    }
++
+     #[test]
+     fn a_feature_the_host_lacks_keeps_the_machine_from_carrying_on() {
+         let host = CpuId::from_entries(&[entry(1, 0b0110, 0)]).expect("a CPUID fits");
+-- 
+2.56.1
+
