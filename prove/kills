@@ -32,9 +32,12 @@ def held(pid):
 def end(machine, said, target, pid):
     """Kills, and waits for what comes after: what is then said of the machine, or nothing if it is gone."""
     until = time.monotonic() + 10
-    if not said:  # A monitor of virtax's own.
-        os.kill(pid, signal.SIGKILL)
-        time.sleep(2)
+    if not said:  # A monitor of virtax's own, or a machine that ended meanwhile.
+        try:
+            os.kill(pid, signal.SIGKILL)
+            time.sleep(2)
+        except ProcessLookupError:
+            pass
         return None
     if target in ("keeper", "both"):
         os.kill(said["keeper"], signal.SIGKILL)
