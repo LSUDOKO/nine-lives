@@ -263,8 +263,6 @@ export class LifeScene {
     });
     place(world, new Mesh(new PlaneGeometry(1, 1), this.smoke), 61, 1);
 
-    this.resize();
-    new ResizeObserver(() => this.resize()).observe(canvas);
     if (matchMedia("(hover: hover)").matches) {
       window.addEventListener("pointermove", (e) => this.pointer.set(e.clientX / innerWidth - 0.5, e.clientY / innerHeight - 0.5), { passive: true });
     }
@@ -293,9 +291,9 @@ export class LifeScene {
     return geometry;
   }
 
-  /** Draws `element`'s own text inside the scene, behind the glass, and hides the HTML paint of it. */
-  bendHeading(element: HTMLElement) {
-    if (!("letterSpacing" in CanvasRenderingContext2D.prototype)) return;
+  /** Draws `element`'s own text inside the scene, behind the glass. False when the browser cannot set it alike. */
+  bendHeading(element: HTMLElement): boolean {
+    if (!("letterSpacing" in CanvasRenderingContext2D.prototype)) return false;
     const material = new ShaderMaterial({
       vertexShader: shader.title.vertex, fragmentShader: shader.title.fragment,
       uniforms: { uRect: { value: new Vector4() }, uText: { value: null } },
@@ -306,8 +304,7 @@ export class LifeScene {
     mesh.renderOrder = 30;
     this.scene.add(mesh);
     this.heading = { mesh, material, element };
-    this.paintHeading();
-    element.classList.add("in-scene");
+    return true;
   }
 
   private paintHeading() {
@@ -503,6 +500,18 @@ export class LifeScene {
     this.renderer.setRenderTarget(null);
     this.camera.layers.enable(1);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Compiles the shaders off the main thread, once for each of the two places that are drawn to. */
+  async prepare() {
+    this.size.set(this.canvas.clientWidth, this.canvas.clientHeight);
+    this.camera.layers.enable(1);
+    this.renderer.setRenderTarget(this.behind);
+    const first = this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    await Promise.all([first, this.renderer.compileAsync(this.scene, this.camera)]);
+    this.resize();
+    new ResizeObserver(() => this.resize()).observe(this.canvas);
   }
 
   start() {
