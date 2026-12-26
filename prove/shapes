@@ -123,10 +123,10 @@ def main():
         vx("machine", "resize", machine, "--memory", "1G")
         until(lambda: mib() > small + 400, True, "whether it has more memory")
         # More than it had at first, so that some of it is in the memory that came.
-        shell("mkdir -p /more && mount -t tmpfs -o size=700m more /more && dd if=/dev/urandom of=/more/some bs=1M count=600 2>/dev/null && sha256sum /more/some > /more/sum")
+        shell("mount -o remount,size=700m /dev/shm && dd if=/dev/urandom of=/dev/shm/some bs=1M count=600 2>/dev/null && sha256sum /dev/shm/some > /dev/shm/sum")
         killed(machine)
         same(mib() > small + 400, True, "whether it has more memory")
-        same(shell("sha256sum -c -s /more/sum && echo whole; umount /more"), "whole", "what it kept in the new memory")
+        same(shell("sha256sum -c -s /dev/shm/sum && echo whole; rm /dev/shm/some"), "whole", "what it kept in the new memory")
         goes_on()
 
     disk = made("disk", "from-image", "docker.io/library/busybox:1.37", "--name", f"{name}-data")
