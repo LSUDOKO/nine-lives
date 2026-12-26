@@ -7,14 +7,15 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/build.rs                     |   6 +-
  worker/vmm/proto/virtax/vmm/lives.proto |  70 ++++
+ worker/vmm/src/assets/shown.rs          |   9 +
  worker/vmm/src/lib.rs                   |   5 +
  worker/vmm/src/lives/alloc.rs           | 106 ++++++
  worker/vmm/src/lives/book.rs            | 260 +++++++++++++
  worker/vmm/src/lives/heir.rs            | 309 +++++++++++++++
- worker/vmm/src/lives/keeper.rs          | 478 ++++++++++++++++++++++++
+ worker/vmm/src/lives/keeper.rs          | 481 ++++++++++++++++++++++++
  worker/vmm/src/lives/mod.rs             | 202 ++++++++++
  worker/vmm/src/lives/snapshot.rs        | 156 ++++++++
- worker/vmm/src/lives/sys.rs             | 333 +++++++++++++++++
+ worker/vmm/src/lives/sys.rs             | 348 +++++++++++++++++
  worker/vmm/src/main.rs                  |  28 +-
  worker/vmm/src/orders.rs                |  61 ++-
  worker/vmm/src/vm/arch/x86_64/legacy.rs |   1 +
@@ -27,7 +28,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/vm/virtio/net.rs         |  12 +
  worker/vmm/src/vm/virtio/tap.rs         |  31 ++
  worker/vmm/src/vm/virtio/vhost_user.rs  |  30 ++
- 22 files changed, 2332 insertions(+), 41 deletions(-)
+ 23 files changed, 2359 insertions(+), 41 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -130,6 +131,26 @@ index 000000000..2ace76cd5
 +  // Deaths before those named here.
 +  uint64 forgotten = 7;
 +}
+diff --git a/worker/vmm/src/assets/shown.rs b/worker/vmm/src/assets/shown.rs
+index 329a94f8b..f36ec636b 100644
+--- a/worker/vmm/src/assets/shown.rs
++++ b/worker/vmm/src/assets/shown.rs
+@@ -183,6 +183,15 @@ impl Shown {
+         path.exists().then(|| Self::open_as(&path, name))
+     }
+ 
++    /// The same once more, for a machine that stands still meanwhile: not read
++    /// through again, for the vmm before did so, and such a file is never
++    /// written after it has its name.
++    pub fn again(cache: &Path, name: &SeenName) -> Option<Self> {
++        let path = seen::kept(cache, name);
++        let opened = seen::open(&path).ok()?;
++        Self::new(&path, name.clone(), opened).ok()
++    }
++
+     pub fn mapping(&self) -> Arc<Mapping> {
+         self.mapping.clone()
+     }
 diff --git a/worker/vmm/src/lib.rs b/worker/vmm/src/lib.rs
 index 3f1543c9a..fee6afc15 100644
 --- a/worker/vmm/src/lib.rs
@@ -846,10 +867,10 @@ index 000000000..26e8574ca
 +}
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 new file mode 100644
-index 000000000..743603b8b
+index 000000000..6c3c0dad9
 --- /dev/null
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -0,0 +1,478 @@
+@@ -0,0 +1,481 @@
 +//! The keeper: the process that a machine's monitor leaves behind when it dies.
 +//!
 +//! It is made with `clone(CLONE_VM | CLONE_FILES)` and is no thread of the
@@ -1227,6 +1248,9 @@ index 000000000..743603b8b
 +extern "C" fn start(start: *mut libc::c_void) -> libc::c_int {
 +    // SAFETY: hand_over waits, stopped by the kernel, until this process has another program or is gone.
 +    let start = unsafe { &*start.cast::<Start>() };
++    // Not every descriptor of a monitor is marked to be closed, and what one life
++    // leaves to the next adds up.
++    sys::close_all_on_exec();
 +    for descriptor in &start.handed {
 +        sys::keep_on_exec(*descriptor);
 +    }
@@ -1700,10 +1724,10 @@ index 000000000..92f67b82a
 +}
 diff --git a/worker/vmm/src/lives/sys.rs b/worker/vmm/src/lives/sys.rs
 new file mode 100644
-index 000000000..56fa86aac
+index 000000000..6943bc4f3
 --- /dev/null
 +++ b/worker/vmm/src/lives/sys.rs
-@@ -0,0 +1,333 @@
+@@ -0,0 +1,348 @@
 +//! Calls of the kernel made without the C library: the keeper is asleep on the
 +//! thread-local storage of a thread that waits for it, and neither may write
 +//! the `errno` that they share.
@@ -1820,6 +1844,21 @@ index 000000000..56fa86aac
 +            (&raw const set).addr(),
 +            0,
 +            size_of::<u64>(),
++            0,
++            0,
++        ],
++    );
++}
++
++/// Of the calling process's descriptors, only the standard ones are kept.
++pub fn close_all_on_exec() {
++    call(
++        libc::SYS_close_range,
++        [
++            3,
++            u32::MAX as usize,
++            libc::CLOSE_RANGE_CLOEXEC as usize,
++            0,
 +            0,
 +            0,
 +        ],
@@ -2096,7 +2135,7 @@ index 02d5178e1..e8395cc7f 100644
              VmmServer::new(orders.clone()),
          ))),
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index 88d7915e8..c071bc3bc 100644
+index 88d7915e8..0498c0508 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
 @@ -72,6 +72,20 @@ pub struct Orders {
@@ -2127,9 +2166,9 @@ index 88d7915e8..c071bc3bc 100644
 +    // Those of the vmm before, which kept them here: its machine stands still
 +    // until they are found.
 +    if crate::lives::taking_on()
-+        && let Some(Ok(kept)) = Shown::kept(cache, taken)
++        && let Some(again) = Shown::again(cache, taken)
 +    {
-+        return Ok((kept, "the ones the vmm before showed".to_owned()));
++        return Ok((again, "the ones the vmm before showed".to_owned()));
 +    }
      let own = match &fittings.assets {
          Some(assets) => Some(assets.shown(cache).map_err(unshown)?),
