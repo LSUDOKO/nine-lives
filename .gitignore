@@ -11,3 +11,4 @@ dist/
 /.build/
 /kills*.json
 /logs/
+__pycache__/

@@ -19,7 +19,7 @@ jobs:
           fail-on-cache-miss: true
       - run: tools/one-server
       - if: matrix.monitor == 'nine'
-        run: tools/swap out/virtax-vmm && strip -o out/virtax-vmm.new out/virtax-vmm && sleep 3
+        run: sudo ./ninelives install out/virtax-vmm && strip -o out/virtax-vmm.new out/virtax-vmm && sleep 3
       - run: |
           . ~/virtax/env
           words=$([ '${{ matrix.monitor }}' = stock ] && echo --stock || echo --new out/virtax-vmm.new)
