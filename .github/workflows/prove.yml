@@ -98,6 +98,25 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: renewal, path: renew.json }
+  shapes:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm
+      - run: tools/one-server
+      - run: sudo ./ninelives install out/virtax-vmm && sleep 3
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/shapes
+      - if: always()
+        run: sudo tail -n 150 /run/virtax/vmm/*.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shapes, path: shapes.json }
   cost:
     needs: build
     runs-on: ubuntu-26.04

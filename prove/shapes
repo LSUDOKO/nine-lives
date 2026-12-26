@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Kills the monitor of a machine after each thing that can be done to a machine.
+
+    sudo -E prove/shapes [--out FILE]
+
+One machine is paused, resized, given and taken disks and nets, hibernated, captured
+and stopped. Before and after each of these its monitor is killed, and the machine
+is then asked whether it still has what it was given, over the network.
+"""
+import argparse, json, os, signal, sys, time
+from pathlib import Path
+
+from lab import all_of, lives, made, pair, vx
+
+seen = []
+
+
+def killed(machine):
+    """Kills its monitor and says the machine's next life, or raises."""
+    until = time.monotonic() + 15
+    while not (said := lives(machine)) and time.monotonic() < until:
+        time.sleep(0.05)
+    os.kill(said["monitor"], signal.SIGKILL)
+    while time.monotonic() < until:
+        now = lives(machine)
+        if now and now["life"] > said["life"]:
+            return now
+        time.sleep(0.002)
+    raise RuntimeError("the machine did not come back")
+
+
+def step(what):
+    def run(check):
+        began = time.time()
+        try:
+            check()
+            fault = None
+        except Exception as error:  # The rest are still tried, unless the machine is gone.
+            fault = f"{type(error).__name__}: {error}"
+        seen.append(dict(step=what, ok=not fault, fault=fault, took_s=round(time.time() - began, 2)))
+        print(("FAIL " + what + ": " + fault) if fault else " ok  " + what, flush=True)
+    return run
+
+
+def same(got, wanted, what):
+    if got != wanted:
+        raise RuntimeError(f"{what} is {got}, not {wanted}")
+
+
+def until(ask, wanted, what, patience=20):
+    end = time.monotonic() + patience
+    while (got := ask()) != wanted and time.monotonic() < end:
+        time.sleep(0.2)
+    same(got, wanted, what)
+
+
+def main():
+    ask = argparse.ArgumentParser()
+    ask.add_argument("--out", type=Path, default=Path("shapes.json"))
+    given = ask.parse_args()
+    name = f"shapes-{os.getpid()}"
+    machine, _, asks, at, network = pair(name, "--most-cpus", "4", "--most-memory", "2G")
+    before = all_of(asks, at)
+
+    def inside(*words):
+        return vx("machine", "exec", machine, "--", *words).strip()
+
+    def shell(line):
+        return inside("sh", "-c", line)
+
+    def phase():
+        return json.loads(vx("machine", "get", machine, "--json"))["phase"]
+
+    def goes_on():
+        """The same boot, still counting, and nothing wrong with its disk."""
+        first = all_of(asks, at)
+        time.sleep(0.3)
+        now = all_of(asks, at)
+        same(now["boot"], before["boot"], "its boot")
+        same((now["wrong"], now["errors"]), (0, []), "what its disk read back wrong")
+        if now["both"][0] <= first["both"][0] or now["writes"] <= first["writes"]:
+            raise RuntimeError("it does not work any more")
+
+    @step("killed as it was made")
+    def _():
+        killed(machine)
+        goes_on()
+
+    @step("killed while paused: it stays paused, and goes on when it is resumed")
+    def _():
+        vx("machine", "pause", machine)
+        now = killed(machine)
+        time.sleep(1)
+        same(phase(), "paused", "its phase")
+        same(lives(machine)["life"], now["life"], "its life")
+        vx("machine", "resume", machine)
+        goes_on()
+
+    @step("killed after it was given processors")
+    def _():
+        vx("machine", "resize", machine, "--cpus", "4")
+        until(lambda: shell("grep -c ^processor /proc/cpuinfo"), "4", "its processors")
+        killed(machine)
+        same(shell("grep -c ^processor /proc/cpuinfo"), "4", "its processors")
+        goes_on()
+
+    @step("killed after a processor was taken away")
+    def _():
+        vx("machine", "resize", machine, "--cpus", "2")
+        until(lambda: shell("grep -c ^processor /proc/cpuinfo"), "2", "its processors")
+        killed(machine)
+        same(shell("grep -c ^processor /proc/cpuinfo"), "2", "its processors")
+        vx("machine", "resize", machine, "--cpus", "3")
+        until(lambda: shell("grep -c ^processor /proc/cpuinfo"), "3", "its processors")
+        goes_on()
+
+    def mib():
+        return int(shell("awk '/^MemTotal/{print $2}' /proc/meminfo")) // 1024
+
+    @step("killed after it was given memory")
+    def _():
+        small = mib()
+        vx("machine", "resize", machine, "--memory", "1G")
+        until(lambda: mib() > small + 400, True, "whether it has more memory")
+        shell("dd if=/dev/urandom of=/dev/shm/some bs=1M count=350 2>/dev/null; sha256sum /dev/shm/some > /dev/shm/sum")
+        killed(machine)
+        same(mib() > small + 400, True, "whether it has more memory")
+        same(shell("sha256sum -c -s /dev/shm/sum && echo whole; rm /dev/shm/some"), "whole", "what it kept in the new memory")
+        goes_on()
+
+    disk = made("disk", "from-image", "docker.io/library/busybox:1.37", "--name", f"{name}-data")
+    vx("disk", "wait", disk)
+
+    @step("killed after it was given a disk")
+    def _():
+        vx("machine", "plug", machine, "block", "data", disk, "--mount", "/data")
+        until(lambda: shell("grep -c ' /data ' /proc/mounts || true"), "1", "the mounts of its new disk")
+        shell("dd if=/dev/urandom of=/data/some bs=1M count=16 conv=fsync 2>/dev/null; sha256sum /data/some > /data/sum; sync")
+        killed(machine)
+        same(shell("echo 3 > /proc/sys/vm/drop_caches; sha256sum -c -s /data/sum && echo whole"), "whole", "what is on its new disk")
+        shell("echo more > /data/more; sync")
+        goes_on()
+
+    @step("killed after the disk was taken away")
+    def _():
+        shell("umount /data 2>/dev/null || true")
+        vx("machine", "unplug", machine, "data")
+        killed(machine)
+        until(lambda: shell("grep -c ' /data ' /proc/mounts || true"), "0", "the mounts of the disk")
+        goes_on()
+
+    @step("killed after it was given a net")
+    def _():
+        nets = lambda: int(shell("ls /sys/class/net | wc -l"))
+        had = nets()
+        vx("machine", "plug", machine, "net", "eth1", network)
+        until(nets, had + 1, "its nets")
+        killed(machine)
+        same(nets(), had + 1, "its nets")
+        goes_on()
+
+    @step("a point captured after a death")
+    def _():
+        killed(machine)
+        point = made("machine", "capture", machine, "--name", f"{name}-point")
+        killed(machine)
+        goes_on()
+        assert point
+
+    @step("hibernated and woken after a death, and killed again")
+    def _():
+        killed(machine)
+        vx("machine", "hibernate", machine)
+        same(phase(), "hibernated", "its phase")
+        same(lives(machine), None, "what is said of a machine that is put away")
+        vx("machine", "wake", machine)
+        goes_on()
+        killed(machine)
+        goes_on()
+
+    @step("restarted by itself after a death, and killed again")
+    def _():
+        killed(machine)
+        vx("machine", "stop", machine)
+        same(phase(), "stopped", "its phase")
+        time.sleep(1)
+        same(phase(), "stopped", "its phase: a machine that was stopped has to stay so, and")
+        vx("machine", "start", machine)
+        until(lambda: bool(lives(machine)), True, "whether its lives are said")
+        killed(machine)
+        until(lambda: shell("echo here"), "here", "its answer")
+
+    given.out.write_text(json.dumps(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), steps=seen)))
+    sys.exit(not all(one["ok"] for one in seen))
+
+
+main()
