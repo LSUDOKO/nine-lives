@@ -76,6 +76,13 @@ function scrollStory(life: LifeScene) {
   scrub("toStock", "power1.inOut", ".stock", "top bottom", "top top");
   scrub("lost", "none", ".stock", "top top", "top -60%");
   scrub("toWalk", "power1.inOut", ".walk", "top 95%", "top top");
+
+  // The lamps glow where text scrolls in, so text shows once it is above them.
+  const reveal = (element: Element, trigger: Element | string, start: string, end: string) =>
+    gsap.from(element, { opacity: 0, ease: "none", scrollTrigger: { trigger, start, end, scrub: true } });
+  for (const text of document.querySelectorAll(".stock-text > *")) reveal(text, text, "bottom 66%", "bottom 52%");
+  reveal($(".walk-view"), ".walk", "top 40%", "top 8%");
+
   const walking = gsap.to(walk, {
     k: STEPS,
     ease: "none",
@@ -118,7 +125,7 @@ const idle = new Promise<void>((done) => {
 });
 await idle;
 let scene = false;
-if (moving && document.createElement("canvas").getContext("webgl2")) {
+if (moving && "WebGL2RenderingContext" in window) {
   scene = await startScene().then(() => true).catch((error: unknown) => {
     document.documentElement.classList.remove("ready");
     $(".hero h1").classList.remove("in-scene");

@@ -319,7 +319,6 @@
   position: relative;
   display: grid;
   align-items: center;
-  margin-top: -40px;
 }
 .empty[hidden] {
   display: none;
@@ -358,6 +357,16 @@
   }
   .time {
     flex: 1;
+    min-width: 0;
+    text-align: left;
+  }
+  /* The word goes, its name for screen readers stays. */
+  .speed {
+    gap: 0;
+    font-size: 0;
+  }
+  .speed select {
+    font-size: 1rem;
   }
   .results [data-results] {
     min-width: 0;
@@ -372,6 +381,11 @@
   .lane-state {
     width: 100%;
     text-align: left;
+  }
+  .empty {
+    margin: 0 -20px;
+    padding-inline: 20px;
+    overflow: clip;
   }
   .empty img {
     width: 135%;
