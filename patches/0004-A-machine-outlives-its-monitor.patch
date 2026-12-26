@@ -20,6 +20,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/orders.rs                | 135 ++++--
  worker/vmm/src/storage.rs               |  45 +-
  worker/vmm/src/vm/arch/x86_64/legacy.rs |   3 +
+ worker/vmm/src/vm/arch/x86_64/state.rs  |  30 +-
  worker/vmm/src/vm/hotplug.rs            |  40 +-
  worker/vmm/src/vm/mod.rs                |  36 +-
  worker/vmm/src/vm/pci.rs                |  71 ++-
@@ -32,7 +33,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/vm/virtio/tap.rs         |  35 ++
  worker/vmm/src/vm/virtio/vhost_user.rs  |  33 ++
  worker/vmm/src/vm/virtio/vsock/mod.rs   |   9 +-
- 27 files changed, 2886 insertions(+), 73 deletions(-)
+ 28 files changed, 2908 insertions(+), 81 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -301,7 +302,7 @@ index 000000000..0888f29e2
 +}
 diff --git a/worker/vmm/src/lives/book.rs b/worker/vmm/src/lives/book.rs
 new file mode 100644
-index 000000000..4f7ee44a6
+index 000000000..ca8c80a98
 --- /dev/null
 +++ b/worker/vmm/src/lives/book.rs
 @@ -0,0 +1,328 @@
@@ -338,7 +339,7 @@ index 000000000..4f7ee44a6
 +struct Page {
 +    /// The exits it was written for that are not served yet: a later write of
 +    /// the part, by another thread, does not take back what this one says.
-+    by: [u64; 4],
++    by: [u64; 8],
 +    bytes: Vec<u8>,
 +}
 +
@@ -354,7 +355,7 @@ index 000000000..4f7ee44a6
 +impl Part {
 +    pub const fn new() -> Self {
 +        const EMPTY: Page = Page {
-+            by: [0; 4],
++            by: [0; 8],
 +            bytes: Vec::new(),
 +        };
 +        Self {
@@ -378,7 +379,7 @@ index 000000000..4f7ee44a6
 +        let waiting = unsafe { self.read() }.0;
 +        // SAFETY: this page is not in use, and the caller keeps every other writer away.
 +        let page = unsafe { &mut *self.pages[usize::from(next - 1)].get() };
-+        page.by = [0; 4];
++        page.by = [0; 8];
 +        for (slot, exit) in page.by.iter_mut().zip(
 +            [SERVING.get()]
 +                .into_iter()
@@ -401,9 +402,9 @@ index 000000000..4f7ee44a6
 +    ///
 +    /// # Safety
 +    /// Nothing writes the part any more.
-+    pub unsafe fn read(&self) -> ([u64; 4], &[u8]) {
++    pub unsafe fn read(&self) -> ([u64; 8], &[u8]) {
 +        match self.current.load(Ordering::Acquire) {
-+            0 => ([0; 4], &[]),
++            0 => ([0; 8], &[]),
 +            page => {
 +                // SAFETY: as the caller answers for.
 +                let page = unsafe { &*self.pages[usize::from(page - 1)].get() };
@@ -571,7 +572,7 @@ index 000000000..4f7ee44a6
 +        let part = Part::new();
 +        // SAFETY: only this test has the part.
 +        unsafe {
-+            assert_eq!(part.read(), ([0; 4], &[][..]));
++            assert_eq!(part.read(), ([0; 8], &[][..]));
 +            part.write(Some(&bridge(7)));
 +            assert_eq!(Bridge::decode(part.read().1).unwrap(), bridge(7));
 +            (*part.pages[1].get()).bytes = bridge(8).encode_to_vec();
@@ -2828,6 +2829,65 @@ index e3edefd32..a2f52b7c2 100644
          }
      }
  }
+diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
+index 675c733f3..5a9f7cf07 100644
+--- a/worker/vmm/src/vm/arch/x86_64/state.rs
++++ b/worker/vmm/src/vm/arch/x86_64/state.rs
+@@ -276,16 +276,22 @@ pub fn restore_processor(
+     vcpu.set_cpuid2(&cpuid)
+         .context("this host does not take the machine's CPUID")?;
+     count_as(vcpu, saved)?;
+-    vcpu.set_mp_state(read(&saved.mp_state, "processor state")?)?;
+-    vcpu.set_regs(&read(&saved.regs, "registers")?)?;
+-    vcpu.set_sregs(&read(&saved.sregs, "special registers")?)?;
++    vcpu.set_mp_state(read(&saved.mp_state, "processor state")?)
++        .context("this host does not take the processor's state")?;
++    vcpu.set_regs(&read(&saved.regs, "registers")?)
++        .context("this host does not take the registers")?;
++    vcpu.set_sregs(&read(&saved.sregs, "special registers")?)
++        .context("this host does not take the special registers")?;
+     let xsave: kvm_xsave = read(&saved.xsave, "XSAVE area")?;
+     // SAFETY: the area is a whole kvm_xsave, the size KVM_SET_XSAVE reads.
+     unsafe { vcpu.set_xsave(&xsave) }
+         .context("this host does not take the machine's XSAVE area")?;
+-    vcpu.set_xcrs(&read(&saved.xcrs, "extended control registers")?)?;
+-    vcpu.set_debug_regs(&read(&saved.debug_regs, "debug registers")?)?;
+-    vcpu.set_lapic(&read(&saved.lapic, "local APIC")?)?;
++    vcpu.set_xcrs(&read(&saved.xcrs, "extended control registers")?)
++        .context("this host does not take the extended control registers")?;
++    vcpu.set_debug_regs(&read(&saved.debug_regs, "debug registers")?)
++        .context("this host does not take the debug registers")?;
++    vcpu.set_lapic(&read(&saved.lapic, "local APIC")?)
++        .context("this host does not take the local APIC")?;
+     let mut msrs: Vec<_> = saved
+         .msrs
+         .iter()
+@@ -302,7 +308,9 @@ pub fn restore_processor(
+     });
+     for chunk in msrs.chunks(CHUNK) {
+         let wrapped = Msrs::from_entries(chunk).map_err(|error| anyhow::anyhow!("{error:?}"))?;
+-        let written = vcpu.set_msrs(&wrapped)?;
++        let written = vcpu
++            .set_msrs(&wrapped)
++            .context("this host does not take the machine's MSRs")?;
+         if let Some(refused) = chunk.get(written) {
+             anyhow::bail!(
+                 "this host does not take the machine's MSR {:#x}",
+@@ -310,7 +318,13 @@ pub fn restore_processor(
+             );
+         }
+     }
+-    vcpu.set_vcpu_events(&read(&saved.events, "pending events")?)?;
++    vcpu.set_vcpu_events(&read(&saved.events, "pending events")?)
++        .with_context(|| {
++            format!(
++                "this host does not take the pending events {:02x?}",
++                saved.events
++            )
++        })?;
+     Ok(())
+ }
+ 
 diff --git a/worker/vmm/src/vm/hotplug.rs b/worker/vmm/src/vm/hotplug.rs
 index ea12c72a3..97366e137 100644
 --- a/worker/vmm/src/vm/hotplug.rs
