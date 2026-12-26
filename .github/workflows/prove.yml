@@ -118,6 +118,29 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: shapes, path: shapes.json }
+  shrink:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { monitor: [stock, nine] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm
+      - run: tools/one-server
+      - if: matrix.monitor == 'nine'
+        run: sudo ./ninelives install out/virtax-vmm && sleep 3
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/shrink
+        # That a device falls silent on virtax's own monitor is what it is to show.
+        continue-on-error: ${{ matrix.monitor == 'stock' }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'shrink-${{ matrix.monitor }}', path: shrink.json }
   cost:
     needs: build
     runs-on: ubuntu-26.04
