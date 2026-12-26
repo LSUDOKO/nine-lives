@@ -1,0 +1,26 @@
+# The two facts of the kernel that everything here stands on, on the kernel that
+# virtax's servers run: a KVM guest and a vhost-net queue after SIGKILL.
+name: probes
+on:
+  workflow_dispatch:
+  push:
+    paths: ['prove/probes/**', '.github/workflows/probes.yml']
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          uname -r; lscpu | grep -E 'Vendor|Model name'
+          grep -E 'VHOST|KVM' "/boot/config-$(uname -r)" || true
+          sudo modprobe vhost_net; ls -l /dev/kvm /dev/vhost-net
+      - run: |
+          gcc -O2 -Wall -pthread -o /tmp/kill9 prove/probes/kill9.c
+          gcc -O2 -Wall -pthread -o /tmp/vhost prove/probes/vhost.c
+      - run: sudo timeout 120 /tmp/kill9 | tail -40
+      - if: always()
+        run: sudo timeout 60 /tmp/vhost
