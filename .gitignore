@@ -6,3 +6,4 @@ dist/
 *.log
 .virtax/
 .jury/
+.worktrees/

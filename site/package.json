@@ -1,0 +1,30 @@
+{
+  "name": "nine-lives-site",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "check": "bun run typecheck && bun run test && bun run build:preview",
+    "build:preview": "vite build --mode preview",
+    "build:production": "bun scripts/release-gate.ts && vite build --mode production",
+    "deploy:preview": "bun run build:preview && wrangler deploy --env preview",
+    "deploy:production": "bun run build:production && wrangler deploy --env=\"\""
+  },
+  "dependencies": {
+    "gsap": "^3.15.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/jetbrains-mono": "^6.0.0",
+    "@fontsource-variable/outfit": "^6.0.0",
+    "@fontsource/gfs-didot": "^6.0.0",
+    "@types/bun": "^1.5.0",
+    "@types/three": "^0.188.0",
+    "marked": "^18.4.4",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
