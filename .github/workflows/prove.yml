@@ -46,8 +46,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { monitor: stock, kills: 1 }
-          - { monitor: nine, kills: "${{ inputs.kills || '100' }}" }
+          - { monitor: stock, target: monitor, kills: 1, ends: true }
+          - { monitor: nine, target: monitor, kills: "${{ inputs.kills || '100' }}" }
+          - { monitor: nine, target: mixed, kills: "${{ inputs.kills || '100' }}" }
+          - { monitor: nine, target: both, kills: 1, ends: true }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -59,8 +61,9 @@ jobs:
       - id: kills
         run: |
           . ~/virtax/env
-          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/kills --kills '${{ matrix.kills }}' --out kills.json
-        continue-on-error: ${{ matrix.monitor == 'stock' }}
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/kills --kills '${{ matrix.kills }}' --target '${{ matrix.target }}' --out kills.json
+        # A machine that ends is what these two are to show.
+        continue-on-error: ${{ matrix.ends || false }}
       - if: always()
         run: |
           mkdir -p logs && sudo cp -r /run/virtax/vmm logs/ 2> /dev/null || true
@@ -69,4 +72,4 @@ jobs:
           ls -la /run/virtax/vmm; sudo tail -n 40 /run/virtax/vmm/*.log
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'kills-${{ matrix.monitor }}', path: "kills.json\nlogs" }
+        with: { name: 'kills-${{ matrix.monitor }}-${{ matrix.target }}', path: "kills.json\nlogs" }
