@@ -6,14 +6,14 @@ Subject: [PATCH] A machine outlives its monitor
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/build.rs                     |   6 +-
- worker/vmm/proto/virtax/vmm/lives.proto |  67 ++++
+ worker/vmm/proto/virtax/vmm/lives.proto |  70 ++++
  worker/vmm/src/lib.rs                   |   5 +
  worker/vmm/src/lives/alloc.rs           | 106 ++++++
- worker/vmm/src/lives/book.rs            | 204 ++++++++++
+ worker/vmm/src/lives/book.rs            | 260 +++++++++++++
  worker/vmm/src/lives/heir.rs            | 309 ++++++++++++++++
  worker/vmm/src/lives/keeper.rs          | 471 ++++++++++++++++++++++++
- worker/vmm/src/lives/mod.rs             | 201 ++++++++++
- worker/vmm/src/lives/snapshot.rs        | 147 ++++++++
+ worker/vmm/src/lives/mod.rs             | 202 ++++++++++
+ worker/vmm/src/lives/snapshot.rs        | 156 ++++++++
  worker/vmm/src/lives/sys.rs             | 319 ++++++++++++++++
  worker/vmm/src/main.rs                  |  28 +-
  worker/vmm/src/orders.rs                |  50 +++
@@ -22,10 +22,12 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/vm/pci.rs                |  71 +++-
  worker/vmm/src/vm/serial.rs             |   7 +-
  worker/vmm/src/vm/vcpu.rs               |  45 ++-
- worker/vmm/src/vm/virtio/mod.rs         |  21 +-
+ worker/vmm/src/vm/virtio/mem.rs         | 102 ++++-
+ worker/vmm/src/vm/virtio/mod.rs         |  27 +-
+ worker/vmm/src/vm/virtio/net.rs         |  12 +
  worker/vmm/src/vm/virtio/tap.rs         |  31 ++
  worker/vmm/src/vm/virtio/vhost_user.rs  |  30 ++
- 20 files changed, 2126 insertions(+), 26 deletions(-)
+ 22 files changed, 2301 insertions(+), 40 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -54,10 +56,10 @@ index 1a0717046..82109c5ca 100644
      methods(&files)?;
 diff --git a/worker/vmm/proto/virtax/vmm/lives.proto b/worker/vmm/proto/virtax/vmm/lives.proto
 new file mode 100644
-index 000000000..72d629152
+index 000000000..2ace76cd5
 --- /dev/null
 +++ b/worker/vmm/proto/virtax/vmm/lives.proto
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,70 @@
 +syntax = "proto3";
 +
 +package virtax.vmm.lives;
@@ -77,6 +79,9 @@ index 000000000..72d629152
 +message Kept {
 +  virtax.vmm.saved.Device device = 1;
 +  Region region = 2;
++  // The part of the journal in which a thread of the device keeps what it
++  // changes by itself, counted from 1.
++  uint32 aside = 3;
 +}
 +
 +// Where a storage server marks a disk's requests in flight. The descriptor is
@@ -260,10 +265,10 @@ index 000000000..0888f29e2
 +}
 diff --git a/worker/vmm/src/lives/book.rs b/worker/vmm/src/lives/book.rs
 new file mode 100644
-index 000000000..d111a8ce4
+index 000000000..eb5899187
 --- /dev/null
 +++ b/worker/vmm/src/lives/book.rs
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,260 @@
 +//! The journal: what of the machine is in the monitor's own memory and nowhere
 +//! else. A write to a device is journaled before the machine goes on from it.
 +//!
@@ -287,7 +292,8 @@ index 000000000..d111a8ce4
 +pub const CLOCK: usize = 2;
 +pub const BRIDGE: usize = 3;
 +pub const DEVICES: usize = 4;
-+pub const PARTS: usize = DEVICES + SLOTS;
++pub const ASIDES: usize = DEVICES + SLOTS;
++pub const PARTS: usize = ASIDES + 64;
 +
 +#[derive(Default)]
 +struct Page {
@@ -363,6 +369,54 @@ index 000000000..d111a8ce4
 +}
 +
 +pub static BOOK: [Part; PARTS] = [const { Part::new() }; PARTS];
++
++static TAKEN: AtomicU64 = AtomicU64::new(0);
++
++/// A part of the journal for what a device's own thread changes, under a lock
++/// of the device's and not the root's.
++#[derive(Debug)]
++pub struct Aside(Option<usize>);
++
++impl Aside {
++    pub fn new() -> Self {
++        let taken = TAKEN.try_update(Ordering::AcqRel, Ordering::Acquire, |taken| {
++            (taken != u64::MAX).then_some(taken | (taken + 1))
++        });
++        Self(taken.ok().map(|taken| taken.trailing_ones() as usize))
++    }
++
++    /// What a device's journal names it by.
++    pub fn number(&self) -> u32 {
++        self.0.map_or(0, |at| at as u32 + 1)
++    }
++
++    /// Journals `device`, of which only what the thread changes is filled in.
++    ///
++    /// # Safety
++    /// The caller holds the lock of what it changed.
++    pub unsafe fn write(&self, device: &crate::proto::saved::Device) {
++        if let (Some(at), true) = (self.0, super::on()) {
++            // SAFETY: as the caller answers for; no other has this number.
++            unsafe { BOOK[ASIDES + at].write(Some(device)) };
++        }
++    }
++}
++
++impl Default for Aside {
++    fn default() -> Self {
++        Self::new()
++    }
++}
++
++impl Drop for Aside {
++    fn drop(&mut self) {
++        if let Some(at) = self.0 {
++            // SAFETY: nobody has this part any more, and none gets it before it is given back.
++            unsafe { BOOK[ASIDES + at].write(None::<&crate::proto::saved::Device>) };
++            TAKEN.fetch_and(!(1 << at), Ordering::AcqRel);
++        }
++    }
++}
 +
 +/// A processor as the keeper finds it.
 +pub struct Processor {
@@ -447,6 +501,13 @@ index 000000000..d111a8ce4
 +            part.write(None::<&Bridge>);
 +            assert!(part.read().1.is_empty());
 +        }
++    }
++
++    #[test]
++    fn a_part_aside_is_given_to_one_at_a_time() {
++        let (one, two) = (Aside::new(), Aside::new());
++        assert_ne!(one.number(), two.number());
++        assert!(one.number() > 0 && two.number() > 0);
 +    }
 +
 +    #[test]
@@ -1262,10 +1323,10 @@ index 000000000..548515b13
 +}
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
 new file mode 100644
-index 000000000..4e0265d05
+index 000000000..3a9999054
 --- /dev/null
 +++ b/worker/vmm/src/lives/mod.rs
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,202 @@
 +//! A machine outlives its monitor.
 +//!
 +//! A machine is more than the process that runs it: its memory is the host
@@ -1311,7 +1372,8 @@ index 000000000..4e0265d05
 +use crate::proto::saved;
 +use crate::vm::arch;
 +use crate::vm::vcpu::{Gate, Vcpu};
-+pub use heir::{inherit, region, remember, taps, unserved};
++pub use book::Aside;
++pub use heir::{inherit, region, remember, taking_on, taps, unserved};
 +pub use keeper::enable;
 +
 +/// What an exit is marked as once it is served: no reason KVM ever gives.
@@ -1469,10 +1531,10 @@ index 000000000..4e0265d05
 +}
 diff --git a/worker/vmm/src/lives/snapshot.rs b/worker/vmm/src/lives/snapshot.rs
 new file mode 100644
-index 000000000..fbf2b39e9
+index 000000000..92f67b82a
 --- /dev/null
 +++ b/worker/vmm/src/lives/snapshot.rs
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,156 @@
 +//! What the keeper reads of a machine whose monitor is dead (x86-64).
 +
 +use std::sync::atomic::Ordering;
@@ -1519,11 +1581,20 @@ index 000000000..fbf2b39e9
 +    let clock = saved::Legacy::decode(read(book::CLOCK))?;
 +    let mut devices = Vec::new();
 +    let mut regions = Vec::new();
-+    for part in book::DEVICES..book::PARTS {
++    for part in book::DEVICES..book::ASIDES {
 +        let kept = proto::Kept::decode(read(part))?;
 +        regions.extend(kept.region);
 +        if let Some(mut device) = kept.device {
 +            device.slot = u32::try_from(part - book::DEVICES)?;
++            if let Some(at) = usize::try_from(kept.aside)?.checked_sub(1) {
++                let aside = saved::Device::decode(read(book::ASIDES + at))?;
++                if aside.plugged.is_some() {
++                    device.plugged = aside.plugged;
++                }
++                if aside.pairs_used != 0 {
++                    device.pairs_used = aside.pairs_used;
++                }
++            }
 +            devices.push(device);
 +        }
 +    }
@@ -2461,11 +2532,190 @@ index 81711d146..fc7347541 100644
              Ok(VcpuExit::Shutdown) => break Some(Ending::Reset),
              Ok(VcpuExit::SystemEvent(kind, _)) => match kind {
                  kvm_bindings::KVM_SYSTEM_EVENT_SHUTDOWN => break Some(Ending::PowerOff),
+diff --git a/worker/vmm/src/vm/virtio/mem.rs b/worker/vmm/src/vm/virtio/mem.rs
+index 7c80a906a..32e4df161 100644
+--- a/worker/vmm/src/vm/virtio/mem.rs
++++ b/worker/vmm/src/vm/virtio/mem.rs
+@@ -165,6 +165,32 @@ impl Blocks {
+         }
+     }
+ 
++    fn save(&self) -> saved::Plugged {
++        let mut bits = vec![0u8; self.plugged.len().div_ceil(8)];
++        for (index, plugged) in self.plugged.iter().enumerate() {
++            if *plugged {
++                bits[index / 8] |= 1 << (index % 8);
++            }
++        }
++        saved::Plugged {
++            requested: self.requested,
++            blocks: bits,
++        }
++    }
++
++    /// Whether all that `request` asks is so already.
++    fn has_done(&self, request: &Request) -> bool {
++        match *request {
++            Request::Plug { at, blocks } => self
++                .range(at, blocks)
++                .is_some_and(|range| self.plugged[range].iter().all(|plugged| *plugged)),
++            Request::Unplug { at, blocks } => self
++                .range(at, blocks)
++                .is_some_and(|range| self.plugged[range].iter().all(|plugged| !*plugged)),
++            _ => false,
++        }
++    }
++
+     fn config(&self) -> [u8; CONFIG] {
+         let mut config = [0; CONFIG];
+         let size = self.size();
+@@ -190,6 +216,10 @@ pub struct Plugged {
+     /// was raised to it: the guest, which read the lower ask before, is to
+     /// be told its configuration changed.
+     raised: std::sync::atomic::AtomicBool,
++    aside: crate::lives::Aside,
++    /// The next request may be one that was carried out by a monitor that
++    /// died before it answered.
++    again: std::sync::atomic::AtomicBool,
+ }
+ 
+ impl Plugged {
+@@ -206,6 +236,8 @@ impl Plugged {
+             changed: Condvar::new(),
+             told,
+             raised: std::sync::atomic::AtomicBool::new(false),
++            aside: crate::lives::Aside::new(),
++            again: std::sync::atomic::AtomicBool::new(false),
+         }
+     }
+ 
+@@ -218,7 +250,9 @@ impl Plugged {
+     }
+ 
+     pub fn request(&self, size: u64) {
+-        lock(&self.blocks).requested = size;
++        let mut blocks = lock(&self.blocks);
++        blocks.requested = size;
++        self.journal(&blocks);
+     }
+ 
+     /// Asks no longer for less than the machine has plugged: a shrink its
+@@ -230,6 +264,7 @@ impl Plugged {
+         let pressed = blocks.requested < plugged;
+         if pressed {
+             blocks.requested = plugged;
++            self.journal(&blocks);
+         }
+         pressed
+     }
+@@ -255,8 +290,18 @@ impl Plugged {
+         let (response, changed) = {
+             let mut blocks = lock(&self.blocks);
+             let before = blocks.plugged_size();
+-            let response = blocks.answer(request);
+-            (response, blocks.plugged_size() != before)
++            let again = self.again.swap(false, std::sync::atomic::Ordering::AcqRel);
++            let response = if again && blocks.has_done(&request) {
++                Response::Ack
++            } else {
++                blocks.answer(request)
++            };
++            let changed = blocks.plugged_size() != before;
++            if changed {
++                // Before the guest has its answer, and uses the memory.
++                self.journal(&blocks);
++            }
++            (response, changed)
+         };
+         if changed {
+             self.changed.notify_all();
+@@ -265,20 +310,21 @@ impl Plugged {
+         response
+     }
+ 
+-    pub fn save(&self) -> saved::Plugged {
+-        let blocks = lock(&self.blocks);
+-        let mut bits = vec![0u8; blocks.plugged.len().div_ceil(8)];
+-        for (index, plugged) in blocks.plugged.iter().enumerate() {
+-            if *plugged {
+-                bits[index / 8] |= 1 << (index % 8);
+-            }
+-        }
+-        saved::Plugged {
+-            requested: blocks.requested,
+-            blocks: bits,
++    fn journal(&self, blocks: &Blocks) {
++        if crate::lives::on() {
++            let device = saved::Device {
++                plugged: Some(blocks.save()),
++                ..Default::default()
++            };
++            // SAFETY: the blocks are borrowed from under their lock.
++            unsafe { self.aside.write(&device) };
+         }
+     }
+ 
++    pub fn save(&self) -> saved::Plugged {
++        lock(&self.blocks).save()
++    }
++
+     pub fn restore(&self, saved: &saved::Plugged) -> anyhow::Result<()> {
+         let mut blocks = lock(&self.blocks);
+         anyhow::ensure!(
+@@ -294,6 +340,10 @@ impl Plugged {
+         // followed when it was saved is not pressed on it again.
+         let asked = saved.requested.min(blocks.size());
+         blocks.requested = asked.max(blocks.plugged_size());
++        self.again.store(
++            crate::lives::taking_on(),
++            std::sync::atomic::Ordering::Release,
++        );
+         self.raised.store(
+             asked < blocks.requested,
+             std::sync::atomic::Ordering::Release,
+@@ -398,6 +448,10 @@ impl Backend for Mem {
+         ending
+     }
+ 
++    fn aside(&self) -> u32 {
++        self.plugged.aside.number()
++    }
++
+     fn save_more(&self, device: &mut saved::Device) {
+         device.plugged = Some(self.plugged.save());
+     }
+@@ -536,6 +590,26 @@ mod tests {
+         }
+     }
+ 
++    /// A monitor that dies between carrying a request out and answering it
++    /// leaves it to be made again.
++    #[test]
++    fn a_request_that_was_carried_out_is_known_to_be() {
++        let mut blocks = blocks(4, 4 * BLOCK);
++        let plug = |blocks| Request::Plug {
++            at: 4 << 30,
++            blocks,
++        };
++        assert!(!blocks.has_done(&plug(2)));
++        assert!(matches!(blocks.answer(plug(2)), Response::Ack));
++        assert!(blocks.has_done(&plug(2)));
++        assert!(!blocks.has_done(&plug(3)), "one of them is not plugged");
++        let unplug = Request::Unplug {
++            at: 4 << 30,
++            blocks: 2,
++        };
++        assert!(!blocks.has_done(&unplug));
++    }
++
+     #[test]
+     fn blocks_are_plugged_up_to_the_requested_size_and_no_further() {
+         let mut blocks = blocks(4, 2 * BLOCK);
 diff --git a/worker/vmm/src/vm/virtio/mod.rs b/worker/vmm/src/vm/virtio/mod.rs
-index eb775f5eb..07b345de8 100644
+index eb775f5eb..d8ca468b5 100644
 --- a/worker/vmm/src/vm/virtio/mod.rs
 +++ b/worker/vmm/src/vm/virtio/mod.rs
-@@ -194,6 +194,11 @@ pub trait Backend: Send {
+@@ -194,6 +194,16 @@ pub trait Backend: Send {
          false
      }
      fn save_more(&self, _device: &mut saved::Device) {}
@@ -2474,10 +2724,15 @@ index eb775f5eb..07b345de8 100644
 +    fn region(&self) -> Option<crate::lives::proto::Region> {
 +        None
 +    }
++    /// The number of the journal's part that a thread of the device writes by
++    /// itself; 0 for none.
++    fn aside(&self) -> u32 {
++        0
++    }
      fn restore_more(&mut self, _device: &saved::Device) -> anyhow::Result<()> {
          Ok(())
      }
-@@ -909,7 +914,12 @@ impl Transport {
+@@ -909,7 +919,12 @@ impl Transport {
  
      pub fn save(&mut self) -> anyhow::Result<saved::Device> {
          self.quiesce()?;
@@ -2491,7 +2746,7 @@ index eb775f5eb..07b345de8 100644
          let queues = self
              .settings
              .iter()
-@@ -958,7 +968,7 @@ impl Transport {
+@@ -958,7 +973,7 @@ impl Transport {
              pairs_used: 0,
          };
          self.backend.save_more(&mut device);
@@ -2500,7 +2755,7 @@ index eb775f5eb..07b345de8 100644
      }
  
      pub fn config_changed(&mut self) {
-@@ -1086,6 +1096,13 @@ fn vendor(kind: u8, offset: u64, size: u64, multiplier: Option<u32>) -> Vec<u8>
+@@ -1086,6 +1101,14 @@ fn vendor(kind: u8, offset: u64, size: u64, multiplier: Option<u32>) -> Vec<u8>
  }
  
  impl Function for Transport {
@@ -2508,12 +2763,57 @@ index eb775f5eb..07b345de8 100644
 +        crate::lives::proto::Kept {
 +            device: Some(self.written(&[])),
 +            region: self.backend.region(),
++            aside: self.backend.aside(),
 +        }
 +    }
 +
      fn relocate(&mut self, slot: usize) {
          self.msix
              .set_device(u32::try_from(slot).unwrap_or(u32::MAX) << 3);
+diff --git a/worker/vmm/src/vm/virtio/net.rs b/worker/vmm/src/vm/virtio/net.rs
+index 048a5e519..c9d68fa0f 100644
+--- a/worker/vmm/src/vm/virtio/net.rs
++++ b/worker/vmm/src/vm/virtio/net.rs
+@@ -103,6 +103,7 @@ struct Used {
+     changed: Option<std::time::Instant>,
+     /// The queues attached or detached since the net was made.
+     changes: u64,
++    aside: crate::lives::Aside,
+ }
+ 
+ impl Used {
+@@ -113,6 +114,7 @@ impl Used {
+             attached,
+             changed: None,
+             changes: 0,
++            aside: crate::lives::Aside::new(),
+         }
+     }
+ 
+@@ -150,6 +152,12 @@ impl Used {
+                 *attached = wanted;
+             }
+         }
++        let device = saved::Device {
++            pairs_used: u32::try_from(pairs).unwrap_or(0),
++            ..Default::default()
++        };
++        // SAFETY: whoever changes this holds the lock around it.
++        unsafe { self.aside.write(&device) };
+         Ok(())
+     }
+ }
+@@ -400,6 +408,10 @@ impl Backend for Net {
+         device.pairs_used = u32::try_from(lock(&self.used).pairs()).unwrap_or(0);
+     }
+ 
++    fn aside(&self) -> u32 {
++        lock(&self.used).aside.number()
++    }
++
+     fn restore_more(&mut self, device: &saved::Device) -> anyhow::Result<()> {
+         self.from_state = usize::try_from(device.pairs_used)
+             .ok()
 diff --git a/worker/vmm/src/vm/virtio/tap.rs b/worker/vmm/src/vm/virtio/tap.rs
 index 115450418..24f09eb4b 100644
 --- a/worker/vmm/src/vm/virtio/tap.rs
