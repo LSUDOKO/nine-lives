@@ -10,13 +10,13 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/lib.rs                   |   5 +
  worker/vmm/src/lives/alloc.rs           | 106 ++++++
  worker/vmm/src/lives/book.rs            | 260 +++++++++++++
- worker/vmm/src/lives/heir.rs            | 309 ++++++++++++++++
- worker/vmm/src/lives/keeper.rs          | 473 ++++++++++++++++++++++++
+ worker/vmm/src/lives/heir.rs            | 309 +++++++++++++++
+ worker/vmm/src/lives/keeper.rs          | 478 ++++++++++++++++++++++++
  worker/vmm/src/lives/mod.rs             | 202 ++++++++++
  worker/vmm/src/lives/snapshot.rs        | 156 ++++++++
- worker/vmm/src/lives/sys.rs             | 319 ++++++++++++++++
+ worker/vmm/src/lives/sys.rs             | 333 +++++++++++++++++
  worker/vmm/src/main.rs                  |  28 +-
- worker/vmm/src/orders.rs                |  50 +++
+ worker/vmm/src/orders.rs                |  61 ++-
  worker/vmm/src/vm/arch/x86_64/legacy.rs |   1 +
  worker/vmm/src/vm/mod.rs                |  33 +-
  worker/vmm/src/vm/pci.rs                |  71 +++-
@@ -27,7 +27,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/vm/virtio/net.rs         |  12 +
  worker/vmm/src/vm/virtio/tap.rs         |  31 ++
  worker/vmm/src/vm/virtio/vhost_user.rs  |  30 ++
- 22 files changed, 2303 insertions(+), 40 deletions(-)
+ 22 files changed, 2332 insertions(+), 41 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -846,10 +846,10 @@ index 000000000..26e8574ca
 +}
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 new file mode 100644
-index 000000000..47bf54967
+index 000000000..743603b8b
 --- /dev/null
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -0,0 +1,473 @@
+@@ -0,0 +1,478 @@
 +//! The keeper: the process that a machine's monitor leaves behind when it dies.
 +//!
 +//! It is made with `clone(CLONE_VM | CLONE_FILES)` and is no thread of the
@@ -1145,16 +1145,19 @@ index 000000000..47bf54967
 +    };
 +    let mut handed = vec![listener];
 +    handed.extend(heirloom.regions.iter().map(|region| region.descriptor));
++    let mut open = 0;
++    let mut nets = Vec::new();
 +    sys::descriptors(|descriptor, target| {
++        open += 1;
 +        if target == b"/dev/net/tun" {
 +            handed.push(descriptor);
-+        } else if descriptor > 2
-+            && descriptor != listener
-+            && (target.starts_with(b"socket:[") || target == b"/dev/vhost-net")
-+        {
-+            // What was served over these ends here, before a new monitor asks
-+            // for it again: the disks' sessions, and the kernel's part of the
-+            // nets, which gives back to a tap what it had taken from it.
++        } else if target == b"/dev/vhost-net" {
++            // The kernel's part of a net stops here; closing it takes the
++            // kernel milliseconds, and is left to this process's end.
++            sys::take_tap(descriptor);
++            nets.push(descriptor);
++        } else if descriptor > 2 && descriptor != listener && target.starts_with(b"socket:[") {
++            // The disks' sessions end before a new monitor asks for them.
 +            sys::close(descriptor);
 +        }
 +    });
@@ -1177,12 +1180,14 @@ index 000000000..47bf54967
 +        match hand_over(program, file, &heirloom, &handed) {
 +            Ok(successor) => {
 +                sys::say(&format!(
-+                    "virtax-keeper: monitor {} {}; its machine was read in {} us, what served it closed in {} us, and monitor {successor} has it {} us after\n",
++                    "virtax-keeper: monitor {} {}; its machine was read in {} us, what served it stopped in {} us, and monitor {successor} has it {} us after; {open} descriptors, {} nets, {} taps\n",
 +                    pid(),
 +                    if renewed { "made way" } else { "died" },
 +                    (read - died) / 1000,
 +                    (closed - read) / 1000,
 +                    (sys::now() - died) / 1000,
++                    nets.len(),
++                    handed.len() - 1 - heirloom.regions.len(),
 +                ));
 +                return Ok(());
 +            }
@@ -1695,10 +1700,10 @@ index 000000000..92f67b82a
 +}
 diff --git a/worker/vmm/src/lives/sys.rs b/worker/vmm/src/lives/sys.rs
 new file mode 100644
-index 000000000..a5e0df7c5
+index 000000000..56fa86aac
 --- /dev/null
 +++ b/worker/vmm/src/lives/sys.rs
-@@ -0,0 +1,319 @@
+@@ -0,0 +1,333 @@
 +//! Calls of the kernel made without the C library: the keeper is asleep on the
 +//! thread-local storage of a thread that waits for it, and neither may write
 +//! the `errno` that they share.
@@ -1889,6 +1894,20 @@ index 000000000..a5e0df7c5
 +    );
 +}
 +
++/// Takes the tap from both queues of the vhost-net device `device`, which
++/// lets go of what it has in hand and reads no more of the machine's memory.
++pub fn take_tap(device: i32) {
++    /// `VHOST_NET_SET_BACKEND`, `_IOW(0xaf, 0x30, struct vhost_vring_file)`.
++    const SET_BACKEND: usize = 0x4008_af30;
++    for queue in 0..2u32 {
++        let none: [u32; 2] = [queue, u32::MAX];
++        call(
++            libc::SYS_ioctl,
++            [device as usize, SET_BACKEND, none.as_ptr().addr(), 0, 0, 0],
++        );
++    }
++}
++
 +/// Writes a line to the standard error, which is the monitor's log.
 +pub fn say(line: &str) {
 +    call(
@@ -2077,7 +2096,7 @@ index 02d5178e1..e8395cc7f 100644
              VmmServer::new(orders.clone()),
          ))),
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index 88d7915e8..7777262f1 100644
+index 88d7915e8..c071bc3bc 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
 @@ -72,6 +72,20 @@ pub struct Orders {
@@ -2101,7 +2120,21 @@ index 88d7915e8..7777262f1 100644
  fn answer(holding: &Holding) -> proto::HoldingAnswer {
      proto::HoldingAnswer {
          holding: Some(match holding {
-@@ -658,7 +672,40 @@ impl Orders {
+@@ -455,6 +469,13 @@ fn found_for(
+                 error => unshown(error),
+             });
+     }
++    // Those of the vmm before, which kept them here: its machine stands still
++    // until they are found.
++    if crate::lives::taking_on()
++        && let Some(Ok(kept)) = Shown::kept(cache, taken)
++    {
++        return Ok((kept, "the ones the vmm before showed".to_owned()));
++    }
+     let own = match &fittings.assets {
+         Some(assets) => Some(assets.shown(cache).map_err(unshown)?),
+         None => None,
+@@ -658,7 +679,40 @@ impl Orders {
          Ok(None)
      }
  
@@ -2142,7 +2175,7 @@ index 88d7915e8..7777262f1 100644
          let _ = self
              .blocking(|shared| {
                  if let Holding::Busy(held) = &mut *lock(&shared.holding)
-@@ -689,6 +736,9 @@ impl Shared {
+@@ -689,6 +743,9 @@ impl Shared {
      }
  
      fn publish(&self, holding: &Holding) {
@@ -2152,6 +2185,17 @@ index 88d7915e8..7777262f1 100644
          let current = answer(holding);
          self.changes.send_if_modified(|seen| {
              let changed = *seen != current;
+@@ -1712,7 +1769,9 @@ impl vmm_server::Vmm for Orders {
+                 .gain(std::path::Path::new(&file), &within)
+                 .map_err(|error| ungained(&at, error))?;
+             shown.seen(&shared.assets).map_err(unseen)?;
+-            Ok(Response::new(busy(held)))
++            let reply = busy(held);
++            shared.publish(&holding);
++            Ok(Response::new(reply))
+         })
+         .await
+     }
 diff --git a/worker/vmm/src/vm/arch/x86_64/legacy.rs b/worker/vmm/src/vm/arch/x86_64/legacy.rs
 index e3edefd32..f8eb39733 100644
 --- a/worker/vmm/src/vm/arch/x86_64/legacy.rs
