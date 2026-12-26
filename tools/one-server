@@ -1,0 +1,37 @@
+#!/bin/bash
+# Installs virtax on this server, as a cluster of one, by virtax's own
+# installer. For an empty Ubuntu 26.04 server on which sudo asks for no
+# password, such as a runner of GitHub's.
+set -euo pipefail
+. "$(dirname "$0")/release"
+from=https://storage.googleapis.com/virtax-releases
+lab=$HOME/virtax
+mkdir -p "$lab" ~/.ssh
+cd "$lab"
+
+sudo apt-get install -qqy openssh-server jq curl > /dev/null
+sudo systemctl start ssh
+chmod go-w "$HOME"
+[ -e ~/.ssh/id_ed25519 ] || ssh-keygen -qt ed25519 -N '' -f ~/.ssh/id_ed25519
+cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys
+read -r ip card < <(ip -j route get 1.1.1.1 | jq -r '.[0] | "\(.prefsrc) \(.dev)"')
+ssh-keyscan "$ip" >> ~/.ssh/known_hosts 2> /dev/null
+sudo sysctl -qw net.ipv4.conf.all.rp_filter=2 net.ipv4.ip_forward=1
+sudo iptables -I FORWARD -s 10.64.0.0/10 -j ACCEPT
+sudo iptables -I FORWARD -d 10.64.0.0/10 -j ACCEPT
+
+curl -fsSL "$from/releases/$VIRTAX_RELEASE/SHA256SUMS" -o SHA256SUMS
+curl -fsSL "$from/releases/$VIRTAX_RELEASE/virtax-install-linux-x86_64" -o virtax-install-linux-x86_64
+sha256sum --check --ignore-missing --quiet SHA256SUMS
+chmod +x virtax-install-linux-x86_64
+curl -fsSL "$from/install-vx.sh" | sh > /dev/null
+[ -e cluster.toml ] || ./virtax-install-linux-x86_64 init --example single-node
+sed -i "s/ubuntu@192\.0\.2\.10/$(id -un)@$ip/; s/192\.0\.2\.10/$ip/; s/^\( *outside *=\).*/\1 \"$card\"/" cluster.toml
+./virtax-install-linux-x86_64 up cluster.toml
+cat > env <<EOF
+export VIRTAX_API=$ip
+export VIRTAX_API_KEY=$(cat .virtax-state/api-key)
+export PATH=$HOME/.local/bin:\$PATH
+EOF
+echo "virtax $VIRTAX_RELEASE runs here: . $lab/env"
