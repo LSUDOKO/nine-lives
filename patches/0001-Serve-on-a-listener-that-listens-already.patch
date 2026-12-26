@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 02:31:20 +0530
+Subject: [PATCH] Serve on a listener that listens already
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ guest/program/src/lib.rs | 12 +++++++++++-
+ program/src/lib.rs       | 14 ++++++++++++++
+ 2 files changed, 25 insertions(+), 1 deletion(-)
+
+diff --git a/guest/program/src/lib.rs b/guest/program/src/lib.rs
+index a31272138..e48f67f18 100644
+--- a/guest/program/src/lib.rs
++++ b/guest/program/src/lib.rs
+@@ -61,6 +61,16 @@ pub async fn serve_unix(router: Router, at: &Path, stop: CancellationToken) -> R
+         at: at.display().to_string(),
+         source,
+     })?;
++    serve_unix_on(listener, router, at, stop).await
++}
++
++/// Serves on `listener`, which listens at `at` already.
++pub async fn serve_unix_on(
++    listener: UnixListener,
++    router: Router,
++    at: &Path,
++    stop: CancellationToken,
++) -> Result<(), Error> {
+     tracing::info!(at = %at.display(), "listening");
+     let served = router.serve_with_incoming_shutdown(
+         UnixListenerStream::new(listener),
+@@ -94,7 +104,7 @@ pub async fn within_grace<T>(
+     }
+ }
+ 
+-fn bind_unix(at: &Path) -> io::Result<UnixListener> {
++pub fn bind_unix(at: &Path) -> io::Result<UnixListener> {
+     if let Some(parent) = at.parent() {
+         std::fs::create_dir_all(parent)?;
+     }
+diff --git a/program/src/lib.rs b/program/src/lib.rs
+index bc0a44831..53e7e52fa 100644
+--- a/program/src/lib.rs
++++ b/program/src/lib.rs
+@@ -142,6 +142,20 @@ pub async fn serve_tcp_watched(
+         })
+ }
+ 
++#[cfg(unix)]
++pub use virtax_guest_program::bind_unix;
++
++/// Serves on a listener that listens at `at` already.
++#[cfg(unix)]
++pub async fn serve_unix_on(
++    listener: tokio::net::UnixListener,
++    router: Router,
++    at: &Path,
++    stop: CancellationToken,
++) -> Result<(), Error> {
++    Ok(virtax_guest_program::serve_unix_on(listener, router, at, stop).await?)
++}
++
+ #[cfg(unix)]
+ pub async fn serve_unix(router: Router, at: &Path, stop: CancellationToken) -> Result<(), Error> {
+     Ok(virtax_guest_program::serve_unix(router, at, stop).await?)
+-- 
+2.56.1
+

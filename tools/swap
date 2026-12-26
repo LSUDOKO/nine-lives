@@ -1,0 +1,20 @@
+#!/bin/bash
+# Puts another virtax-vmm in the place of the one that is installed here:
+#   tools/swap out/virtax-vmm    keeps virtax's own beside it
+#   tools/swap undo              puts virtax's own back
+# Monitors that hold no machine yet are ended, and the worker starts new ones.
+set -euo pipefail
+at=/usr/local/bin/virtax-vmm
+own=/usr/local/bin/virtax-vmm.virtax
+if [ "${1:-}" = undo ]; then
+    sudo test -e $own || { echo "virtax's own monitor is in its place" >&2; exit 0; }
+    sudo mv -f $own $at
+else
+    sudo test -e $own || sudo cp -a $at $own
+    sudo install -m 755 "$1" $at.new
+    sudo mv -f $at.new $at
+fi
+for pid in $(pgrep -x virtax-vmm); do
+    sudo ls -l "/proc/$pid/fd" 2> /dev/null | grep -q kvm-vcpu || sudo kill "$pid"
+done
+sha256sum $at
