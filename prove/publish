@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Turns the results of prove/kills into the file that the site shows.
+
+    prove/publish --run URL --commit COMMIT --runner NAME TITLE=FILE... > site/src/data/runs.json
+
+Nothing is left out or made up: a kill that a machine did not survive is there as one.
+"""
+import argparse, json
+from pathlib import Path
+
+ask = argparse.ArgumentParser()
+for name in ("run", "commit", "runner"):
+    ask.add_argument(f"--{name}", required=True)
+ask.add_argument("--virtax", default="0.1.22")
+ask.add_argument("results", nargs="+")
+given = ask.parse_args()
+
+runs, latest = [], ""
+for one in given.results:
+    title, file = one.rsplit("=", 1)
+    said = json.loads(Path(file).read_text())
+    latest = max(latest, said["at"])
+    stock = "life" not in said["kills"][0] and not said["kills"][0]["survived"] and said["target"] == "monitor"
+    client = [dict(t_ms=row["t_ms"], ok=True, ms=row["ms"]) for row in said["client"]]
+    if said["broken"]:
+        client.append(dict(t_ms=(client[-1]["t_ms"] if client else 0) + 100, ok=False, ms=None))
+    disk = said["disk"]
+    runs.append(dict(
+        id=Path(file).stem, title=title, kind="stock" if stock else "nine", workload="A counter, a disk and one TCP connection",
+        kills=[dict(t_ms=kill["t_ms"], target=kill["target"], pid=kill["pid"], survived=kill["survived"],
+                    standstill_ms=kill.get("standstill_ms", 0 if kill["survived"] else None)) for kill in said["kills"]],
+        client=client,
+        summary=dict(kills=said["summary"]["kills"], survived=said["summary"]["survived"], connections_reset=int(bool(said["broken"])),
+                     checksum_ok=None if disk["wrong"] is None else disk["wrong"] == 0 and not disk["errors"],
+                     standstill_ms=said["summary"]["standstill_ms"] or dict(p50=None, p99=None, max=None)),
+    ))
+print(json.dumps(dict(sample=False, generated=latest, source=dict(commit=given.commit, run_url=given.run, runner=given.runner, virtax=given.virtax), runs=runs)))

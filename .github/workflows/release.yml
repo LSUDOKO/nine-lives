@@ -1,0 +1,36 @@
+# Publishes the monitor that the proofs of this very source ran on.
+name: release
+on:
+  push: { tags: ['v*'] }
+permissions:
+  contents: write
+defaults: { run: { shell: bash } }
+jobs:
+  release:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: vmm-${{ hashFiles('tools/release', 'tools/build', 'patches/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
+          tools/build test
+      - run: |
+          cp ninelives NOTICE.md out/
+          curl -fsSL "https://raw.githubusercontent.com/boxd-sh/virtax/$(. tools/release; echo "$VIRTAX_COMMIT")/LICENSE" -o out/LICENSE
+          cd out && sha256sum virtax-vmm ninelives > SHA256SUMS && cat SHA256SUMS
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Nine Lives $GITHUB_REF_NAME" --notes-file - \
+            out/virtax-vmm out/ninelives out/SHA256SUMS out/NOTICE.md out/LICENSE <<'NOTES'
+          virtax-vmm of virtax 0.1.22 with Nine Lives, for x86-64 Linux, and the operator's tool.
+
+              sudo ./ninelives install virtax-vmm
+
+          It is under virtax's own licences: see NOTICE.md and LICENSE.
+          NOTES

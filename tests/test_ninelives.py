@@ -63,6 +63,12 @@ class Tool(unittest.TestCase):
         self.assertIn("life 2", tool.kill(tool.machine("a1")))
         self.assertEqual(self.started[0].wait(5), -signal.SIGKILL)
 
+    def test_a_keeper_made_after_the_named_one_is_found(self):
+        again = self.started_one("virtax-keeper")  # A child of this process, which stands for the monitor.
+        self.say("mch_a1", keeper=self.started_one(), monitor=os.getpid())
+        one = tool.machine("a1")
+        self.assertEqual((one["keeper"], one["kept"]), (again, True))
+
     def test_no_monitor_is_ended_without_a_keeper(self):
         said = self.say("mch_a1", keeper=self.started_one())
         with self.assertRaises(tool.Refused):

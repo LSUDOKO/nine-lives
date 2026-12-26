@@ -35,6 +35,20 @@ def process(pid):
     return None if rest.split()[0] in "ZX" else name
 
 
+def keeper(said):
+    """The machine's keeper: the one that the file names, or the one the monitor made after that one's end."""
+    if process(said["keeper"]) == "virtax-keeper":
+        return said["keeper"]
+    for path in Path(f"/proc/{said['monitor']}/task").glob("*/children"):
+        try:
+            for child in map(int, path.read_text().split()):
+                if process(child) == "virtax-keeper":
+                    return child
+        except OSError:
+            pass
+    return None
+
+
 def outdated(pid):
     """Whether the program that the process runs is no longer the one at its path."""
     try:
@@ -51,7 +65,8 @@ def machines():
         except (OSError, ValueError):
             continue  # It ended meanwhile.
         said["alive"] = process(said["monitor"]) is not None
-        said["kept"] = process(said["keeper"]) == "virtax-keeper"
+        said["keeper"] = keeper(said)
+        said["kept"] = said["keeper"] is not None
         said["outdated"] = outdated(said["monitor"])
         found.append(said)
     return found

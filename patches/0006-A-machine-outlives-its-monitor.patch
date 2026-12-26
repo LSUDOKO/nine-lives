@@ -1,33 +1,42 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
-Date: Sun, 27 Dec 2026 02:31:21 +0530
+Date: Sun, 27 Dec 2026 04:58:48 +0530
 Subject: [PATCH] A machine outlives its monitor
+
+A keeper, which shares the monitor's memory and descriptors and is a process of
+its own, waits for the monitor's death. It reads the machine from KVM and from a
+journal of what its devices were told, and starts a monitor that restores it.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/build.rs                     |   6 +-
- worker/vmm/proto/virtax/vmm/lives.proto |  70 ++++
+ worker/vmm/proto/virtax/vmm/lives.proto |  81 ++++
+ worker/vmm/src/assets/shown.rs          |   9 +
  worker/vmm/src/lib.rs                   |   5 +
- worker/vmm/src/lives/alloc.rs           | 106 ++++++
- worker/vmm/src/lives/book.rs            | 260 +++++++++++++
- worker/vmm/src/lives/heir.rs            | 309 +++++++++++++++
- worker/vmm/src/lives/keeper.rs          | 478 ++++++++++++++++++++++++
- worker/vmm/src/lives/mod.rs             | 202 ++++++++++
- worker/vmm/src/lives/snapshot.rs        | 156 ++++++++
- worker/vmm/src/lives/sys.rs             | 333 +++++++++++++++++
+ worker/vmm/src/lives/alloc.rs           | 106 +++++
+ worker/vmm/src/lives/book.rs            | 328 +++++++++++++
+ worker/vmm/src/lives/heir.rs            | 343 +++++++++++++
+ worker/vmm/src/lives/keeper.rs          | 608 ++++++++++++++++++++++++
+ worker/vmm/src/lives/mod.rs             | 260 ++++++++++
+ worker/vmm/src/lives/snapshot.rs        | 212 +++++++++
+ worker/vmm/src/lives/sys.rs             | 348 ++++++++++++++
  worker/vmm/src/main.rs                  |  28 +-
- worker/vmm/src/orders.rs                |  61 ++-
- worker/vmm/src/vm/arch/x86_64/legacy.rs |   1 +
- worker/vmm/src/vm/mod.rs                |  33 +-
- worker/vmm/src/vm/pci.rs                |  71 +++-
- worker/vmm/src/vm/serial.rs             |   7 +-
- worker/vmm/src/vm/vcpu.rs               |  45 ++-
- worker/vmm/src/vm/virtio/mem.rs         | 102 ++++-
+ worker/vmm/src/orders.rs                | 135 ++++--
+ worker/vmm/src/storage.rs               |  45 +-
+ worker/vmm/src/vm/arch/x86_64/legacy.rs |   3 +
+ worker/vmm/src/vm/hotplug.rs            |  40 +-
+ worker/vmm/src/vm/mod.rs                |  36 +-
+ worker/vmm/src/vm/pci.rs                |  71 ++-
+ worker/vmm/src/vm/processors.rs         |  22 +-
+ worker/vmm/src/vm/serial.rs             |   8 +-
+ worker/vmm/src/vm/vcpu.rs               |  47 +-
+ worker/vmm/src/vm/virtio/mem.rs         | 102 +++-
  worker/vmm/src/vm/virtio/mod.rs         |  27 +-
  worker/vmm/src/vm/virtio/net.rs         |  12 +
- worker/vmm/src/vm/virtio/tap.rs         |  31 ++
- worker/vmm/src/vm/virtio/vhost_user.rs  |  30 ++
- 22 files changed, 2332 insertions(+), 41 deletions(-)
+ worker/vmm/src/vm/virtio/tap.rs         |  35 ++
+ worker/vmm/src/vm/virtio/vhost_user.rs  |  33 ++
+ worker/vmm/src/vm/virtio/vsock/mod.rs   |   9 +-
+ 27 files changed, 2886 insertions(+), 73 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -56,10 +65,10 @@ index 1a0717046..82109c5ca 100644
      methods(&files)?;
 diff --git a/worker/vmm/proto/virtax/vmm/lives.proto b/worker/vmm/proto/virtax/vmm/lives.proto
 new file mode 100644
-index 000000000..2ace76cd5
+index 000000000..d8e5903d4
 --- /dev/null
 +++ b/worker/vmm/proto/virtax/vmm/lives.proto
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,81 @@
 +syntax = "proto3";
 +
 +package virtax.vmm.lives;
@@ -100,6 +109,16 @@ index 000000000..2ace76cd5
 +  repeated uint32 owed = 2;
 +}
 +
++// What hotplug has yet to tell the machine, or to hear from it.
++message Plugs {
++  // Slots, by their bits, and events.
++  uint32 up = 1;
++  uint32 down = 2;
++  uint32 events = 3;
++  // Each processor's flags.
++  repeated uint32 processors = 4;
++}
++
 +// A write the machine made that no device had taken when the monitor died.
 +message Write {
 +  bool port = 1;
@@ -129,7 +148,28 @@ index 000000000..2ace76cd5
 +  int32 listener = 6;
 +  // Deaths before those named here.
 +  uint64 forgotten = 7;
++  Plugs plugs = 8;
 +}
+diff --git a/worker/vmm/src/assets/shown.rs b/worker/vmm/src/assets/shown.rs
+index 329a94f8b..f36ec636b 100644
+--- a/worker/vmm/src/assets/shown.rs
++++ b/worker/vmm/src/assets/shown.rs
+@@ -183,6 +183,15 @@ impl Shown {
+         path.exists().then(|| Self::open_as(&path, name))
+     }
+ 
++    /// The same once more, for a machine that stands still meanwhile: not read
++    /// through again, for the vmm before did so, and such a file is never
++    /// written after it has its name.
++    pub fn again(cache: &Path, name: &SeenName) -> Option<Self> {
++        let path = seen::kept(cache, name);
++        let opened = seen::open(&path).ok()?;
++        Self::new(&path, name.clone(), opened).ok()
++    }
++
+     pub fn mapping(&self) -> Arc<Mapping> {
+         self.mapping.clone()
+     }
 diff --git a/worker/vmm/src/lib.rs b/worker/vmm/src/lib.rs
 index 3f1543c9a..fee6afc15 100644
 --- a/worker/vmm/src/lib.rs
@@ -265,10 +305,10 @@ index 000000000..0888f29e2
 +}
 diff --git a/worker/vmm/src/lives/book.rs b/worker/vmm/src/lives/book.rs
 new file mode 100644
-index 000000000..eb5899187
+index 000000000..ca8c80a98
 --- /dev/null
 +++ b/worker/vmm/src/lives/book.rs
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,328 @@
 +//! The journal: what of the machine is in the monitor's own memory and nowhere
 +//! else. A write to a device is journaled before the machine goes on from it.
 +//!
@@ -293,11 +333,16 @@ index 000000000..eb5899187
 +pub const BRIDGE: usize = 3;
 +pub const DEVICES: usize = 4;
 +pub const ASIDES: usize = DEVICES + SLOTS;
-+pub const PARTS: usize = ASIDES + 64;
++/// What hotplug still has to tell the machine of its slots, and of its processors.
++pub const SLOTS_TOLD: usize = ASIDES + 64;
++pub const PROCESSORS_TOLD: usize = SLOTS_TOLD + 1;
++pub const PARTS: usize = PROCESSORS_TOLD + 1;
 +
 +#[derive(Default)]
 +struct Page {
-+    by: u64,
++    /// The exits it was written for that are not served yet: a later write of
++    /// the part, by another thread, does not take back what this one says.
++    by: [u64; 8],
 +    bytes: Vec<u8>,
 +}
 +
@@ -313,7 +358,7 @@ index 000000000..eb5899187
 +impl Part {
 +    pub const fn new() -> Self {
 +        const EMPTY: Page = Page {
-+            by: 0,
++            by: [0; 8],
 +            bytes: Vec::new(),
 +        };
 +        Self {
@@ -333,9 +378,19 @@ index 000000000..eb5899187
 +        } else {
 +            1
 +        };
++        // SAFETY: only this thread writes the part, as the caller answers for, and it is not at it.
++        let waiting = unsafe { self.read() }.0;
 +        // SAFETY: this page is not in use, and the caller keeps every other writer away.
 +        let page = unsafe { &mut *self.pages[usize::from(next - 1)].get() };
-+        page.by = SERVING.get();
++        page.by = [0; 8];
++        for (slot, exit) in page.by.iter_mut().zip(
++            [SERVING.get()]
++                .into_iter()
++                .chain(waiting)
++                .filter(|exit| waits(*exit)),
++        ) {
++            *slot = exit;
++        }
 +        page.bytes.clear();
 +        if let Some(message) = message {
 +            message
@@ -345,14 +400,14 @@ index 000000000..eb5899187
 +        self.current.store(next, Ordering::Release);
 +    }
 +
-+    /// What was last journaled, and for which exit; nothing where there is
++    /// What was last journaled, and for which exits; nothing where there is
 +    /// nothing.
 +    ///
 +    /// # Safety
 +    /// Nothing writes the part any more.
-+    pub unsafe fn read(&self) -> (u64, &[u8]) {
++    pub unsafe fn read(&self) -> ([u64; 8], &[u8]) {
 +        match self.current.load(Ordering::Acquire) {
-+            0 => (0, &[]),
++            0 => ([0; 8], &[]),
 +            page => {
 +                // SAFETY: as the caller answers for.
 +                let page = unsafe { &*self.pages[usize::from(page - 1)].get() };
@@ -424,6 +479,9 @@ index 000000000..eb5899187
 +    /// The exits its thread took up, counted, and the last one it served.
 +    begun: AtomicU64,
 +    served: AtomicU64,
++    /// What a device answers a read by which it changes, from before it
++    /// journals the change: the read is not to be made twice.
++    answer: AtomicU64,
 +}
 +
 +pub static PROCESSORS: [Processor; 256] = [const {
@@ -431,6 +489,7 @@ index 000000000..eb5899187
 +        vcpu: AtomicPtr::new(null_mut()),
 +        begun: AtomicU64::new(0),
 +        served: AtomicU64::new(0),
++        answer: AtomicU64::new(NONE),
 +    }
 +}; 256];
 +
@@ -440,11 +499,38 @@ index 000000000..eb5899187
 +}
 +
 +const PROCESSOR: u32 = 48;
++/// No device said its answer. Those that do answer four bytes at most.
++const NONE: u64 = u64::MAX;
 +
 +/// This thread, which is processor `id`'s, takes up an exit.
 +pub fn begin(id: usize) {
++    PROCESSORS[id].answer.store(NONE, Ordering::Relaxed);
 +    let count = PROCESSORS[id].begun.fetch_add(1, Ordering::Relaxed) + 1;
 +    SERVING.set((id as u64 + 1) << PROCESSOR | count);
++}
++
++/// The device answers the read that this thread serves with `value`.
++pub fn answers(value: u64) {
++    if let Some(id) = (SERVING.get() >> PROCESSOR).checked_sub(1) {
++        PROCESSORS[id as usize]
++            .answer
++            .store(value, Ordering::Relaxed);
++    }
++}
++
++/// What a device answered the read that processor `id` waits on, if it said so.
++pub fn answer(id: usize) -> Option<u64> {
++    Some(PROCESSORS[id].answer.load(Ordering::Relaxed)).filter(|answer| *answer != NONE)
++}
++
++/// Whether `exit` was taken up and is not served yet.
++fn waits(exit: u64) -> bool {
++    (exit >> PROCESSOR).checked_sub(1).is_some_and(|id| {
++        let processor = &PROCESSORS[id as usize];
++        let count = exit & ((1 << PROCESSOR) - 1);
++        count == processor.begun.load(Ordering::Acquire)
++            && count != processor.served.load(Ordering::Acquire)
++    })
 +}
 +
 +/// The exit is served.
@@ -462,14 +548,12 @@ index 000000000..eb5899187
 +/// # Safety
 +/// Nothing writes the journal any more.
 +pub unsafe fn has(book: &[Part], id: usize) -> bool {
-+    let processor = &PROCESSORS[id];
-+    let count = processor.begun.load(Ordering::Acquire);
-+    if count == processor.served.load(Ordering::Acquire) {
-+        return false;
-+    }
-+    let exit = (id as u64 + 1) << PROCESSOR | count;
++    let exit = (id as u64 + 1) << PROCESSOR | PROCESSORS[id].begun.load(Ordering::Acquire);
 +    // SAFETY: as the caller answers for.
-+    book.iter().any(|part| unsafe { part.read() }.0 == exit)
++    waits(exit)
++        && book
++            .iter()
++            .any(|part| unsafe { part.read() }.0.contains(&exit))
 +}
 +
 +#[cfg(test)]
@@ -491,7 +575,7 @@ index 000000000..eb5899187
 +        let part = Part::new();
 +        // SAFETY: only this test has the part.
 +        unsafe {
-+            assert_eq!(part.read(), (0, &[][..]));
++            assert_eq!(part.read(), ([0; 8], &[][..]));
 +            part.write(Some(&bridge(7)));
 +            assert_eq!(Bridge::decode(part.read().1).unwrap(), bridge(7));
 +            (*part.pages[1].get()).bytes = bridge(8).encode_to_vec();
@@ -508,6 +592,30 @@ index 000000000..eb5899187
 +        let (one, two) = (Aside::new(), Aside::new());
 +        assert_ne!(one.number(), two.number());
 +        assert!(one.number() > 0 && two.number() > 0);
++    }
++
++    /// As when a host's thread types into the serial port between a write of
++    /// the machine's to it and the moment that write is served.
++    #[test]
++    fn a_later_write_of_the_part_keeps_what_an_exit_is_known_by() {
++        const ID: usize = 202;
++        let book: &'static [Part; 1] = Box::leak(Box::new([Part::new()]));
++        // SAFETY: the parts are written by one thread at a time, as each is joined.
++        unsafe {
++            begin(ID);
++            answers(7);
++            book[0].write(Some(&bridge(1)));
++            std::thread::spawn(|| book[0].write(Some(&bridge(2))))
++                .join()
++                .unwrap();
++            assert!(has(book, ID), "the device has it still");
++            assert_eq!(answer(ID), Some(7));
++            end(ID);
++            assert!(!has(book, ID));
++            begin(ID);
++            assert_eq!(answer(ID), None, "of the exit before");
++            end(ID);
++        }
 +    }
 +
 +    #[test]
@@ -531,10 +639,10 @@ index 000000000..eb5899187
 +}
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
 new file mode 100644
-index 000000000..26e8574ca
+index 000000000..1e421dacd
 --- /dev/null
 +++ b/worker/vmm/src/lives/heir.rs
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,343 @@
 +//! The new monitor's side: what it is handed, and the moment from which the
 +//! machine is its own.
 +
@@ -562,6 +670,8 @@ index 000000000..26e8574ca
 +const OPEN: u64 = 0;
 +const TAKEN: u64 = 1;
 +const REVOKED: u64 = 2;
++/// The monitor was told to end before it had the machine, which ends with it.
++const ENDED: u64 = 3;
 +
 +/// What a keeper hands to the monitor it starts: a file in memory that both
 +/// have, by which they agree on the instant that the machine changes hands.
@@ -632,6 +742,11 @@ index 000000000..26e8574ca
 +        self.head().owner.load(Ordering::SeqCst) == TAKEN
 +    }
 +
++    /// Whether the monitor was told to end before it had the machine.
++    pub fn ended(&self) -> bool {
++        self.head().owner.load(Ordering::SeqCst) == ENDED
++    }
++
 +    /// The monitor may not take the machine any more.
 +    pub fn revoke(&self) {
 +        let _ =
@@ -668,6 +783,12 @@ index 000000000..26e8574ca
 +static TAPS: Mutex<BTreeMap<String, Vec<File>>> = Mutex::new(BTreeMap::new());
 +static REGIONS: Mutex<Vec<proto::Region>> = Mutex::new(Vec::new());
 +static UNSERVED: Mutex<Vec<proto::Write>> = Mutex::new(Vec::new());
++static PLUGS: Mutex<proto::Plugs> = Mutex::new(proto::Plugs {
++    up: 0,
++    down: 0,
++    events: 0,
++    processors: Vec::new(),
++});
 +static DEATH: Mutex<Option<proto::Death>> = Mutex::new(None);
 +static SAID_IN: OnceLock<std::path::PathBuf> = OnceLock::new();
 +
@@ -702,6 +823,7 @@ index 000000000..26e8574ca
 +    *lock(&TAPS) = taps;
 +    lock(&REGIONS).clone_from(&heirloom.regions);
 +    lock(&UNSERVED).clone_from(&heirloom.unserved);
++    *lock(&PLUGS) = heirloom.plugs.clone().unwrap_or_default();
 +    *lock(&DEATH) = heirloom.deaths.last().copied();
 +    Ok(heirloom)
 +}
@@ -721,6 +843,26 @@ index 000000000..26e8574ca
 +    let head = HEAD_OF_WILL.load(Ordering::Acquire);
 +    // SAFETY: the page stays mapped for the life of this memory.
 +    head.is_null() || unsafe { &*head }.owner.load(Ordering::SeqCst) == TAKEN
++}
++
++/// This monitor is told to end: should it not have the machine yet, nobody is
++/// to have it. Called from a signal's handler.
++pub fn end() {
++    let head = HEAD_OF_WILL.load(Ordering::Acquire);
++    if !head.is_null() {
++        // SAFETY: the page stays mapped for the life of this memory.
++        let _ = unsafe { &*head }.owner.compare_exchange(
++            OPEN,
++            ENDED,
++            Ordering::SeqCst,
++            Ordering::SeqCst,
++        );
++    }
++}
++
++/// What the machine was yet to be told when the monitor before died.
++pub fn plugs() -> proto::Plugs {
++    std::mem::take(&mut *lock(&PLUGS))
 +}
 +
 +/// The queues of the tap `name` that the monitor before had open, with all
@@ -761,7 +903,7 @@ index 000000000..26e8574ca
 +            .owner
 +            .compare_exchange(OPEN, TAKEN, Ordering::SeqCst, Ordering::SeqCst);
 +    if taken.is_err() {
-+        tracing::error!("the machine was given to another monitor meanwhile; this one ends");
++        tracing::error!("the machine is no longer to be taken on; this monitor ends");
 +        std::process::exit(1);
 +    }
 +    TAKING_ON.store(false, Ordering::Release);
@@ -846,10 +988,10 @@ index 000000000..26e8574ca
 +}
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 new file mode 100644
-index 000000000..743603b8b
+index 000000000..3212fc8a9
 --- /dev/null
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -0,0 +1,478 @@
+@@ -0,0 +1,608 @@
 +//! The keeper: the process that a machine's monitor leaves behind when it dies.
 +//!
 +//! It is made with `clone(CLONE_VM | CLONE_FILES)` and is no thread of the
@@ -875,7 +1017,8 @@ index 000000000..743603b8b
 +use prost::Message;
 +
 +use super::book::{self, BOOK};
-+use super::{LISTENER, MACHINE, Machine, ON, OVER, RENEWING, alloc, proto, sys};
++use super::{LISTENER, MACHINE, Machine, ON, OVER, RENEWING, Snapshot, alloc, proto, sys};
++use crate::proto::saved;
 +use crate::vm::arch;
 +
 +/// The option a monitor is started with to take a machine on.
@@ -891,6 +1034,8 @@ index 000000000..743603b8b
 +const PATIENCE: u64 = 15_000_000_000;
 +/// How long all of a keeper's work may take, in seconds.
 +const ALL: u32 = 60;
++/// For how long it starts new monitors, one after the other, in nanoseconds.
++const TRYING: u64 = 40_000_000_000;
 +
 +/// How the monitor was started, for its successors to be started the same.
 +struct Program {
@@ -983,6 +1128,7 @@ index 000000000..743603b8b
 +        return;
 +    }
 +    OVER.store(true, Ordering::SeqCst);
++    super::heir::end();
 +    let before = BEFORE[signal as usize].load(Ordering::Relaxed);
 +    if before > 1 {
 +        // SAFETY: what was there before was a handler of three arguments, kept as sigaction gave it.
@@ -1012,26 +1158,26 @@ index 000000000..743603b8b
 +    Ok(())
 +}
 +
-+/// Returns once the monitor has a keeper, which it has from then on.
-+pub fn wanted() -> anyhow::Result<()> {
++/// Returns once the monitor has a keeper, which it has from then on. Should
++/// none be had the machine runs all the same, and ends with its monitor.
++pub fn wanted() {
 +    static MADE: std::sync::Once = std::sync::Once::new();
 +    MADE.call_once(|| {
 +        let spawned = std::thread::Builder::new()
 +            .name("virtax-kept".into())
 +            .spawn(lend);
 +        if let Err(error) = spawned {
-+            tracing::error!(%error, "the monitor has no keeper: its machine ends with it");
++            tracing::error!(%error, "the thread that makes the keeper cannot be started");
++            KEEPER.store(-1, Ordering::Release);
 +        }
 +    });
 +    let started = sys::now();
-+    while KEEPER.load(Ordering::Acquire) == 0 {
-+        anyhow::ensure!(
-+            sys::now() - started < 5_000_000_000,
-+            "the monitor's keeper did not start"
-+        );
++    while KEEPER.load(Ordering::Acquire) == 0 && sys::now() - started < 5_000_000_000 {
 +        std::thread::sleep(std::time::Duration::from_micros(50));
 +    }
-+    Ok(())
++    if KEEPER.load(Ordering::Acquire) <= 0 {
++        tracing::error!("the monitor has no keeper: its machine ends with it");
++    }
 +}
 +
 +/// Makes the keeper, waits for its end, and makes the next. This thread's
@@ -1066,6 +1212,7 @@ index 000000000..743603b8b
 +            )
 +        };
 +        if keeper < 0 {
++            KEEPER.store(-1, Ordering::Release);
 +            sys::sleep(10_000_000);
 +            continue;
 +        }
@@ -1103,9 +1250,61 @@ index 000000000..743603b8b
 +    u32::try_from(super::heir::OWN.load(Ordering::Relaxed)).unwrap_or(0)
 +}
 +
-+/// The keeper's pid.
++/// The keeper's pid, or 0 while there is none.
 +pub fn now() -> i32 {
-+    KEEPER.load(Ordering::Relaxed)
++    KEEPER.load(Ordering::Relaxed).max(0)
++}
++
++/// Has the envelope say what the machine has now. The monitor may have died
++/// between a change of the machine and the moment it said so: a processor or a
++/// device come or gone.
++fn agree(envelope: &mut proto::Envelope, state: &saved::State) {
++    let has = |kind: saved::Kind, name: &str| {
++        state
++            .devices
++            .iter()
++            .any(|device| device.kind() == kind && device.name == name)
++    };
++    if let Some(busy) = &mut envelope.busy {
++        if let Some(built) = &mut busy.built {
++            built.present.clone_from(&state.present);
++            built.blocks = state
++                .devices
++                .iter()
++                .filter(|device| device.kind() == saved::Kind::Block)
++                .map(|device| crate::proto::BlockQueues {
++                    name: device.name.clone(),
++                    queues: device
++                        .transport
++                        .as_ref()
++                        .map_or(0, |transport| transport.queues.len() as u32),
++                })
++                .collect();
++            built.blocks.sort_by(|a, b| a.name.cmp(&b.name));
++        }
++        if let Some(machine) = &mut busy.holding {
++            machine
++                .blocks
++                .retain(|block| has(saved::Kind::Block, &block.name));
++            machine.nets.retain(|net| has(saved::Kind::Net, &net.name));
++        }
++    }
++    if let Some(fittings) = &mut envelope.fittings {
++        fittings.taps.retain(|tap| has(saved::Kind::Net, &tap.net));
++        fittings
++            .files
++            .retain(|file| has(saved::Kind::Block, &file.block));
++    }
++}
++
++/// How long the keeper waits before its next try, after so many that failed.
++/// What a new monitor needs may be gone for a moment only, as the storage
++/// server is while it is started again.
++fn pause_after(failed: u32) -> i64 {
++    match failed {
++        0..3 => 0,
++        _ => (50_000_000 << (failed - 3).min(4)).min(500_000_000),
++    }
 +}
 +
 +fn take_over(machine: &Machine, died: u64) -> anyhow::Result<()> {
@@ -1120,9 +1319,15 @@ index 000000000..743603b8b
 +    anyhow::ensure!(listener >= 0, "the monitor took no orders yet");
 +    // SAFETY: the monitor wrote the journal, and it is gone.
 +    let envelope = unsafe { BOOK[book::ENVELOPE].read() }.1;
-+    let envelope = proto::Envelope::decode(envelope).context("the journal cannot be read")?;
++    let mut envelope = proto::Envelope::decode(envelope).context("the journal cannot be read")?;
 +    anyhow::ensure!(envelope.busy.is_some(), "it was not started yet");
-+    let (state, unserved, regions) = super::snapshot::take(machine, &envelope)?;
++    let Snapshot {
++        state,
++        unserved,
++        regions,
++        plugs,
++    } = super::snapshot::take(machine, &envelope)?;
++    agree(&mut envelope, &state);
 +    let read = sys::now();
 +    deaths.push(proto::Death {
 +        pid: pid(),
@@ -1142,6 +1347,7 @@ index 000000000..743603b8b
 +        deaths,
 +        listener,
 +        forgotten,
++        plugs: Some(plugs),
 +    };
 +    let mut handed = vec![listener];
 +    handed.extend(heirloom.regions.iter().map(|region| region.descriptor));
@@ -1165,11 +1371,17 @@ index 000000000..743603b8b
 +    let program = PROGRAM
 +        .get()
 +        .context("the monitor's program is not known")?;
-+    let tries: [bool; 3] = match renewed {
-+        true => [true, false, false],
-+        false => [false, false, true],
-+    };
-+    for at_its_path in tries {
++    for tried in 0.. {
++        if sys::now() - died > TRYING {
++            break;
++        }
++        sys::sleep(pause_after(tried));
++        // The build at the path is what a renewal is for. After a death it is
++        // the last to be tried: it may be another.
++        let at_its_path = match renewed {
++            true => tried == 0,
++            false => tried % 3 == 2,
++        };
 +        let file = match at_its_path {
 +            true => match std::fs::File::open(&program.path) {
 +                Ok(file) => file.into_raw_fd(),
@@ -1178,7 +1390,8 @@ index 000000000..743603b8b
 +            false => program.own,
 +        };
 +        match hand_over(program, file, &heirloom, &handed) {
-+            Ok(successor) => {
++            Ok(None) => anyhow::bail!("its new monitor was told to end"),
++            Ok(Some(successor)) => {
 +                sys::say(&format!(
 +                    "virtax-keeper: monitor {} {}; its machine was read in {} us, what served it stopped in {} us, and monitor {successor} has it {} us after; {open} descriptors, {} nets, {} taps\n",
 +                    pid(),
@@ -1227,6 +1440,9 @@ index 000000000..743603b8b
 +extern "C" fn start(start: *mut libc::c_void) -> libc::c_int {
 +    // SAFETY: hand_over waits, stopped by the kernel, until this process has another program or is gone.
 +    let start = unsafe { &*start.cast::<Start>() };
++    // Not every descriptor of a monitor is marked to be closed, and what one life
++    // leaves to the next adds up.
++    sys::close_all_on_exec();
 +    for descriptor in &start.handed {
 +        sys::keep_on_exec(*descriptor);
 +    }
@@ -1236,13 +1452,14 @@ index 000000000..743603b8b
 +    sys::exit(127)
 +}
 +
-+/// Starts a monitor from `file` and waits until the machine is its own.
++/// Starts a monitor from `file` and waits until the machine is its own; none
++/// if it was told to end instead.
 +fn hand_over(
 +    program: &Program,
 +    file: i32,
 +    heirloom: &proto::Heirloom,
 +    handed: &[i32],
-+) -> anyhow::Result<i32> {
++) -> anyhow::Result<Option<i32>> {
 +    let will = super::heir::Will::write(heirloom)?;
 +    let option = CString::new(OPTION)?;
 +    let number = CString::new(will.file.as_raw_fd().to_string())?;
@@ -1276,12 +1493,15 @@ index 000000000..743603b8b
 +    let started = sys::now();
 +    loop {
 +        if will.taken_on() {
-+            return Ok(child);
++            return Ok(Some(child));
 +        }
 +        if sys::ended(child, false) {
 +            // It may have died right after it took the machine: then its own keeper has it.
 +            if will.taken_on() {
-+                return Ok(child);
++                return Ok(Some(child));
++            }
++            if will.ended() {
++                return Ok(None);
 +            }
 +            anyhow::bail!("monitor {child} ended before it had the machine");
 +        }
@@ -1290,7 +1510,7 @@ index 000000000..743603b8b
 +            sys::kill(child);
 +            sys::ended(child, true);
 +            if will.taken_on() {
-+                return Ok(child);
++                return Ok(Some(child));
 +            }
 +            anyhow::bail!("monitor {child} did not take the machine on in time");
 +        }
@@ -1322,6 +1542,58 @@ index 000000000..743603b8b
 +    }
 +
 +    #[test]
++    fn the_tries_come_further_apart_and_never_a_second() {
++        let pauses: Vec<i64> = (0..9).map(|n| pause_after(n) / 1_000_000).collect();
++        assert_eq!(pauses, [0, 0, 0, 50, 100, 200, 400, 500, 500]);
++        assert_eq!(pause_after(u32::MAX), 500_000_000);
++    }
++
++    /// As when the monitor died while a disk was let go of and a processor came.
++    #[test]
++    fn the_envelope_says_what_the_machine_has_now() {
++        let block = |name: &str| virtax_machine::proto::Block {
++            name: name.into(),
++            volume: format!("v-{name}"),
++        };
++        let mut envelope = proto::Envelope {
++            busy: Some(crate::proto::Busy {
++                holding: Some(virtax_machine::proto::Machine {
++                    blocks: vec![block("boot"), block("data")],
++                    ..Default::default()
++                }),
++                built: Some(Box::new(crate::proto::AsBuilt {
++                    present: vec![0],
++                    ..Default::default()
++                })),
++                ..Default::default()
++            }),
++            fittings: Some(crate::proto::Fittings {
++                files: vec![crate::proto::File {
++                    block: "data".into(),
++                    file: "/f".into(),
++                }],
++                ..Default::default()
++            }),
++        };
++        let state = saved::State {
++            present: vec![0, 1],
++            devices: vec![saved::Device {
++                kind: saved::Kind::Block.into(),
++                name: "boot".into(),
++                ..Default::default()
++            }],
++            ..Default::default()
++        };
++        agree(&mut envelope, &state);
++        let busy = envelope.busy.unwrap();
++        assert_eq!(busy.holding.unwrap().blocks, [block("boot")]);
++        let built = busy.built.unwrap();
++        assert_eq!(built.present, [0, 1]);
++        assert_eq!(built.blocks.len(), 1);
++        assert!(envelope.fittings.unwrap().files.is_empty());
++    }
++
++    #[test]
 +    fn a_replaced_program_is_looked_for_at_its_path() {
 +        let path = |path: &str| without_mark(PathBuf::from(path));
 +        assert_eq!(path("/usr/bin/x (deleted)"), PathBuf::from("/usr/bin/x"));
@@ -1330,10 +1602,10 @@ index 000000000..743603b8b
 +}
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
 new file mode 100644
-index 000000000..3a9999054
+index 000000000..51d738ff6
 --- /dev/null
 +++ b/worker/vmm/src/lives/mod.rs
-@@ -0,0 +1,202 @@
+@@ -0,0 +1,260 @@
 +//! A machine outlives its monitor.
 +//!
 +//! A machine is more than the process that runs it: its memory is the host
@@ -1355,13 +1627,7 @@ index 000000000..3a9999054
 +mod snapshot;
 +#[cfg(not(target_arch = "x86_64"))]
 +mod snapshot {
-+    use super::{Machine, proto};
-+
-+    pub type Snapshot = (
-+        crate::proto::saved::State,
-+        Vec<proto::Write>,
-+        Vec<proto::Region>,
-+    );
++    use super::{Machine, Snapshot, proto};
 +
 +    pub fn take(machine: &Machine, _envelope: &proto::Envelope) -> anyhow::Result<Snapshot> {
 +        let _ = (&machine.vm, &machine.host, &machine.gate);
@@ -1371,7 +1637,7 @@ index 000000000..3a9999054
 +mod sys;
 +
 +use std::sync::Arc;
-+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering};
 +
 +use kvm_ioctls::VmFd;
 +
@@ -1380,7 +1646,7 @@ index 000000000..3a9999054
 +use crate::vm::arch;
 +use crate::vm::vcpu::{Gate, Vcpu};
 +pub use book::Aside;
-+pub use heir::{inherit, region, remember, taking_on, taps, unserved};
++pub use heir::{inherit, plugs, region, remember, taking_on, taps, unserved};
 +pub use keeper::enable;
 +
 +/// What an exit is marked as once it is served: no reason KVM ever gives.
@@ -1390,6 +1656,9 @@ index 000000000..3a9999054
 +/// The monitor was told to end: nothing is taken on after it.
 +static OVER: AtomicBool = AtomicBool::new(false);
 +static RENEWING: AtomicBool = AtomicBool::new(false);
++/// The write by which the machine ended itself: its port and byte, and a bit
++/// that says there is one. The monitor may die before it heeds it.
++static ENDED_BY: AtomicU32 = AtomicU32::new(0);
 +static LISTENER: AtomicI32 = AtomicI32::new(-1);
 +static MACHINE: AtomicPtr<Machine> = AtomicPtr::new(std::ptr::null_mut());
 +
@@ -1433,6 +1702,15 @@ index 000000000..3a9999054
 +    gate: Arc<Gate>,
 +}
 +
++/// What the keeper reads of a machine: its state, the writes no device has taken, and the disks' regions in flight.
++struct Snapshot {
++    state: saved::State,
++    unserved: Vec<proto::Write>,
++    regions: Vec<proto::Region>,
++    /// What the machine is yet to be told of its slots and processors.
++    plugs: proto::Plugs,
++}
++
 +/// While this is held the machine outlives its monitor. It is let go of first
 +/// of all when the machine is.
 +pub struct Life(());
@@ -1456,7 +1734,7 @@ index 000000000..3a9999054
 +        host: host.clone(),
 +        gate: gate.clone(),
 +    });
-+    keeper::wanted()?;
++    keeper::wanted();
 +    let before = MACHINE.swap(Box::into_raw(machine), Ordering::AcqRel);
 +    debug_assert!(before.is_null(), "a monitor has one machine at a time");
 +    heir::taken_on();
@@ -1465,11 +1743,63 @@ index 000000000..3a9999054
 +
 +impl Drop for Life {
 +    fn drop(&mut self) {
++        ENDED_BY.store(0, Ordering::SeqCst);
 +        let machine = MACHINE.swap(std::ptr::null_mut(), Ordering::AcqRel);
 +        if !machine.is_null() {
 +            // SAFETY: begin() made it with Box::into_raw, and the swap took it from everyone else.
 +            drop(unsafe { Box::from_raw(machine) });
 +        }
++    }
++}
++
++/// The machine ends itself by writing `byte` to `port`, or as if it had.
++pub fn ends(port: u16, byte: u8) {
++    ENDED_BY.store(
++        1 << 24 | u32::from(port) << 8 | u32::from(byte),
++        Ordering::SeqCst,
++    );
++}
++
++/// The write by which the machine ended itself and which nobody heeded yet.
++fn ended_by() -> Option<proto::Write> {
++    let said = ENDED_BY.load(Ordering::SeqCst);
++    (said != 0).then(|| proto::Write {
++        port: true,
++        address: u64::from(said >> 8 & 0xffff),
++        data: vec![(said & 0xff) as u8],
++    })
++}
++
++/// A device answers a read with `value`, and is about to journal that it did.
++pub fn answers(value: u64) {
++    if on() {
++        book::answers(value);
++    }
++}
++
++/// Journals what the machine is yet to be told of its slots, under the lock of it.
++pub fn slots_told(up: u32, down: u32, events: u32) {
++    if on() {
++        let told = proto::Plugs {
++            up,
++            down,
++            events,
++            ..Default::default()
++        };
++        // SAFETY: the caller holds the lock of what it journals.
++        unsafe { book::BOOK[book::SLOTS_TOLD].write(Some(&told)) };
++    }
++}
++
++/// Journals what the machine is yet to be told of its processors, under the lock of it.
++pub fn processors_told(processors: &[u32]) {
++    if on() {
++        let told = proto::Plugs {
++            processors: processors.to_vec(),
++            ..Default::default()
++        };
++        // SAFETY: the caller holds the lock of what it journals.
++        unsafe { book::BOOK[book::PROCESSORS_TOLD].write(Some(&told)) };
 +    }
 +}
 +
@@ -1538,10 +1868,10 @@ index 000000000..3a9999054
 +}
 diff --git a/worker/vmm/src/lives/snapshot.rs b/worker/vmm/src/lives/snapshot.rs
 new file mode 100644
-index 000000000..92f67b82a
+index 000000000..ab522bf60
 --- /dev/null
 +++ b/worker/vmm/src/lives/snapshot.rs
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,212 @@
 +//! What the keeper reads of a machine whose monitor is dead (x86-64).
 +
 +use std::sync::atomic::Ordering;
@@ -1551,12 +1881,9 @@ index 000000000..92f67b82a
 +use prost::Message;
 +
 +use super::book::{self, BOOK, PROCESSORS};
-+use super::{Machine, SERVED, proto};
++use super::{Machine, SERVED, Snapshot, proto};
 +use crate::proto::saved;
 +use crate::vm::arch;
-+
-+/// The state, the writes no device has taken, and the disks' regions in flight.
-+pub type Snapshot = (saved::State, Vec<proto::Write>, Vec<proto::Region>);
 +
 +/// The machine's whole state: what KVM holds of it, read now, and what the
 +/// journal holds.
@@ -1627,21 +1954,80 @@ index 000000000..92f67b82a
 +        assets: built.assets.clone().unwrap_or_default(),
 +        owed: bridge.owed,
 +    };
-+    Ok((state, unserved, regions))
++    let mut plugs = proto::Plugs::decode(read(book::SLOTS_TOLD))?;
++    plugs.processors = proto::Plugs::decode(read(book::PROCESSORS_TOLD))?.processors;
++    if let Some(end) = super::ended_by()
++        && !unserved.contains(&end)
++    {
++        unserved.push(end);
++    }
++    Ok(Snapshot {
++        state,
++        unserved,
++        regions,
++        plugs,
++    })
++}
++
++/// Where the exit is a read: whether it has `answer` now.
++fn answered(page: *mut kvm_bindings::kvm_run, answer: Option<u64>) -> Option<bool> {
++    // SAFETY: the page is mapped for as long as the processor is, and KVM writes it only while it runs.
++    let run = unsafe { &mut *page };
++    let into: &mut [u8] = match run.exit_reason {
++        kvm_bindings::KVM_EXIT_IO => {
++            // SAFETY: for this exit KVM filled in this member.
++            let io = unsafe { run.__bindgen_anon_1.io };
++            if u32::from(io.direction) == kvm_bindings::KVM_EXIT_IO_OUT {
++                return None;
++            }
++            // SAFETY: KVM has room for that many bytes at this offset of the mapping, beyond what `run` is of.
++            unsafe {
++                std::slice::from_raw_parts_mut(
++                    page.cast::<u8>().add(io.data_offset as usize),
++                    usize::from(io.size) * io.count as usize,
++                )
++            }
++        }
++        kvm_bindings::KVM_EXIT_MMIO => {
++            // SAFETY: as above.
++            let mmio = unsafe { &mut run.__bindgen_anon_1.mmio };
++            if mmio.is_write != 0 {
++                return None;
++            }
++            let length = (mmio.len as usize).min(8);
++            &mut mmio.data[..length]
++        }
++        _ => return None,
++    };
++    let Some(answer) = answer else {
++        return Some(false);
++    };
++    for (byte, answer) in into
++        .iter_mut()
++        .zip(answer.to_le_bytes().into_iter().chain(std::iter::repeat(0)))
++    {
++        *byte = answer;
++    }
++    Some(true)
 +}
 +
 +/// Brings a processor to the boundary of an instruction.
 +///
 +/// It may stand at an exit that nobody served. A read is dropped: KVM moves
 +/// the processor past it only once it has its answer, so the machine makes it
-+/// again. A write is past, or is once KVM runs again: it is kept, and the new
++/// again; unless its device changed by it and journaled so, when the answer
++/// that is journaled too is given. A write is past, or is once KVM runs again: it is kept, and the new
 +/// monitor makes it on its devices.
 +fn settle(id: usize, vcpu: &mut VcpuFd, unserved: &mut Vec<proto::Write>) {
 +    let page: *mut kvm_bindings::kvm_run = vcpu.get_kvm_run();
 +    // SAFETY: the page is mapped for as long as the processor is, and KVM writes it only while it runs.
 +    let run = unsafe { &*page };
 +    // SAFETY: nothing writes the journal any more.
-+    let taken = run.exit_reason == SERVED || unsafe { book::has(&BOOK, id) };
++    let journaled = unsafe { book::has(&BOOK, id) };
++    if journaled && answered(page, book::answer(id)) == Some(false) {
++        return;
++    }
++    let taken = run.exit_reason == SERVED || journaled;
 +    if !taken {
 +        match run.exit_reason {
 +            kvm_bindings::KVM_EXIT_IO => {
@@ -1700,10 +2086,10 @@ index 000000000..92f67b82a
 +}
 diff --git a/worker/vmm/src/lives/sys.rs b/worker/vmm/src/lives/sys.rs
 new file mode 100644
-index 000000000..56fa86aac
+index 000000000..6943bc4f3
 --- /dev/null
 +++ b/worker/vmm/src/lives/sys.rs
-@@ -0,0 +1,333 @@
+@@ -0,0 +1,348 @@
 +//! Calls of the kernel made without the C library: the keeper is asleep on the
 +//! thread-local storage of a thread that waits for it, and neither may write
 +//! the `errno` that they share.
@@ -1820,6 +2206,21 @@ index 000000000..56fa86aac
 +            (&raw const set).addr(),
 +            0,
 +            size_of::<u64>(),
++            0,
++            0,
++        ],
++    );
++}
++
++/// Of the calling process's descriptors, only the standard ones are kept.
++pub fn close_all_on_exec() {
++    call(
++        libc::SYS_close_range,
++        [
++            3,
++            u32::MAX as usize,
++            libc::CLOSE_RANGE_CLOEXEC as usize,
++            0,
 +            0,
 +            0,
 +        ],
@@ -2096,10 +2497,20 @@ index 02d5178e1..e8395cc7f 100644
              VmmServer::new(orders.clone()),
          ))),
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index 88d7915e8..c071bc3bc 100644
+index 88d7915e8..be965f8f2 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
-@@ -72,6 +72,20 @@ pub struct Orders {
+@@ -45,6 +45,9 @@ struct Held {
+     why_ended: Option<String>,
+     /// Whether that end was a fault.
+     faulted: bool,
++    /// The state of the paused machine was given out, and it may go on
++    /// elsewhere: it does not outlive this vmm until it is resumed.
++    given_out: bool,
+ }
+ 
+ enum Holding {
+@@ -72,6 +75,33 @@ pub struct Orders {
      stopping: CancellationToken,
  }
  
@@ -2107,34 +2518,47 @@ index 88d7915e8..c071bc3bc 100644
 +/// runs or is paused.
 +fn envelope(holding: &Holding) -> Option<crate::lives::proto::Envelope> {
 +    match holding {
-+        Holding::Busy(held) if held.vm.is_some() && !held.ending => {
-+            Some(crate::lives::proto::Envelope {
-+                busy: Some(busy(held)),
-+                fittings: Some((&held.fittings).into()),
-+            })
++        Holding::Busy(held) if held.vm.is_some() && !held.ending && !held.given_out => {
++            Some(enveloped(held))
 +        }
 +        Holding::Busy(_) | Holding::Spare => None,
++    }
++}
++
++fn enveloped(held: &Held) -> crate::lives::proto::Envelope {
++    crate::lives::proto::Envelope {
++        busy: Some(busy(held)),
++        fittings: Some((&held.fittings).into()),
++    }
++}
++
++/// Has the running machine's journal say a device before the machine has it:
++/// a keeper drops one that is said and not there, and could not make one that
++/// is there and not said.
++fn announce(held: &Held) {
++    if held.vm.is_some() && crate::lives::on() {
++        crate::lives::holding(Some(&enveloped(held)));
 +    }
 +}
 +
  fn answer(holding: &Holding) -> proto::HoldingAnswer {
      proto::HoldingAnswer {
          holding: Some(match holding {
-@@ -455,6 +469,13 @@ fn found_for(
+@@ -455,6 +485,13 @@ fn found_for(
                  error => unshown(error),
              });
      }
 +    // Those of the vmm before, which kept them here: its machine stands still
 +    // until they are found.
 +    if crate::lives::taking_on()
-+        && let Some(Ok(kept)) = Shown::kept(cache, taken)
++        && let Some(again) = Shown::again(cache, taken)
 +    {
-+        return Ok((kept, "the ones the vmm before showed".to_owned()));
++        return Ok((again, "the ones the vmm before showed".to_owned()));
 +    }
      let own = match &fittings.assets {
          Some(assets) => Some(assets.shown(cache).map_err(unshown)?),
          None => None,
-@@ -658,7 +679,40 @@ impl Orders {
+@@ -658,7 +695,40 @@ impl Orders {
          Ok(None)
      }
  
@@ -2175,7 +2599,7 @@ index 88d7915e8..c071bc3bc 100644
          let _ = self
              .blocking(|shared| {
                  if let Holding::Busy(held) = &mut *lock(&shared.holding)
-@@ -689,6 +743,9 @@ impl Shared {
+@@ -689,6 +759,9 @@ impl Shared {
      }
  
      fn publish(&self, holding: &Holding) {
@@ -2185,7 +2609,32 @@ index 88d7915e8..c071bc3bc 100644
          let current = answer(holding);
          self.changes.send_if_modified(|seen| {
              let changed = *seen != current;
-@@ -1712,7 +1769,9 @@ impl vmm_server::Vmm for Orders {
+@@ -1188,6 +1261,7 @@ impl vmm_server::Vmm for Orders {
+                 fittings,
+                 phase: Phase::Stopped,
+                 run: 0,
++                given_out: false,
+                 boots: 0,
+                 vm: None,
+                 assets,
+@@ -1460,6 +1534,7 @@ impl vmm_server::Vmm for Orders {
+             let (Phase::Paused, Some(vm)) = (held.phase, &held.vm) else {
+                 return Err(wrong_phase(held.phase));
+             };
++            held.given_out = false;
+             if let Err(lost) = vm.resume() {
+                 shared.publish(&holding);
+                 return Err(blocks_lost(&lost));
+@@ -1511,6 +1586,8 @@ impl vmm_server::Vmm for Orders {
+                 steps_us = steps.join(" "),
+                 "the machine's state is taken"
+             );
++            held.given_out = true;
++            shared.publish(&holding);
+             Ok(Response::new(proto::Saved { bytes }))
+         })
+         .await
+@@ -1712,7 +1789,9 @@ impl vmm_server::Vmm for Orders {
                  .gain(std::path::Path::new(&file), &within)
                  .map_err(|error| ungained(&at, error))?;
              shown.seen(&shared.assets).map_err(unseen)?;
@@ -2196,11 +2645,186 @@ index 88d7915e8..c071bc3bc 100644
          })
          .await
      }
+@@ -1799,13 +1878,10 @@ impl vmm_server::Vmm for Orders {
+             if held.ending {
+                 return Err(ending());
+             }
+-            let running = match (held.phase, &held.vm) {
+-                (Phase::Running, Some(vm)) => Some(vm),
+-                (Phase::Stopped, _) => None,
++            match (held.phase, &held.vm) {
++                (Phase::Running, Some(vm)) => plugs_while_running(vm.plugs())?,
++                (Phase::Stopped, _) => {}
+                 (phase, _) => return Err(wrong_phase(phase)),
+-            };
+-            if let Some(vm) = running {
+-                plugs_while_running(vm.plugs())?;
+             }
+             match plug {
+                 proto::plug_request::Plug::Block(proto::PlugBlock { block, file }) => {
+@@ -1819,23 +1895,26 @@ impl vmm_server::Vmm for Orders {
+                         return Err(name_in_use(block.name.as_str()));
+                     }
+                     let file = file.map(virtax_machine::HostFile::from);
+-                    if let Some(vm) = running {
++                    if let Some(file) = &file {
++                        held.fittings.files.insert(block.name.clone(), file.clone());
++                    }
++                    held.machine.blocks.rest.push(block.clone());
++                    announce(held);
++                    let plugged = held.vm.as_ref().map(|vm| {
+                         vm.plug_block(
+                             &block,
+                             file.as_ref(),
+                             &shared.storage.for_machine(&held.machine.id),
+                         )
+-                        .map_err(|error| {
+-                            Status::unavailable(format!(
+-                                "cannot plug the block {}: {error:#}",
+-                                block.name
+-                            ))
+-                        })?;
+-                    }
+-                    if let Some(file) = file {
+-                        held.fittings.files.insert(block.name.clone(), file);
++                    });
++                    if let Some(Err(error)) = plugged {
++                        forget_device(held, crate::proto::saved::Kind::Block, block.name.as_str());
++                        announce(held);
++                        return Err(Status::unavailable(format!(
++                            "cannot plug the block {}: {error:#}",
++                            block.name
++                        )));
+                     }
+-                    held.machine.blocks.rest.push(block);
+                 }
+                 proto::plug_request::Plug::Net(proto::PlugNet { net, tap }) => {
+                     let net =
+@@ -1851,16 +1930,18 @@ impl vmm_server::Vmm for Orders {
+                         tap: TapName::from(tap),
+                         largest: Largest::USUAL,
+                     };
+-                    if let Some(vm) = running {
+-                        vm.plug_net(&net, &tap).map_err(|error| {
+-                            Status::unavailable(format!(
+-                                "cannot plug the net {}: {error:#}",
+-                                net.name
+-                            ))
+-                        })?;
++                    held.fittings.taps.insert(net.name.clone(), tap.clone());
++                    held.machine.nets.push(net.clone());
++                    announce(held);
++                    let plugged = held.vm.as_ref().map(|vm| vm.plug_net(&net, &tap));
++                    if let Some(Err(error)) = plugged {
++                        forget_device(held, crate::proto::saved::Kind::Net, net.name.as_str());
++                        announce(held);
++                        return Err(Status::unavailable(format!(
++                            "cannot plug the net {}: {error:#}",
++                            net.name
++                        )));
+                     }
+-                    held.fittings.taps.insert(net.name.clone(), tap);
+-                    held.machine.nets.push(net);
+                 }
+             }
+             let reply = busy(held);
+diff --git a/worker/vmm/src/storage.rs b/worker/vmm/src/storage.rs
+index 6ab082ab1..b9aa53775 100644
+--- a/worker/vmm/src/storage.rs
++++ b/worker/vmm/src/storage.rs
+@@ -1,6 +1,6 @@
+ use std::future::Future;
+ use std::path::{Path, PathBuf};
+-use std::time::Duration;
++use std::time::{Duration, Instant};
+ 
+ use tokio::runtime::Handle;
+ use tonic::Code;
+@@ -21,6 +21,10 @@ pub const DETACH_BOUND: Duration = Duration::from_secs(10);
+ /// server that is wedged.
+ pub const ATTACH_BOUND: Duration = Duration::from_secs(10);
+ 
++/// The longest a vmm that takes a machine on waits for the session of the one
++/// before: as long as the storage server itself waits for one to end.
++const SERVED: Duration = Duration::from_secs(5);
++
+ #[derive(Clone)]
+ pub struct Storage {
+     client: StorageClient<GrpcClientService<Channel>>,
+@@ -141,6 +145,23 @@ impl Storage {
+         self
+     }
+ 
++    /// Waits until the storage server is done with the session that a vmm now
++    /// dead had of `volume`: until then a write of that vmm's may still land,
++    /// and the thread that served it deletes its socket by a name that the
++    /// next session's has too. The thread does so once nothing is in flight.
++    /// What it does not end in time is left to end by itself, as the storage
++    /// server leaves it.
++    pub fn ended(&self, volume: &VolumeName) {
++        let (path, started) = (socket(&self.vhost, volume), Instant::now());
++        while path.exists() {
++            if started.elapsed() > SERVED {
++                tracing::warn!(%volume, "the vmm before still has requests in flight");
++                return;
++            }
++            std::thread::sleep(Duration::from_micros(100));
++        }
++    }
++
+     pub fn attach(&self, volume: &VolumeName, block: &BlockName) -> Result<Lease, Refused> {
+         let mut client = self.client.clone();
+         let request = AttachRequest {
+@@ -284,6 +305,28 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn the_session_of_a_dead_vmm_is_waited_for() {
++        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
++        let directory = tempfile::tempdir().expect("a directory");
++        let storage = Storage::new(
++            &directory.path().join("blocks.sock"),
++            runtime.handle().clone(),
++        );
++        let volume = VolumeName::from("v");
++        let path = socket(&storage.vhost, &volume);
++        std::fs::create_dir_all(&storage.vhost).expect("made");
++        storage.ended(&volume);
++        std::fs::write(&path, "").expect("written");
++        let ending = path.clone();
++        std::thread::spawn(move || {
++            std::thread::sleep(Duration::from_millis(30));
++            std::fs::remove_file(ending).expect("removed");
++        });
++        storage.ended(&volume);
++        assert!(!path.exists());
++    }
++
+     #[test]
+     fn a_lease_lets_go_of_the_attachment_it_was_answered_and_takes_superseded_as_done() {
+         let runtime = tokio::runtime::Builder::new_multi_thread()
 diff --git a/worker/vmm/src/vm/arch/x86_64/legacy.rs b/worker/vmm/src/vm/arch/x86_64/legacy.rs
-index e3edefd32..f8eb39733 100644
+index e3edefd32..a2f52b7c2 100644
 --- a/worker/vmm/src/vm/arch/x86_64/legacy.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/legacy.rs
-@@ -178,6 +178,7 @@ impl Device for Clock {
+@@ -40,6 +40,7 @@ impl Device for Power {
+             _ => return,
+         };
+         tracing::info!(?ending, "the machine asks to end");
++        crate::lives::ends(super::layout::POWER + offset as u16, value);
+         let _ = self.endings.send(ending);
+     }
+ }
+@@ -62,6 +63,7 @@ impl Device for Keyboard {
+     fn write(&mut self, offset: u64, data: &[u8]) {
+         if offset == 4 && data.first() == Some(&KEYBOARD_RESET) {
+             tracing::debug!("the machine resets itself through the keyboard controller");
++            crate::lives::ends(super::layout::POWER + RESET, RESET_VALUE);
+             let _ = self.endings.send(Ending::Reset);
+         }
+     }
+@@ -178,6 +180,7 @@ impl Device for Clock {
      fn write(&mut self, offset: u64, data: &[u8]) {
          if let (0, Some(&index)) = (offset, data.first()) {
              self.index = index;
@@ -2208,8 +2832,74 @@ index e3edefd32..f8eb39733 100644
          }
      }
  }
+diff --git a/worker/vmm/src/vm/hotplug.rs b/worker/vmm/src/vm/hotplug.rs
+index ea12c72a3..97366e137 100644
+--- a/worker/vmm/src/vm/hotplug.rs
++++ b/worker/vmm/src/vm/hotplug.rs
+@@ -31,6 +31,12 @@ struct Pending {
+     awaited: u32,
+ }
+ 
++impl Pending {
++    fn journal(&self) {
++        crate::lives::slots_told(self.up, self.down, self.events);
++    }
++}
++
+ pub struct Hotplug {
+     pending: Mutex<Pending>,
+     ejecting: Condvar,
+@@ -91,7 +97,11 @@ impl Hotplug {
+ 
+     /// Notes `event` and raises its line, a new edge for each change.
+     pub fn raise(&self, event: Event) -> std::io::Result<()> {
+-        lock(&self.pending).events |= event as u32;
++        {
++            let mut pending = lock(&self.pending);
++            pending.events |= event as u32;
++            pending.journal();
++        }
+         let line = match event {
+             Event::Slots => self.slots_line,
+             Event::Generation | Event::Processors | Event::Power => self.line,
+@@ -160,8 +170,34 @@ impl Hotplug {
+         Ok(Ejected::ByTheMachine)
+     }
+ 
++    /// Reads and clears, by which the machine is told.
+     fn take(&self, which: impl FnOnce(&mut Pending) -> &mut u32) -> u32 {
+-        std::mem::take(which(&mut lock(&self.pending)))
++        let mut pending = lock(&self.pending);
++        let value = std::mem::take(which(&mut pending));
++        crate::lives::answers(u64::from(value));
++        pending.journal();
++        value
++    }
++
++    /// Goes on telling what the vmm before had yet to tell.
++    pub fn go_on(&self, up: u32, down: u32, events: u32) -> std::io::Result<()> {
++        let mut pending = lock(&self.pending);
++        pending.up |= up;
++        pending.down |= down;
++        pending.events |= events;
++        pending.journal();
++        drop(pending);
++        for event in [
++            Event::Generation,
++            Event::Slots,
++            Event::Processors,
++            Event::Power,
++        ] {
++            if events & event as u32 != 0 {
++                self.raise(event)?;
++            }
++        }
++        Ok(())
+     }
+ 
+     fn ejected(&self, slots: u32) {
 diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
-index 3c5fea9b0..20b102489 100644
+index 3c5fea9b0..3f0096c6f 100644
 --- a/worker/vmm/src/vm/mod.rs
 +++ b/worker/vmm/src/vm/mod.rs
 @@ -139,6 +139,8 @@ pub enum Unresizable {
@@ -2257,7 +2947,7 @@ index 3c5fea9b0..20b102489 100644
              out: _,
              root,
              maker,
-@@ -1206,8 +1208,26 @@ impl Built {
+@@ -1206,8 +1208,29 @@ impl Built {
          if matches!(wanted, Wanted::Pause) {
              maker.joins.hold();
          }
@@ -2275,6 +2965,9 @@ index 3c5fea9b0..20b102489 100644
 +            crate::lives::serial(|| lock(&serial).save());
 +            crate::lives::clock(lock(&clock).index());
 +            lock(&root).journal();
++            let plugs = crate::lives::plugs();
++            presence.go_on(&plugs.processors);
++            hotplug.go_on(plugs.up, plugs.down, plugs.events)?;
 +            crate::lives::unserved(&buses);
 +            life = crate::lives::begin(&vm, &host, &gate, processors.vcpus())?;
 +            if how == How::Restored {
@@ -2286,7 +2979,7 @@ index 3c5fea9b0..20b102489 100644
          steps.mark("started");
          if how == How::Carried {
              arch::tell(&vm, &hotplug, &fittings.boot, comeback::known(&guest)?)
-@@ -1273,6 +1293,7 @@ impl Built {
+@@ -1273,6 +1296,7 @@ impl Built {
          steps.mark("told");
          steps.log(how.said());
          Ok(Vm {
@@ -2464,8 +3157,75 @@ index 77df2e5c4..3752f04a1 100644
                  }
                  None => Ending::default(),
              }
+diff --git a/worker/vmm/src/vm/processors.rs b/worker/vmm/src/vm/processors.rs
+index 5a8f8f231..9e0396e10 100644
+--- a/worker/vmm/src/vm/processors.rs
++++ b/worker/vmm/src/vm/processors.rs
+@@ -68,6 +68,18 @@ impl Presence {
+         let _ = self.stopped.set(stopped);
+     }
+ 
++    /// Goes on telling what the vmm before had yet to tell of each processor:
++    /// which there are, the gate says.
++    pub fn go_on(&self, before: &[u32]) {
++        let mut flags = lock(&self.flags);
++        for (flag, before) in flags.iter_mut().zip(before) {
++            if *flag & PRESENT != 0 {
++                *flag |= before & (INSERTING | REMOVING | ASKED);
++            }
++        }
++        crate::lives::processors_told(&flags);
++    }
++
+     fn changed(&self) {
+         if let Some(watch) = self.watch.get() {
+             watch(&self.given_all());
+@@ -122,8 +134,9 @@ impl Presence {
+                 return Ok(());
+             };
+             *flag = PRESENT | INSERTING;
++            self.gate.set_present(id, true);
++            crate::lives::processors_told(&flags);
+         }
+-        self.gate.set_present(id, true);
+         self.told.send_modify(|count| *count += 1);
+         self.changed();
+         self.hotplug.raise(Event::Processors)
+@@ -138,6 +151,7 @@ impl Presence {
+                 }
+                 _ => return Ok(Removed::ByTheMachine),
+             }
++            crate::lives::processors_told(&flags);
+         }
+         // Asked once the processor is marked as going, so that a stop of the
+         // machine's racing this is seen here or gives the processor up itself.
+@@ -160,6 +174,7 @@ impl Presence {
+                 if let Some(flag) = flags.get_mut(id) {
+                     *flag &= !(REMOVING | ASKED);
+                 }
++                crate::lives::processors_told(&flags);
+                 drop(flags);
+                 self.changed();
+                 return Ok(Removed::Kept);
+@@ -191,12 +206,15 @@ impl Presence {
+                 value & EJECT != 0 && *flag & (PRESENT | ASKED) == PRESENT | ASKED && id != 0;
+             if ejected {
+                 *flag = 0;
++                // Before it is journaled: a write that is made again finds the
++                // processor gone.
++                self.gate.set_present(id, false);
+             }
++            crate::lives::processors_told(&flags);
+             ejected
+         };
+         if ejected {
+             tracing::info!(processor = id, "the machine gave up a processor");
+-            self.gate.set_present(id, false);
+             self.told.send_modify(|count| *count += 1);
+             self.changing.notify_all();
+         }
 diff --git a/worker/vmm/src/vm/serial.rs b/worker/vmm/src/vm/serial.rs
-index df03b2943..3984b4cad 100644
+index df03b2943..9800dbf22 100644
 --- a/worker/vmm/src/vm/serial.rs
 +++ b/worker/vmm/src/vm/serial.rs
 @@ -227,7 +227,10 @@ impl Port {
@@ -2480,15 +3240,16 @@ index df03b2943..3984b4cad 100644
              Err(error) => {
                  tracing::debug!(?error, "the serial port takes no more for now");
                  0
-@@ -240,6 +243,7 @@ impl Device for Port {
+@@ -240,6 +243,8 @@ impl Device for Port {
      fn read(&mut self, offset: u64, data: &mut [u8]) {
          if let (Some(byte), Ok(offset)) = (data.first_mut(), u8::try_from(offset)) {
              *byte = self.0.read(offset);
++            crate::lives::answers(u64::from(*byte));
 +            crate::lives::serial(|| self.save());
          }
      }
  
-@@ -249,6 +253,7 @@ impl Device for Port {
+@@ -249,6 +254,7 @@ impl Device for Port {
          {
              tracing::debug!(?error, "the serial port refused a write");
          }
@@ -2497,7 +3258,7 @@ index df03b2943..3984b4cad 100644
  }
  
 diff --git a/worker/vmm/src/vm/vcpu.rs b/worker/vmm/src/vm/vcpu.rs
-index 81711d146..fc7347541 100644
+index 81711d146..4def31fb2 100644
 --- a/worker/vmm/src/vm/vcpu.rs
 +++ b/worker/vmm/src/vm/vcpu.rs
 @@ -31,11 +31,19 @@ struct GateState {
@@ -2549,7 +3310,7 @@ index 81711d146..fc7347541 100644
      pub fn set(&self, wanted: Wanted) {
          lock(&self.state).wanted = wanted;
          self.changed.notify_all();
-@@ -370,10 +393,24 @@ fn run(id: usize, cell: Vcpu, gate: &Gate, buses: &Buses, endings: &UnboundedSen
+@@ -370,10 +393,26 @@ fn run(id: usize, cell: Vcpu, gate: &Gate, buses: &Buses, endings: &UnboundedSen
          let mut vcpu = lock(&cell);
          buses.psci.before_run(id, &vcpu);
          match vcpu.run() {
@@ -2558,6 +3319,7 @@ index 81711d146..fc7347541 100644
 -            Ok(VcpuExit::MmioRead(address, data)) => buses.memory.read(address, data),
 -            Ok(VcpuExit::MmioWrite(address, data)) => buses.memory.write(address, data),
 +            Ok(VcpuExit::IoIn(port, data)) => {
++                crate::lives::serving(id);
 +                buses.ports.read(u64::from(port), data);
 +                crate::lives::served(id, vcpu.get_kvm_run());
 +            }
@@ -2567,6 +3329,7 @@ index 81711d146..fc7347541 100644
 +                crate::lives::served(id, vcpu.get_kvm_run());
 +            }
 +            Ok(VcpuExit::MmioRead(address, data)) => {
++                crate::lives::serving(id);
 +                buses.memory.read(address, data);
 +                crate::lives::served(id, vcpu.get_kvm_run());
 +            }
@@ -2861,7 +3624,7 @@ index 048a5e519..c9d68fa0f 100644
          self.from_state = usize::try_from(device.pairs_used)
              .ok()
 diff --git a/worker/vmm/src/vm/virtio/tap.rs b/worker/vmm/src/vm/virtio/tap.rs
-index 115450418..24f09eb4b 100644
+index 115450418..35374ca6b 100644
 --- a/worker/vmm/src/vm/virtio/tap.rs
 +++ b/worker/vmm/src/vm/virtio/tap.rs
 @@ -144,6 +144,21 @@ fn up(name: &str) -> io::Result<bool> {
@@ -2886,7 +3649,7 @@ index 115450418..24f09eb4b 100644
  impl Queues {
      /// Reads and drops every frame that waits unread in the queues, and says
      /// how many there were: what the machine was sent and never received.
-@@ -174,6 +189,22 @@ impl Queues {
+@@ -174,6 +189,26 @@ impl Queues {
      }
  
      pub fn open(name: &str, wanted: usize) -> io::Result<Self> {
@@ -2894,7 +3657,11 @@ index 115450418..24f09eb4b 100644
 +        if !before.is_empty() {
 +            // Those of the monitor before, with the packets that wait in them.
 +            while before.len() < wanted {
-+                before.push(attach(name, true)?);
++                match attach(name, true) {
++                    Ok(more) => before.push(more),
++                    Err(error) if error.raw_os_error() == Some(libc::EINVAL) => break,
++                    Err(error) => return Err(error),
++                }
 +            }
 +            let queues = Self(before);
 +            for index in 0..queues.0.len() {
@@ -2910,10 +3677,20 @@ index 115450418..24f09eb4b 100644
          if let Some(queue) = kept {
              let mut queues = vec![queue];
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index 506b4631b..799d20aad 100644
+index 506b4631b..f08038042 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
-@@ -817,6 +817,36 @@ impl Backend for VhostUserBlock {
+@@ -405,6 +405,9 @@ impl Join {
+     /// Asks the storage server for the volume and opens a new link to it,
+     /// served with the queues the block was made with.
+     fn open(&self) -> anyhow::Result<(Link, Lease)> {
++        if crate::lives::taking_on() {
++            self.storage.ended(&self.volume);
++        }
+         let lease = self.storage.attach(&self.volume, &self.block)?;
+         let stream = connect(lease.socket())?;
+         let link = Link::open(stream, self.volume.clone(), self.cpus)?;
+@@ -817,6 +820,36 @@ impl Backend for VhostUserBlock {
          2
      }
  
@@ -2950,6 +3727,26 @@ index 506b4631b..799d20aad 100644
      fn adopt(&mut self, saved: &[u8]) -> bool {
          let (Some(sectors), Some(link)) = (saved.first_chunk::<8>(), self.link.as_ref()) else {
              return false;
+diff --git a/worker/vmm/src/vm/virtio/vsock/mod.rs b/worker/vmm/src/vm/virtio/vsock/mod.rs
+index 105332821..861a9f5c1 100644
+--- a/worker/vmm/src/vm/virtio/vsock/mod.rs
++++ b/worker/vmm/src/vm/virtio/vsock/mod.rs
+@@ -166,7 +166,14 @@ impl Backend for Vsock {
+     }
+ 
+     fn restore_more(&mut self, device: &crate::proto::saved::Device) -> anyhow::Result<()> {
+-        lock(&self.shared.connections).continue_from(device.next_port);
++        // A vmm that died said last at its driver's start which port was next:
++        // what it gave out since is stepped over, for the machine may know it.
++        let given = if crate::lives::taking_on() {
++            1 << 16
++        } else {
++            0
++        };
++        lock(&self.shared.connections).continue_from(device.next_port.saturating_add(given));
+         Ok(())
+     }
+ 
 -- 
 2.56.1
 

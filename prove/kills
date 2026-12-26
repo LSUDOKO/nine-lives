@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kills the monitor of a machine that works, again and again, with SIGKILL.
 
-    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|heir|both|mixed] [--out FILE]
+    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|heir|young|both|mixed] [--out FILE]
 
 Two machines are made: one counts, writes its disk and answers; the other asks it
 over one TCP connection. Only what holds the first one is killed. It says what
@@ -11,62 +11,13 @@ the machine lost, which is to be nothing, and exits with 1 if it was more.
     keeper   the process that waits for the monitor's death: it is to be made again
     heir     the monitor, and then at some instant of its work the new monitor
     mixed    one of these three each time
+    young    the monitor, and then the new monitor within 3 ms of having the machine
     both     keeper and monitor at once, which is to end the machine
 """
-import argparse, glob, json, os, random, signal, subprocess, sys, time
+import argparse, json, os, random, signal, subprocess, sys, time
 from pathlib import Path
 
-here = Path(__file__).parent
-RUN = "/run/virtax/vmm"
-
-
-def vx(*words, **more):
-    return subprocess.run(["vx", *words], check=True, text=True, stdout=subprocess.PIPE, **more).stdout
-
-
-def made(*words):
-    noun, verb, *rest = words
-    return json.loads(vx(noun, verb, "--json", *rest))["id"]
-
-
-def holders():
-    """The monitors that hold a machine: those with a processor of KVM's."""
-    found = set()
-    for pid in subprocess.run(["pgrep", "-x", "virtax-vmm"], text=True, stdout=subprocess.PIPE).stdout.split():
-        try:
-            if any("kvm-vcpu" in os.readlink(link) for link in glob.glob(f"/proc/{pid}/fd/*")):
-                found.add(int(pid))
-        except OSError:
-            pass
-    return found
-
-
-def keepers(monitor):
-    for path in Path(f"/proc/{monitor}/task").glob("*/children"):
-        try:
-            yield from (int(one) for one in path.read_text().split() if Path(f"/proc/{one}/comm").read_text().strip() == "virtax-keeper")
-        except OSError:
-            pass
-
-
-def lives(machine):
-    for path in glob.glob(f"{RUN}/**/*.lives", recursive=True):
-        try:
-            said = json.loads(Path(path).read_text())
-        except (OSError, ValueError):
-            continue
-        if said["machine"] == machine:
-            # The file names the first keeper that the monitor had.
-            said["keeper"] = next(iter(keepers(said["monitor"])), said["keeper"])
-            return said
-    return None
-
-
-def alive(pid):
-    try:
-        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] not in "ZX"
-    except OSError:
-        return False
+from lab import alive, here, keepers, lives, pair, vx
 
 
 def held(pid):
@@ -81,9 +32,12 @@ def held(pid):
 def end(machine, said, target, pid):
     """Kills, and waits for what comes after: what is then said of the machine, or nothing if it is gone."""
     until = time.monotonic() + 10
-    if not said:  # A monitor of virtax's own.
-        os.kill(pid, signal.SIGKILL)
-        time.sleep(2)
+    if not said:  # A monitor of virtax's own, or a machine that ended meanwhile.
+        try:
+            os.kill(pid, signal.SIGKILL)
+            time.sleep(2)
+        except ProcessLookupError:
+            pass
         return None
     if target in ("keeper", "both"):
         os.kill(said["keeper"], signal.SIGKILL)
@@ -102,6 +56,12 @@ def end(machine, said, target, pid):
         heir = int(found[0])
         os.kill(heir, signal.SIGKILL)
         dead.add(heir)
+    if target == "young":
+        while time.monotonic() < until and not ((young := lives(machine)) and young["life"] > said["life"]):
+            pass
+        time.sleep(random.uniform(0, 0.003))
+        os.kill(young["monitor"], signal.SIGKILL)
+        dead.add(young["monitor"])
     while time.monotonic() < until:
         now = lives(machine)
         if target == "keeper":
@@ -118,29 +78,20 @@ def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("--kills", type=int, default=100)
     ask.add_argument("--every", type=float, default=0.4)
-    ask.add_argument("--target", choices=["monitor", "keeper", "heir", "both", "mixed"], default="monitor")
+    ask.add_argument("--target", choices=["monitor", "keeper", "heir", "young", "both", "mixed"], default="monitor")
     ask.add_argument("--out", type=Path, default=Path("kills.json"))
     ask.add_argument("--seed", type=int, default=9)
     given = ask.parse_args()
     random.seed(given.seed)
 
-    network = made("network", "create", "--name", f"nine-{os.getpid()}")
-    boot = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", f"nine-{os.getpid()}")
-    vx("disk", "wait", boot)
-    other = made("disk", "copy", boot, "--name", f"nine-{os.getpid()}-asks")
-    vx("disk", "wait", other)
-    before = holders()
-    machine = made("machine", "create", boot, "--name", f"nine-{os.getpid()}", "--cpus", "2", "--memory", "512M",
-                   "--net", f"eth0={network}", "--wait", "--", "python3", "-c", (here / "guest/server.py").read_text())
-    (pid,) = holders() - before
-    asks = made("machine", "create", other, "--name", f"nine-{os.getpid()}-asks", "--cpus", "1", "--memory", "256M",
-                "--net", f"eth0={network}", "--wait", "--", "sleep", "infinity")
-    shown = json.loads(vx("machine", "get", machine, "--json"))
-    address = next(iter(find(shown, "address")))
+    machine, pid, asks, address, _ = pair(f"nine-{os.getpid()}")
     print(f"machine {machine} at {address}, monitor {pid}, lives {lives(machine)}", flush=True)
     time.sleep(3)
 
-    seconds = given.kills * given.every + 4
+    # A monitor that is killed young counts as a short life, and nine of those in a
+    # row are the end: the next has to live for longer.
+    least = 0.3 if given.target in ("young", "mixed") else 0
+    seconds = given.kills * (given.every + least) + 4
     client = subprocess.Popen(["vx", "machine", "exec", asks, "--", "python3", "-c", (here / "guest/client.py").read_text(),
                                address, str(seconds)], text=True, stdout=subprocess.PIPE)
     first = client.stdout.readline()
@@ -151,7 +102,7 @@ def main():
     time.sleep(1)
     for number in range(given.kills):
         said = lives(machine)
-        target = random.choice(["monitor", "keeper", "heir"]) if given.target == "mixed" else given.target
+        target = random.choice(["monitor", "keeper", "heir", "young"]) if given.target == "mixed" else given.target
         at = time.time()
         entry = dict(t_ms=round((at - began) * 1000, 1), target=target, pid=said["monitor"] if said else pid)
         now = end(machine, said, target, pid)
@@ -166,7 +117,7 @@ def main():
             lost = number + 1
             print(f"the machine did not come back from kill {lost}, of its {target}", flush=True)
             break
-        time.sleep(random.uniform(0, 2 * given.every))
+        time.sleep(least + random.uniform(0, 2 * given.every))
     try:
         said = client.communicate(timeout=seconds + 120)[0].strip().splitlines()
         client_said = json.loads(said[-1]) if said else {"broken": "it said nothing"}
@@ -177,7 +128,9 @@ def main():
 
     still = sorted(one["standstill_ms"] for one in killed if "standstill_ms" in one)
     after, earlier = client_said.get("after") or {}, client_said.get("before") or {}
+    some = [one for one in killed if "descriptors" in one]
     checks = {
+        "a later life has no more descriptors than an earlier one": len(some) < 2 or max(one["descriptors"] for one in some[1:]) <= some[0]["descriptors"] + 30,
         "every kill was survived": lost is None and len(killed) == given.kills,
         "no monitor hung": all(one.get("standstill_ms", 0) < 5000 for one in killed),
         "the TCP connection held, no answer lost, repeated or out of order": not client_said["broken"],
@@ -199,23 +152,11 @@ def main():
     print(json.dumps(result["summary"]))
     print(f"{result['asked']} questions, the slowest took {max((took for _, took in result['slow'] or [[0, 0]]), default=0)} ms; "
           f"{result['steps']} steps counted; {result['disk']}; its phase is {phase}; broken: {result['broken']}")
-    some = [one for one in killed if "descriptors" in one]
     for one in some[:: max(1, len(some) // 10)]:
         print(f"life {one.get('life', '-')}: {one['descriptors']} descriptors, {one['rss_kib']} KiB of its own, stood still for {one.get('standstill_ms')} ms")
     for what, so in checks.items():
         print(" ok " if so else "FAIL", what)
     sys.exit(not all(checks.values()))
-
-
-def find(within, key):
-    if isinstance(within, dict):
-        for name, value in within.items():
-            if name == key and isinstance(value, str) and value.startswith("10."):
-                yield value.split("/")[0]
-            yield from find(value, key)
-    elif isinstance(within, list):
-        for value in within:
-            yield from find(value, key)
 
 
 main()

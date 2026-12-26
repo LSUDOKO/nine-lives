@@ -42,7 +42,8 @@ question: a processor stopped at a write to a device. Did the device have it?
 - It does not: the keeper takes the write from the page that KVM shares, and the new monitor
   makes it on its devices.
 - It was a read: it is dropped. KVM moves a processor past a read only once it has the answer,
-  so the machine reads again.
+  so the machine reads again. A few registers change when they are read, such as the one that a
+  typed character comes from. Their answer is kept beside the journal, and the machine gets that.
 
 Two devices change something on threads of their own: the memory that is plugged, and the
 queue pairs of a net. They have parts of their own, written before the guest has its answer.
@@ -52,7 +53,7 @@ queue pairs of a net. They have parts of their own, written before the guest has
 1. The keeper sees the death. It brings each processor to the boundary of an instruction,
    reads the registers and the interrupt controllers, and joins them with the journal into the
    very format in which virtax moves a machine to another server.
-2. It closes the disks' sessions and vhost's part of the nets, and starts a new monitor with
+2. It closes the disks' sessions, takes the taps from vhost, and starts a new monitor with
    the taps, the regions of requests in flight, the listening socket, and the state in a file in
    memory.
 3. The new monitor builds the machine by virtax's own `prepare` and `restore`. Each queue goes on
@@ -61,15 +62,42 @@ queue pairs of a net. They have parts of their own, written before the guest has
    which tries another monitor if this one fails. After it, the new monitor has a keeper itself.
    Only then do the processors run.
 
+A new monitor may fail for a reason that passes, such as a storage server that is being started
+again. The keeper goes on trying for 40 seconds, half a second apart at most, and the machine
+stands still meanwhile.
+
 The worker connects to the same socket and finds the same machine.
+
+## A death in the middle of an order
+
+The monitor also dies while it adds a processor or takes a disk away. What it last said of the
+machine is then older than the machine. So the keeper goes by the machine: by the processors that
+are there and the devices that are journaled. A disk that is to be plugged is said before the
+machine has it, so that the keeper knows its volume; if it did not get there, it is dropped.
+What the machine was yet to be told, such as that a device came, is in the journal too, and the
+new monitor tells it.
+
+The write by which a machine switches itself off is kept until the monitor has heeded it. Else a
+death in between would leave a machine that is said to run and does nothing.
+
+A machine whose state was given out, to move or to sleep, does not outlive its monitor until it is
+resumed. It may already run elsewhere.
 
 ## What ends a machine still
 
 - The monitor and its keeper killed in the same instant.
 - The kernel's out-of-memory killer, which kills all that share a memory.
 - The host's kernel.
-- Nine monitors in a row that live less than a second each: then the machine itself is what
+- Nine monitors in a row that live less than 250 ms each: then the machine itself is what
   kills them.
-- An order to stop it. SIGTERM ends a monitor and its machine, as before.
+- An order to stop it. SIGTERM ends a monitor and its machine, as before; also a new monitor that
+  has not taken the machine on yet.
+- A death while the machine is being made or restarts itself: it does not run then.
 
-What does not survive a death: streams over vsock, such as an open `vx machine exec`.
+What does not survive a death: streams over vsock, such as an open `vx machine exec`, and console
+output that the monitor had not passed on yet.
+
+Two things to know. An order that the worker gives in the milliseconds of a takeover can fail, and
+is to be given again. And a guest that has found a way to crash its monitor gets a new one each
+time, so it may try more often than it could on stock virtax; only lives under 250 ms are counted
+against it.

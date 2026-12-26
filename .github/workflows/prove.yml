@@ -4,8 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       kills: { description: How many kills, default: '100' }
+  # What is built on main is there for every branch to use.
+  push:
+    branches: [main]
+    paths: ['patches/**', 'tools/**', 'prove/**', 'ninelives', 'try', '.github/workflows/prove.yml']
   pull_request:
-    paths: ['patches/**', 'tools/**', 'prove/**', '.github/workflows/prove.yml']
+    paths: ['patches/**', 'tools/**', 'prove/**', 'ninelives', 'try', '.github/workflows/prove.yml']
 permissions:
   contents: read
 concurrency: { group: 'prove-${{ github.ref }}', cancel-in-progress: true }
@@ -49,15 +53,17 @@ jobs:
           - { monitor: stock, target: monitor, kills: 1, ends: true }
           - { monitor: nine, target: monitor, kills: "${{ inputs.kills || '100' }}" }
           - { monitor: nine, target: mixed, kills: "${{ inputs.kills || '100' }}" }
+          - { monitor: nine, target: young, kills: "${{ inputs.kills || '100' }}" }
           - { monitor: nine, target: both, kills: 1, ends: true }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm # An artifact does not keep it.
       - run: df -h / /var/lib | cat
       - run: tools/one-server
       - if: matrix.monitor == 'nine'
-        run: tools/swap out/virtax-vmm && sleep 3
+        run: sudo ./ninelives install out/virtax-vmm && sleep 3
       - id: kills
         run: |
           . ~/virtax/env
@@ -73,3 +79,90 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'kills-${{ matrix.monitor }}-${{ matrix.target }}', path: "kills.json\nlogs" }
+  renewal:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm # An artifact does not keep it.
+      - run: tools/one-server
+      # The same source without its symbols: another file, as a next build would be.
+      - run: sudo ./ninelives install out/virtax-vmm && strip -o out/virtax-vmm.new out/virtax-vmm && sleep 3
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm.new
+      - if: always()
+        run: sudo tail -n 60 /run/virtax/vmm/*.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: renewal, path: renew.json }
+  shapes:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm
+      - run: tools/one-server
+      - run: sudo ./ninelives install out/virtax-vmm && sleep 3
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/shapes
+      - if: always()
+        run: sudo tail -n 150 /run/virtax/vmm/*.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shapes, path: shapes.json }
+  shrink:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { monitor: [stock, nine] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm
+      - run: tools/one-server
+      - if: matrix.monitor == 'nine'
+        run: sudo ./ninelives install out/virtax-vmm && sleep 3
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/shrink
+        # That a device falls silent on virtax's own monitor is what it is to show.
+        continue-on-error: ${{ matrix.monitor == 'stock' }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'shrink-${{ matrix.monitor }}', path: shrink.json }
+  cost:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm # An artifact does not keep it.
+      - run: tools/one-server
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/cost out/virtax-vmm
+      - uses: actions/upload-artifact@v4
+        with: { name: cost, path: cost.json }
+  first-run:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm
+      - run: ./try

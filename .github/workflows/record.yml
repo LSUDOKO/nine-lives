@@ -1,0 +1,28 @@
+# Records the real sessions that the film and the site show.
+name: record
+on: workflow_dispatch
+permissions:
+  contents: read
+defaults: { run: { shell: bash } }
+jobs:
+  record:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      matrix: { monitor: [stock, nine] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: out
+          key: vmm-${{ hashFiles('tools/release', 'tools/build', 'patches/**') }}
+          fail-on-cache-miss: true
+      - run: tools/one-server
+      - if: matrix.monitor == 'nine'
+        run: sudo ./ninelives install out/virtax-vmm && strip -o out/virtax-vmm.new out/virtax-vmm && sleep 3
+      - run: |
+          . ~/virtax/env
+          words=$([ '${{ matrix.monitor }}' = stock ] && echo --stock || echo --new out/virtax-vmm.new)
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/record casts $words
+      - uses: actions/upload-artifact@v4
+        with: { name: 'casts-${{ matrix.monitor }}', path: casts }
