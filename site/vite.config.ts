@@ -94,7 +94,7 @@ function site(preview: boolean): Plugin {
     },
     load(id) {
       if (preview && id.endsWith("/src/data/runs.json")) {
-        return `export default ${JSON.stringify({ ...committed, runs: [] })}`;
+        return JSON.stringify({ ...committed, runs: [] });
       }
       return null;
     },
