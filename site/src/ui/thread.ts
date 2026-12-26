@@ -28,7 +28,8 @@ export function drawThread(root: HTMLElement, moving: boolean) {
       d += ` V${y - r} Q${from} ${y} ${from + s * r} ${y} H${to - s * r} Q${to} ${y} ${to} ${y + r}`;
       left = !left;
     }
-    d += ` V${root.clientHeight}`;
+    // The last section is a panel with round corners. The end stays behind it.
+    d += ` V${root.clientHeight - 64}`;
     base.setAttribute("d", d);
     lit.setAttribute("d", d);
   };
