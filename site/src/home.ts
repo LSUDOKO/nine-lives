@@ -54,7 +54,6 @@ function scrollStory(life: LifeScene) {
   const walk = { k: 0.35 };
   const steps = [...document.querySelectorAll<HTMLElement>(".steps li")];
   const rail = [...document.querySelectorAll<HTMLElement>(".rail i")];
-  let inWalk = false;
   let shown = -1;
 
   const show = (k: number) => {
@@ -69,32 +68,25 @@ function scrollStory(life: LifeScene) {
   };
   show(walk.k);
 
-  gsap.ticker.add(() => {
-    life.view.k = inWalk ? walk.k : hero.k;
-  });
-
-  gsap.timeline({ scrollTrigger: { trigger: ".stock", start: "top bottom", end: "top top", scrub: 0.5 } })
-    .fromTo(life.view, { shot: 0 }, { shot: 1, ease: "power1.inOut", immediateRender: false });
-  gsap.timeline({ scrollTrigger: { trigger: ".stock", start: "top top", end: "top -60%", scrub: 0.5 } })
-    .fromTo(life.view, { lost: 0 }, { lost: 1, ease: "none", immediateRender: false });
-  gsap.timeline({ scrollTrigger: { trigger: ".walk", start: "top 95%", end: "top top", scrub: 0.5 } })
-    .fromTo(life.view, { shot: 1 }, { shot: 2, ease: "power1.inOut", immediateRender: false }, 0)
-    .fromTo(life.view, { lost: 1 }, { lost: 0, ease: "power2.out", immediateRender: false }, 0);
-  gsap.fromTo(walk, { k: 0.35 }, {
+  // One number for each stretch of the page. The view is worked out from all of them, so a jump
+  // over several stretches ends in the same place as a slow scroll.
+  const scroll = { toStock: 0, lost: 0, toWalk: 0 };
+  const scrub = (key: keyof typeof scroll, ease: string, trigger: string, start: string, end: string) =>
+    gsap.to(scroll, { [key]: 1, ease, scrollTrigger: { trigger, start, end, scrub: 0.5 } });
+  scrub("toStock", "power1.inOut", ".stock", "top bottom", "top top");
+  scrub("lost", "none", ".stock", "top top", "top -60%");
+  scrub("toWalk", "power1.inOut", ".walk", "top 95%", "top top");
+  const walking = gsap.to(walk, {
     k: STEPS,
     ease: "none",
-    immediateRender: false,
     onUpdate: () => show(walk.k),
-    scrollTrigger: {
-      trigger: ".walk",
-      start: "top top",
-      end: "bottom bottom",
-      scrub: 0.5,
-      onToggle: (self) => {
-        if (self.isActive) inWalk = true;
-        else if (self.progress === 0) inWalk = false;
-      },
-    },
+    scrollTrigger: { trigger: ".walk", start: "top top", end: "bottom bottom", scrub: 0.5 },
+  }).scrollTrigger!;
+
+  gsap.ticker.add(() => {
+    life.view.shot = scroll.toStock + scroll.toWalk;
+    life.view.lost = scroll.lost * (1 - scroll.toWalk);
+    life.view.k = walking.progress > 0 ? walk.k : hero.k;
   });
   killButton(life, hero);
 }
