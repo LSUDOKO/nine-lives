@@ -13,60 +13,10 @@ the machine lost, which is to be nothing, and exits with 1 if it was more.
     mixed    one of these three each time
     both     keeper and monitor at once, which is to end the machine
 """
-import argparse, glob, json, os, random, signal, subprocess, sys, time
+import argparse, json, os, random, signal, subprocess, sys, time
 from pathlib import Path
 
-here = Path(__file__).parent
-RUN = "/run/virtax/vmm"
-
-
-def vx(*words, **more):
-    return subprocess.run(["vx", *words], check=True, text=True, stdout=subprocess.PIPE, **more).stdout
-
-
-def made(*words):
-    noun, verb, *rest = words
-    return json.loads(vx(noun, verb, "--json", *rest))["id"]
-
-
-def holders():
-    """The monitors that hold a machine: those with a processor of KVM's."""
-    found = set()
-    for pid in subprocess.run(["pgrep", "-x", "virtax-vmm"], text=True, stdout=subprocess.PIPE).stdout.split():
-        try:
-            if any("kvm-vcpu" in os.readlink(link) for link in glob.glob(f"/proc/{pid}/fd/*")):
-                found.add(int(pid))
-        except OSError:
-            pass
-    return found
-
-
-def keepers(monitor):
-    for path in Path(f"/proc/{monitor}/task").glob("*/children"):
-        try:
-            yield from (int(one) for one in path.read_text().split() if Path(f"/proc/{one}/comm").read_text().strip() == "virtax-keeper")
-        except OSError:
-            pass
-
-
-def lives(machine):
-    for path in glob.glob(f"{RUN}/**/*.lives", recursive=True):
-        try:
-            said = json.loads(Path(path).read_text())
-        except (OSError, ValueError):
-            continue
-        if said["machine"] == machine:
-            # The file names the first keeper that the monitor had.
-            said["keeper"] = next(iter(keepers(said["monitor"])), said["keeper"])
-            return said
-    return None
-
-
-def alive(pid):
-    try:
-        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] not in "ZX"
-    except OSError:
-        return False
+from lab import alive, here, keepers, lives, pair, vx
 
 
 def held(pid):
@@ -124,19 +74,7 @@ def main():
     given = ask.parse_args()
     random.seed(given.seed)
 
-    network = made("network", "create", "--name", f"nine-{os.getpid()}")
-    boot = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", f"nine-{os.getpid()}")
-    vx("disk", "wait", boot)
-    other = made("disk", "copy", boot, "--name", f"nine-{os.getpid()}-asks")
-    vx("disk", "wait", other)
-    before = holders()
-    machine = made("machine", "create", boot, "--name", f"nine-{os.getpid()}", "--cpus", "2", "--memory", "512M",
-                   "--net", f"eth0={network}", "--wait", "--", "python3", "-c", (here / "guest/server.py").read_text())
-    (pid,) = holders() - before
-    asks = made("machine", "create", other, "--name", f"nine-{os.getpid()}-asks", "--cpus", "1", "--memory", "256M",
-                "--net", f"eth0={network}", "--wait", "--", "sleep", "infinity")
-    shown = json.loads(vx("machine", "get", machine, "--json"))
-    address = next(iter(find(shown, "address")))
+    machine, pid, asks, address, _ = pair(f"nine-{os.getpid()}")
     print(f"machine {machine} at {address}, monitor {pid}, lives {lives(machine)}", flush=True)
     time.sleep(3)
 
@@ -205,17 +143,6 @@ def main():
     for what, so in checks.items():
         print(" ok " if so else "FAIL", what)
     sys.exit(not all(checks.values()))
-
-
-def find(within, key):
-    if isinstance(within, dict):
-        for name, value in within.items():
-            if name == key and isinstance(value, str) and value.startswith("10."):
-                yield value.split("/")[0]
-            yield from find(value, key)
-    elif isinstance(within, list):
-        for value in within:
-            yield from find(value, key)
 
 
 main()
