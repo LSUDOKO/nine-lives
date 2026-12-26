@@ -94,15 +94,17 @@ def main():
     short = machine[:8]
     # A script by a short name is what a person would have here.
     asking = Path("/usr/local/bin/ask")
-    asking.write_text(f"#!/bin/sh\nexec vx machine exec {asks} -- python3 -c '{ASKS.replace(chr(39), chr(34))}' {at} \"$1\"\n")
+    # In the background a program that touches the terminal is stopped by it, so it is given none.
+    asking.write_text(f"#!/bin/sh\nvx machine exec {asks} -- python3 -c '{ASKS.replace(chr(39), chr(34))}' {at} \"$1\" < /dev/null 2>&1 | cat\n")
     asking.chmod(0o755)
-    time.sleep(2)
+    # What `uptime` says is to tell a machine that went on from one that booted.
+    time.sleep(2 if given.stock else 80)
 
     if given.stock:
         one = Session(given.folder / "stock.cast", "virtax's own monitor, killed once")
         one.run("ask 60 &", wait=False, after=4)
         one.run(f"kill -9 {monitor}", after=11)
-        one.run(f"vx machine get {machine} | head -n 12", after=3)
+        one.run(f"vx machine get {machine} | head -n 9", after=3)
         return one.close()
 
     os.environ["PATH"] = f"{here.parent}:{os.environ['PATH']}"
@@ -133,7 +135,7 @@ def main():
     one.close()
 
     if given.new:
-        one = Session(given.folder / "renew.cast", "a new build under five machines")
+        one = Session(given.folder / "renew.cast", "a new build under machines that work")
         one.run("ask 30 &", wait=False, after=3)
         one.run(f"ninelives install {given.new}", after=1.5)
         one.run("ninelives renew", after=3)
