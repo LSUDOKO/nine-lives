@@ -319,7 +319,6 @@
   position: relative;
   display: grid;
   align-items: center;
-  margin-top: -40px;
 }
 .empty[hidden] {
   display: none;
@@ -372,6 +371,11 @@
   .lane-state {
     width: 100%;
     text-align: left;
+  }
+  .empty {
+    margin: 0 -20px;
+    padding-inline: 20px;
+    overflow: clip;
   }
   .empty img {
     width: 135%;
