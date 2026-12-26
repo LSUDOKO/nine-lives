@@ -52,7 +52,7 @@ queue pairs of a net. They have parts of their own, written before the guest has
 1. The keeper sees the death. It brings each processor to the boundary of an instruction,
    reads the registers and the interrupt controllers, and joins them with the journal into the
    very format in which virtax moves a machine to another server.
-2. It closes the disks' sessions and vhost's part of the nets, and starts a new monitor with
+2. It closes the disks' sessions, takes the taps from vhost, and starts a new monitor with
    the taps, the regions of requests in flight, the listening socket, and the state in a file in
    memory.
 3. The new monitor builds the machine by virtax's own `prepare` and `restore`. Each queue goes on
@@ -68,7 +68,7 @@ The worker connects to the same socket and finds the same machine.
 - The monitor and its keeper killed in the same instant.
 - The kernel's out-of-memory killer, which kills all that share a memory.
 - The host's kernel.
-- Nine monitors in a row that live less than a second each: then the machine itself is what
+- Nine monitors in a row that live less than 250 ms each: then the machine itself is what
   kills them.
 - An order to stop it. SIGTERM ends a monitor and its machine, as before.
 
