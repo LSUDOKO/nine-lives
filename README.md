@@ -56,7 +56,8 @@ Each run is on a GitHub runner, so KVM is nested and the server is shared. Read 
 
 | Proof | What it does |
 | --- | --- |
-| `prove/kills` | Kills the monitor of a machine that counts, writes its disk and answers over one TCP connection. `--target` also takes `keeper`, `heir` (the new monitor in the middle of its work), `mixed` and `both`. |
+| `prove/kills` | Kills the monitor of a machine that counts, writes its disk and answers over one TCP connection. `--target` also takes `keeper`, `heir` (the new monitor in the middle of its work), `young` (the new monitor within 3 ms of having the machine), `mixed` and `both`. |
+| `prove/shapes` | Kills the monitor after, and in the middle of, what is done to a machine: a pause, a resize, a plug, a hibernation, a restart of the storage server, a power-off |
 | `prove/renew` | Replaces the build of the monitor under machines that work, and then tries one that is broken |
 | `prove/cost` | Measures a machine that nobody kills on both monitors, in turns |
 
@@ -67,7 +68,7 @@ Each run is on a GitHub runner, so KVM is nested and the server is shared. Read 
 - The host's kernel.
 - Nine monitors in a row that live less than 250 ms each: then the machine itself is what kills them.
 
-Open `vx machine exec` streams end with a monitor, for they go over vsock. A processor or memory that was being added at that very moment has to be asked for again, and so has a throttle. Only x86-64 is supported.
+Open `vx machine exec` streams end with a monitor, for they go over vsock, and console output that it had not passed on is lost. An order that was under way, such as a resize or a throttle, may have to be given again. Only x86-64 is supported.
 
 ## What is new, and what was there
 
