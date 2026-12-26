@@ -31,5 +31,5 @@ write("mark-lives.svg", svg("0 0 200 200", `<g id="lives">${lives}</g><g id="mar
 
 /* The wordmark is Outfit Medium, set at -3.6% and outlined. One path for each letter. */
 const letters = readFileSync(new URL("wordmark.paths", import.meta.url), "utf8");
-write("wordmark.svg", svg("0 0 419 100", `<g fill="currentColor">${letters}</g>`));
+write("wordmark.svg", svg("7 0 413 100", `<g fill="currentColor">${letters}</g>`));
 write("lockup.svg", svg("0 0 520 100", `<g transform="translate(-8 4) scale(1.5)">${parts(BONE)}</g><g fill="${BONE}" transform="translate(94 0)">${letters}</g>`));
