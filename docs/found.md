@@ -14,3 +14,11 @@ It was seen in 3 of 100 takeovers in [run 52014449929](https://github.com/LSUDOK
 From the code there is a second effect, which I have not seen: a write that the old thread still has in flight can land after the new session has served later writes to the same place.
 
 In virtax alone this needs a machine started again within milliseconds of its monitor's death, so it is unlikely to be met there. The mend in the storage server would be for `watch()` to hold `changing` from the release to the end of the thread, as `detach` does. Nine Lives changes only the monitor, so it does this instead: a monitor that takes a machine on first waits for the old socket's file to be gone. The old thread deletes it only when nothing is in flight.
+
+## An NMI that KVM gives and does not take back
+
+`worker/vmm/src/vm/arch/x86_64/state.rs`. A processor's pending events are read with `KVM_GET_VCPU_EVENTS` and set again with `KVM_SET_VCPU_EVENTS`. On the AMD runners the first one sometimes says an injected exception of vector 2. Vector 2 is the NMI's, and the second call refuses it with `EINVAL`: the state that KVM gave is one that KVM does not take. The processor stood at an NMI whose delivery an exit had cut short; the same events say that NMIs are masked.
+
+It was seen once in 85 takeovers in [run 52018697498](https://github.com/LSUDOKO/nine-lives/actions/runs/52018697498), and the machine was lost. Killing monitors within 3 ms of their taking a machine on showed it again in [run 52020448125](https://github.com/LSUDOKO/nine-lives/actions/runs/52020448125), with the bytes of the events in the log.
+
+virtax reads and sets the events the same way when it moves a machine or puts it to sleep, so I expect that such a machine cannot be restored there either. I have not tried that. The patch mends it where the events are read, for both: the exception is said as what it is, an NMI to be injected again.

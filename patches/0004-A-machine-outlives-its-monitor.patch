@@ -20,7 +20,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/orders.rs                | 135 ++++--
  worker/vmm/src/storage.rs               |  45 +-
  worker/vmm/src/vm/arch/x86_64/legacy.rs |   3 +
- worker/vmm/src/vm/arch/x86_64/state.rs  |  30 +-
+ worker/vmm/src/vm/arch/x86_64/state.rs  |  60 ++-
  worker/vmm/src/vm/hotplug.rs            |  40 +-
  worker/vmm/src/vm/mod.rs                |  36 +-
  worker/vmm/src/vm/pci.rs                |  71 ++-
@@ -33,7 +33,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/vm/virtio/tap.rs         |  35 ++
  worker/vmm/src/vm/virtio/vhost_user.rs  |  33 ++
  worker/vmm/src/vm/virtio/vsock/mod.rs   |   9 +-
- 28 files changed, 2908 insertions(+), 81 deletions(-)
+ 28 files changed, 2936 insertions(+), 83 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -2830,10 +2830,48 @@ index e3edefd32..a2f52b7c2 100644
      }
  }
 diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
-index 675c733f3..5a9f7cf07 100644
+index 675c733f3..a89a38371 100644
 --- a/worker/vmm/src/vm/arch/x86_64/state.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/state.rs
-@@ -276,16 +276,22 @@ pub fn restore_processor(
+@@ -2,7 +2,7 @@ use anyhow::Context;
+ use kvm_bindings::{
+     CpuId, KVM_IRQCHIP_IOAPIC, KVM_IRQCHIP_PIC_MASTER, KVM_IRQCHIP_PIC_SLAVE,
+     KVM_MAX_CPUID_ENTRIES, Msrs, kvm_clock_data, kvm_cpuid_entry2, kvm_irqchip, kvm_msr_entry,
+-    kvm_xsave,
++    kvm_vcpu_events, kvm_xsave,
+ };
+ use kvm_ioctls::{Cap, Kvm, VcpuFd, VmFd};
+ use zerocopy::{FromBytes, Immutable, IntoBytes};
+@@ -162,7 +162,7 @@ pub fn read_processor(
+     step("cpuid");
+     let msrs = read_msrs(vcpu, &host.msrs)?;
+     step("msrs");
+-    let events = vcpu.get_vcpu_events()?;
++    let events = as_kvm_takes(vcpu.get_vcpu_events()?);
+     step("events");
+     Ok(saved::Processor {
+         cpuid: cpuid.as_slice().iter().map(bytes).collect(),
+@@ -186,6 +186,19 @@ pub fn read_processor(
+     })
+ }
+ 
++const NMI: u8 = 2;
++
++/// On an AMD host KVM may say an NMI whose delivery an exit cut short as an
++/// injected exception of the NMI's vector, which it then refuses to take back.
++/// It is said as what it is: an NMI to be injected again.
++fn as_kvm_takes(mut events: kvm_vcpu_events) -> kvm_vcpu_events {
++    if events.exception.injected != 0 && events.exception.nr == NMI {
++        events.exception = Default::default();
++        events.nmi.injected = 1;
++    }
++    events
++}
++
+ fn entries(saved: &saved::Processor) -> anyhow::Result<Vec<kvm_cpuid_entry2>> {
+     saved
+         .cpuid
+@@ -276,16 +289,22 @@ pub fn restore_processor(
      vcpu.set_cpuid2(&cpuid)
          .context("this host does not take the machine's CPUID")?;
      count_as(vcpu, saved)?;
@@ -2862,7 +2900,7 @@ index 675c733f3..5a9f7cf07 100644
      let mut msrs: Vec<_> = saved
          .msrs
          .iter()
-@@ -302,7 +308,9 @@ pub fn restore_processor(
+@@ -302,7 +321,9 @@ pub fn restore_processor(
      });
      for chunk in msrs.chunks(CHUNK) {
          let wrapped = Msrs::from_entries(chunk).map_err(|error| anyhow::anyhow!("{error:?}"))?;
@@ -2873,7 +2911,7 @@ index 675c733f3..5a9f7cf07 100644
          if let Some(refused) = chunk.get(written) {
              anyhow::bail!(
                  "this host does not take the machine's MSR {:#x}",
-@@ -310,7 +318,13 @@ pub fn restore_processor(
+@@ -310,7 +331,13 @@ pub fn restore_processor(
              );
          }
      }
@@ -2888,6 +2926,26 @@ index 675c733f3..5a9f7cf07 100644
      Ok(())
  }
  
+@@ -373,6 +400,19 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn an_nmi_said_as_an_exception_is_injected_again_as_an_nmi() {
++        let mut events = kvm_vcpu_events::default();
++        events.exception.injected = 1;
++        events.exception.nr = 14;
++        assert_eq!(as_kvm_takes(events), events, "a page fault is one");
++        events.exception.nr = NMI;
++        events.nmi.masked = 1;
++        let taken = as_kvm_takes(events);
++        assert_eq!(taken.exception, Default::default());
++        assert_eq!((taken.nmi.injected, taken.nmi.masked), (1, 1));
++    }
++
+     #[test]
+     fn a_feature_the_host_lacks_keeps_the_machine_from_carrying_on() {
+         let host = CpuId::from_entries(&[entry(1, 0b0110, 0)]).expect("a CPUID fits");
 diff --git a/worker/vmm/src/vm/hotplug.rs b/worker/vmm/src/vm/hotplug.rs
 index ea12c72a3..97366e137 100644
 --- a/worker/vmm/src/vm/hotplug.rs
