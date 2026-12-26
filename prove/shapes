@@ -7,7 +7,7 @@ One machine is paused, resized, given and taken disks and nets, hibernated, capt
 and stopped. Before and after each of these its monitor is killed, and the machine
 is then asked whether it still has what it was given, over the network.
 """
-import argparse, json, os, signal, sys, time
+import argparse, json, os, random, signal, subprocess, sys, time
 from pathlib import Path
 
 from lab import all_of, lives, made, pair, vx
@@ -160,6 +160,32 @@ def main():
         same(nets(), had + 1, "its nets")
         goes_on()
 
+    def meanwhile(rounds, *orders):
+        """Gives the orders in turn, and kills the monitor at some moment of each."""
+        for turn in range(rounds):
+            # An order whose monitor dies under it may fail: the machine may not.
+            under_way = subprocess.Popen(["vx", "machine", *orders[turn % len(orders)]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(random.uniform(0.01, 0.2))
+            killed(machine)
+            under_way.wait(60)
+            goes_on()
+
+    @step("killed eight times while processors came and went")
+    def _():
+        meanwhile(8, ["resize", machine, "--cpus", "4"], ["resize", machine, "--cpus", "1"])
+        vx("machine", "resize", machine, "--cpus", "3")
+        until(lambda: shell("grep -c ^processor /proc/cpuinfo"), "3", "its processors")
+
+    @step("killed eight times while a disk came and went")
+    def _():
+        meanwhile(8, ["plug", machine, "block", "data", disk], ["unplug", machine, "data"])
+
+    @step("killed while the storage server was started again")
+    def _():
+        subprocess.run(["systemctl", "restart", "--no-block", "virtax-storage"], check=True)
+        killed(machine)
+        goes_on()
+
     @step("a point captured after a death")
     def _():
         killed(machine)
@@ -190,6 +216,23 @@ def main():
         until(lambda: bool(lives(machine)), True, "whether its lives are said")
         killed(machine)
         until(lambda: shell("echo here"), "here", "its answer")
+
+    @step("killed five times as it switched itself off: it is off, and not left running with nothing in it")
+    def _():
+        for turn in range(5):
+            until(lambda: shell("echo here"), "here", "its answer")
+            until(lambda: bool(lives(machine)), True, "whether its lives are said")
+            monitor = lives(machine)["monitor"]
+            off = subprocess.Popen(["vx", "machine", "exec", machine, "--", "sh", "-c", "echo o > /proc/sysrq-trigger; sleep 5"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(random.uniform(0.02, 0.12))
+            try:
+                os.kill(monitor, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            until(phase, "stopped", "its phase", 40)
+            off.kill()
+            vx("machine", "start", machine, "--wait")
 
     given.out.write_text(json.dumps(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), steps=seen)))
     sys.exit(not all(one["ok"] for one in seen))
