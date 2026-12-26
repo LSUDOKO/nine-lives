@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Records real sessions on this server, one asciicast v2 file each.
+
+    sudo -E prove/record FOLDER [--stock] [--new FILE]
+
+A shell is given the words at the pace of a person who types; everything else in a
+file is what the programs said, when they said it.
+"""
+import argparse, fcntl, json, os, pty, random, re, select, struct, subprocess, sys, termios, time
+from pathlib import Path
+
+from lab import here, made, pair, vx, working
+
+COLUMNS, ROWS = 104, 26
+PROMPT = "\x1b[38;5;215m$\x1b[0m "
+
+# Asks over one connection and says how often it was answered.
+ASKS = """
+import socket, sys, time
+one = socket.create_connection((sys.argv[1], 7000), 10); one.settimeout(8); said = one.makefile()
+began = shown = time.time(); worst = count = 0
+while True:
+    now = time.time(); count += 1
+    try:
+        one.sendall(b'%d\\n' % count); answer = said.readline()
+        if not answer: raise OSError('the machine closed it')
+    except OSError as error:
+        print(f'answer {count} never came: {error}', flush=True); break
+    if answer.split() != [str(count)] * 2: print('out of order:', answer, flush=True); break
+    worst = max(worst, (time.time() - now) * 1000)
+    if now - shown > 1:
+        print(f'one connection, {count} answers in order, slowest of the last second {worst:.1f} ms', flush=True); shown, worst = now, 0
+    if now - began > float(sys.argv[2]): break
+    time.sleep(0.002)
+"""
+
+
+class Session:
+    def __init__(self, path, title):
+        self.events, self.path, self.title = [], path, title
+        self.child, self.end = pty.fork()
+        if not self.child:
+            os.environ.update(PS1=PROMPT, TERM="xterm-256color")
+            os.execvp("bash", ["bash", "--norc", "--noprofile"])
+        fcntl.ioctl(self.end, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLUMNS, 0, 0))
+        self.began = time.monotonic()
+        self.until_prompt()
+
+    def read(self, seconds):
+        got, until = "", time.monotonic() + seconds
+        while (left := until - time.monotonic()) > 0:
+            if select.select([self.end], [], [], min(left, 0.05))[0]:
+                try:
+                    more = os.read(self.end, 65536).decode(errors="replace")
+                except OSError:
+                    break
+                self.events.append([round(time.monotonic() - self.began, 4), "o", more])
+                got += more
+        return got
+
+    def until_prompt(self, patience=90):
+        got, until = "", time.monotonic() + patience
+        while not re.search(r"\$\x1b\[0m $", got) and time.monotonic() < until:
+            got += self.read(0.1)
+        return got
+
+    def run(self, words, wait=True, after=1.2):
+        for letter in words:
+            os.write(self.end, letter.encode())
+            self.read(random.uniform(0.025, 0.09))
+        self.read(0.35)
+        os.write(self.end, b"\n")
+        got = self.until_prompt() if wait else ""
+        self.read(after)
+        return got
+
+    def close(self):
+        os.write(self.end, b"exit\n")
+        self.read(0.3)
+        self.path.write_text("\n".join(json.dumps(line) for line in [
+            dict(version=2, width=COLUMNS, height=ROWS, timestamp=int(time.time()), title=self.title), *self.events[:-1]]) + "\n")
+        print(f"{self.path}: {self.events[-1][0]:.1f} s", flush=True)
+
+
+def main():
+    ask = argparse.ArgumentParser()
+    ask.add_argument("folder", type=Path)
+    ask.add_argument("--stock", action="store_true")
+    ask.add_argument("--new", type=Path)
+    given = ask.parse_args()
+    given.folder.mkdir(parents=True, exist_ok=True)
+    random.seed(9)
+    machine, monitor, asks, at, network = pair("web")
+    short = machine[:8]
+    # A script by a short name is what a person would have here.
+    asking = Path("/usr/local/bin/ask")
+    asking.write_text(f"#!/bin/sh\nexec vx machine exec {asks} -- python3 -c '{ASKS.replace(chr(39), chr(34))}' {at} \"$1\"\n")
+    asking.chmod(0o755)
+    time.sleep(2)
+
+    if given.stock:
+        one = Session(given.folder / "stock.cast", "virtax's own monitor, killed once")
+        one.run("ask 60 &", wait=False, after=4)
+        one.run(f"kill -9 {monitor}", after=11)
+        one.run(f"vx machine get {machine} | head -n 12", after=3)
+        return one.close()
+
+    os.environ["PATH"] = f"{here.parent}:{os.environ['PATH']}"
+    one = Session(given.folder / "kill.cast", "a monitor killed, and its machine")
+    one.run("ask 25 &", wait=False, after=4)
+    one.run(f"ninelives kill {short}", after=4)
+    one.run(f"ninelives kill {short}", after=4)
+    one.run(f"vx machine exec {machine} -- uptime", after=2)
+    one.run(f"ninelives history {short}", after=3)
+    one.read(8)
+    one.close()
+
+    for number in range(1, 5):
+        disk = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", f"web-{number}")
+        vx("disk", "wait", disk)
+        working(f"web-{number}", disk, network)
+    one = Session(given.folder / "status.cast", "every machine and its lives")
+    one.run("ninelives status", after=3)
+    one.close()
+
+    one = Session(given.folder / "watch.cast", "lives as they pass")
+    one.run("ninelives watch", wait=False, after=2)
+    for _ in range(8):
+        subprocess.run([here.parent / "ninelives", "kill", machine], stdout=subprocess.DEVNULL)
+        one.read(0.9)
+    os.write(one.end, b"\x03")
+    one.read(1)
+    one.close()
+
+    if given.new:
+        one = Session(given.folder / "renew.cast", "a new build under five machines")
+        one.run("ask 30 &", wait=False, after=3)
+        one.run(f"ninelives install {given.new}", after=1.5)
+        one.run("ninelives renew", after=3)
+        one.run("ninelives status", after=3)
+        one.close()
+
+
+main()
