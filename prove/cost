@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""What the journal and the keeper cost a machine that nobody kills.
+
+    sudo -E prove/cost PATCHED [--rounds N] [--out FILE]
+
+Virtax's own monitor and the patched one take turns on this server, a new machine
+each time, so that what else goes on here meets both alike.
+"""
+import argparse, json, os, statistics, subprocess, time
+from pathlib import Path
+
+from lab import address, here, holders, keepers, made, vx, working
+
+TOOL = here.parent / "ninelives"
+
+
+def main():
+    ask = argparse.ArgumentParser()
+    ask.add_argument("patched", type=Path)
+    ask.add_argument("--rounds", type=int, default=4)
+    ask.add_argument("--seconds", type=float, default=4)
+    ask.add_argument("--out", type=Path, default=Path("cost.json"))
+    given = ask.parse_args()
+    name = f"cost-{os.getpid()}"
+    network = made("network", "create", "--name", name)
+    first = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", name)
+    vx("disk", "wait", first)
+    other = made("disk", "copy", first, "--name", f"{name}-answers")
+    vx("disk", "wait", other)
+    at = address(working(f"{name}-answers", other, network))
+    code, seen = (here / "guest/bench.py").read_text(), {"virtax": [], "nine": []}
+    for number in range(2 * given.rounds):
+        which = "nine" if (number + number // 2) % 2 else "virtax"  # Pairs in turned order.
+        subprocess.run([TOOL, *(["install", given.patched] if which == "nine" else ["undo"])], check=True, stdout=subprocess.DEVNULL)
+        time.sleep(2)
+        disk = made("disk", "copy", first, "--name", f"{name}-{number}")
+        vx("disk", "wait", disk)
+        before, began = holders(), time.monotonic()
+        machine = made("machine", "create", disk, "--name", f"{name}-{number}", "--cpus", "2", "--memory", "512M", "--net", f"eth0={network}",
+                       "--wait", "--", "sleep", "infinity")
+        vx("machine", "exec", machine, "--", "true")
+        ready = time.monotonic() - began
+        (monitor,) = holders() - before
+        said = json.loads(vx("machine", "exec", machine, "--", "python3", "-c", code, at, str(given.seconds)))
+        said["ready_s"] = round(ready, 3)
+        said["own_kib"] = int(Path(f"/proc/{monitor}/status").read_text().split("RssAnon:")[1].split()[0])
+        assert bool(list(keepers(monitor))) == (which == "nine")
+        seen[which].append(said)
+        print(which, said, flush=True)
+        vx("machine", "remove", machine, "--disks", "all")
+    table = {key: {which: statistics.median(one[key] for one in all_of) for which, all_of in seen.items()} for key in seen["nine"][0]}
+    for key, row in table.items():
+        print(f"{key:12} virtax {row['virtax']:>10}  nine lives {row['nine']:>10}  {(row['nine'] / row['virtax'] - 1) * 100:+.1f} %")
+    given.out.write_text(json.dumps(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), rounds=given.rounds, seconds=given.seconds, seen=seen, median=table)))
+
+
+main()
