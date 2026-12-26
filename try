@@ -1,0 +1,46 @@
+#!/bin/bash
+# Shows Nine Lives on an empty Ubuntu 26.04 server with KVM, in one command:
+#   ./try
+# It installs virtax if it is not here, puts the patched monitor in its place,
+# starts a machine that counts, kills its monitor three times, and shows the count.
+# sudo ./ninelives undo puts virtax's own monitor back.
+set -euo pipefail
+cd "$(dirname "$0")"
+. tools/release
+
+[ -e /dev/kvm ] || { echo "This server has no /dev/kvm: virtax needs it." >&2; exit 1; }
+if ! [ -x out/virtax-vmm ]; then
+    echo "Fetching the patched monitor (tools/build makes it from source instead)..."
+    mkdir -p out
+    from=https://github.com/LSUDOKO/nine-lives/releases/latest/download
+    curl -fsSL "$from/virtax-vmm" -o out/virtax-vmm.part
+    curl -fsSL "$from/SHA256SUMS" | sed 's/virtax-vmm$/out\/virtax-vmm.part/' | sha256sum --check --quiet
+    chmod +x out/virtax-vmm.part
+    mv out/virtax-vmm.part out/virtax-vmm
+fi
+if [ -e ~/virtax/env ]; then . ~/virtax/env; fi
+if ! command -v vx > /dev/null || [ -z "${VIRTAX_API:-}" ]; then
+    echo "Installing virtax $VIRTAX_RELEASE as a cluster of one..."
+    tools/one-server
+    . ~/virtax/env
+fi
+sudo ./ninelives install out/virtax-vmm
+sleep 3 # The worker starts spare monitors from the new build.
+
+name=nine-$$
+disk=$(vx disk from-image docker.io/library/python:3.13-alpine --name "$name" --json | jq -r .id)
+vx disk wait "$disk" > /dev/null
+machine=$(vx machine create "$disk" --name "$name" --cpus 1 --memory 256M --wait --json -- \
+    python3 -c 'import time
+for n in range(10**9): open("/tmp/n", "w").write(str(n)); time.sleep(0.001)' | jq -r .id)
+
+said() { vx machine exec "$machine" -- sh -c 'echo "  up $(cut -d" " -f1 /proc/uptime) s, boot $(cut -c1-8 /proc/sys/kernel/random/boot_id), counted to $(cat /tmp/n)"'; }
+said
+for _ in 1 2 3; do
+    sudo ./ninelives kill "$machine"
+    said
+done
+sudo ./ninelives history "$machine"
+echo
+echo "The machine is $machine. Kill it yourself: sudo ./ninelives kill $machine"
+echo "To clean up: vx machine remove $machine --disks all; sudo ./ninelives undo"
