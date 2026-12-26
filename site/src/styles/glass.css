@@ -48,7 +48,7 @@
 }
 
 .chrome {
-  background: linear-gradient(180deg, #fffaf2 8%, #f5ebdd 36%, #b39b8a 57%, #6e564a 63%, #f0dcc6 72%, #fffaf2 96%);
+  background: linear-gradient(180deg, #fffaf2 8%, #f5ebdd 36%, #c2ab9a 57%, #94796a 63%, #f0dcc6 72%, #fffaf2 96%);
   background-clip: text;
   color: transparent;
 }
