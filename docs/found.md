@@ -36,6 +36,6 @@ It was first seen with kills, in the shapes of [run 52021989330](https://github.
 | virtax's own | 474, in four tries | A net, for good, in round 24 of [one of them](https://github.com/LSUDOKO/nine-lives/actions/runs/52025064753) |
 | With the mend | 510, in four tries | Nothing |
 
-One against none is too few to show the mend by itself. The test `an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked` does: with KVM's own interrupt controller it fails without the mend each time, and passes with it. It needs `/dev/kvm`, so it is run by hand, as virtax's other tests of that file are.
+One against none is too few to show the mend by itself. The test `an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked` does: with KVM's own interrupt controller it fails without the mend and passes with it. It needs `/dev/kvm`, so it is run by hand, as virtax's other tests of that file are.
 
 The mend is that a vector which gets a route again is raised once. Drivers take an interrupt with nothing behind it for none.
