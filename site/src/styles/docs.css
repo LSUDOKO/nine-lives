@@ -1,0 +1,156 @@
+.docs {
+  padding-block: 128px 0;
+}
+.docs h1 {
+  font-size: clamp(3.6rem, 12vw, 12rem);
+}
+.docs-grid {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 760px);
+  gap: clamp(36px, 8vw, 150px);
+  margin-top: clamp(44px, 5vw, 80px);
+}
+.toc {
+  position: sticky;
+  top: 112px;
+  align-self: start;
+  display: grid;
+  gap: 2px;
+}
+.toc a {
+  padding: 10px 18px;
+  border-radius: var(--r-control);
+  color: var(--ash);
+  font-size: 1.08rem;
+  text-decoration: none;
+  transition: background 0.3s, color 0.3s;
+}
+.toc a:hover {
+  color: var(--bone);
+}
+.toc a[aria-current] {
+  background: rgb(245 235 221 / 0.12);
+  color: var(--bone);
+}
+.doc section {
+  padding-bottom: clamp(64px, 8vw, 120px);
+}
+.doc h2 {
+  margin-bottom: 0.55em;
+  font-size: clamp(2.2rem, 4vw, 3.8rem);
+}
+.doc h3 {
+  margin: 1.8em 0 0.5em;
+}
+.doc > section > * + p,
+.doc > section > * + ul,
+.doc > section > * + ol {
+  margin-top: 1.1em;
+}
+.doc p,
+.doc li {
+  max-width: 66ch;
+  font-size: 1.12rem;
+}
+.doc ul,
+.doc ol {
+  display: grid;
+  gap: 0.9em;
+  padding-left: 1.15em;
+}
+.doc li::marker {
+  color: var(--ember);
+}
+.doc pre {
+  margin-top: 1.3em;
+  padding: 22px 24px;
+  overflow-x: auto;
+  border-radius: var(--r-inner);
+  background: var(--char);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+.doc pre code {
+  font-size: inherit;
+}
+.doc :not(pre) > code {
+  padding: 0.12em 0.4em;
+  border-radius: 6px;
+  background: rgb(245 235 221 / 0.1);
+  overflow-wrap: anywhere;
+}
+.doc th,
+.doc td {
+  padding: 12px 20px 12px 0;
+  border-bottom: 1px solid var(--hair);
+  vertical-align: top;
+}
+.code-box {
+  position: relative;
+}
+.copy {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: #3a2620;
+  color: var(--bone);
+  cursor: pointer;
+}
+.copy.done {
+  background: var(--bone);
+  color: var(--ink);
+}
+.copy .icon:last-child,
+.copy.done .icon:first-child {
+  display: none;
+}
+.copy.done .icon:last-child {
+  display: block;
+}
+@media (max-width: 800px) {
+  .docs {
+    padding-top: 112px;
+  }
+  .docs-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .toc {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    margin-inline: -8px;
+  }
+  .toc a {
+    padding: 10px 14px;
+  }
+}
+
+.lost-page {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  align-items: center;
+  gap: var(--gap);
+  min-height: 92dvh;
+  padding-block: 120px 40px;
+}
+.lost-page h1 {
+  font-size: clamp(3.4rem, 9vw, 9rem);
+}
+.lost-page .lead {
+  margin: 26px 0 32px;
+}
+.lost-page img {
+  width: 100%;
+  height: auto;
+}
+@media (max-width: 800px) {
+  .lost-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

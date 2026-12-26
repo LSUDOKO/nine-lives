@@ -3,13 +3,153 @@
   <head>
     <!-- head -->
     <script type="module" src="/src/site.ts"></script>
+    <script type="module" src="/src/home.ts"></script>
   </head>
   <body>
     <!-- part nav -->
-    <main id="main" class="wrap band">
-      <h1 class="chrome">Nine Lives</h1>
-      <p class="lead">Lead text for Nine Lives.</p>
-      <p><a class="btn btn-ember glass" href="/how">Kill the monitor<span class="lamp"><!-- icon arrow-right --></span></a> <a class="btn glass" href="/how">How it works<span class="lamp"><!-- icon arrow-right --></span></a></p>
+    <main id="main">
+      <div class="stage">
+        <div class="stage-view" aria-hidden="true">
+          <img src="/src/art/still.avif" width="1600" height="900" alt="" fetchpriority="high" />
+          <canvas></canvas>
+        </div>
+
+        <section class="hero wrap">
+          <h1 class="chrome"><span data-line>Kill it.</span> <span data-line>It goes on.</span></h1>
+          <div class="hero-foot">
+            <p class="lead">Nine Lives keeps a virtax microVM after its monitor process is killed. Same memory, same boot, same connections.</p>
+            <div class="hero-act">
+              <p class="status" role="status"></p>
+              <div class="actions">
+                <button class="btn btn-ember glass" type="button" data-kill>Kill the monitor<span class="lamp"></span></button>
+                <a class="btn btn-ember glass" href="/runs" data-instead>Watch it die<span class="lamp"><!-- icon arrow-right --></span></a>
+                <a class="btn glass" href="/how">How it works<span class="lamp"><!-- icon arrow-right --></span></a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="stock wrap" aria-labelledby="stock-title">
+          <div class="stock-text">
+            <h2 id="stock-title">On stock virtax, the machine dies with its monitor.</h2>
+            <p class="lead">Each machine is run by one process, its monitor. When that process ends, virtax marks the machine as stopped and gives its memory back.</p>
+            <p class="lead">The memory was intact. The state of the processors and devices was not kept, so nothing could go on from it.</p>
+          </div>
+          <div class="stock-text">
+            <p class="h2">Updates have the same problem.</p>
+            <p class="lead">To replace the monitor you first move every machine off the server. If you have one server, there is nowhere to move them.</p>
+          </div>
+        </section>
+
+        <section class="walk" aria-labelledby="walk-title">
+          <div class="walk-view wrap">
+            <h2 id="walk-title" class="walk-title">One kill, step by step</h2>
+            <ol class="steps">
+              <li>
+                <h3>The monitor runs the machine</h3>
+                <p>One process drives the processors and the devices. The keeper, a second and much smaller process, shares its address space and waits.</p>
+              </li>
+              <li>
+                <h3><code>kill -9</code></h3>
+                <p>The monitor ends between two instructions. It cannot save, warn or clean up. KVM keeps the virtual processors, because the keeper still holds them.</p>
+              </li>
+              <li>
+                <h3>The keeper wakes</h3>
+                <p>It sees that the monitor is gone. The machine stands still, with all of its state in place.</p>
+              </li>
+              <li>
+                <h3>It reads the processors</h3>
+                <p>KVM gives back the registers of every virtual processor, as they were at the kill.</p>
+              </li>
+              <li>
+                <h3>A new monitor starts</h3>
+                <p>It takes the machine's memory from virtax's kernel module and builds the devices again from a journal.</p>
+              </li>
+              <li>
+                <h3>The machine goes on</h3>
+                <p>Same memory, same boot, same TCP connections. A keeper waits for the next kill.</p>
+              </li>
+            </ol>
+            <div class="rail" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="after" data-thread>
+        <section class="gives" aria-labelledby="gives-title">
+          <div class="gives-picture">
+            <img src="/src/art/nine.avif" srcset="/src/art/nine-960.avif 960w, /src/art/nine.avif 1536w" sizes="100vw" width="1536" height="1024" alt="Nine blown glass lamps in a row. One burns red, and the lamp after it has begun to glow." loading="lazy" />
+          </div>
+          <div class="wrap">
+            <h2 id="gives-title">A crash costs a pause, not a machine.</h2>
+            <p class="lead">A bug in the monitor, a stray signal, an operator's mistake: the monitor ends, and the next one takes the machine over where it stood.</p>
+          </div>
+        </section>
+
+        <section class="update wrap band" aria-labelledby="update-title">
+          <div class="update-text">
+            <h2 id="update-title">An update is a kill you planned.</h2>
+            <p class="lead">Put the new monitor in place and kill the old one. The machine takes the same path as in a crash, so you do not drain the server.</p>
+          </div>
+          <div class="switch glass panel">
+            <fieldset>
+              <legend>The new version</legend>
+              <label><input type="radio" name="version" value="good" checked /><span>works</span></label>
+              <label><input type="radio" name="version" value="bad" /><span>is broken</span></label>
+            </fieldset>
+            <svg class="path" viewBox="0 0 560 250" role="img" aria-label="The old monitor hands the machine to the new one. If the new one fails, the machine goes back to the old one.">
+              <path class="path-base" d="M70 82 H490" />
+              <path class="path-on" d="M70 82 H490" pathLength="1" />
+              <path class="path-back" d="M490 82 C 560 82 560 196 480 196 H80 C 0 196 0 82 70 82" pathLength="1" />
+              <g class="node old"><circle class="ring" cx="70" cy="82" r="34" /><circle class="fire" cx="70" cy="82" r="15" /></g>
+              <g class="node new"><circle class="ring" cx="490" cy="82" r="34" /><circle class="fire" cx="490" cy="82" r="15" /></g>
+              <text x="70" y="28">old monitor</text>
+              <text x="490" y="28">new monitor</text>
+              <text class="path-note" x="280" y="228">back to the old one</text>
+            </svg>
+            <p class="switch-say" role="status">The new monitor takes the machine and keeps it.</p>
+          </div>
+        </section>
+
+        <section class="versus wrap band" aria-labelledby="versus-title">
+          <h2 id="versus-title" class="serif">Failover starts a copy on another server. Nine Lives keeps the original on this one.</h2>
+          <div class="table-wrap" role="region" aria-label="Failover and Nine Lives compared" tabindex="0">
+            <table>
+              <thead><tr><td></td><th scope="col">Failover</th><th scope="col">Nine Lives</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">What goes on after the fault</th><td>A copy of the machine</td><td>The machine itself</td></tr>
+                <tr><th scope="row">A second server</th><td>Needed</td><td>Not needed</td></tr>
+                <tr><th scope="row">While all is well</th><td>Sends changed memory to the copy</td><td>Notes device changes in a local journal</td></tr>
+                <tr><th scope="row">The monitor is killed</th><td>Covered</td><td>Covered</td></tr>
+                <tr><th scope="row">The whole server dies</th><td>Covered</td><td>Not covered</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="lead quiet">They answer different faults. A server that matters can use both.</p>
+        </section>
+
+        <section class="limits wrap band" aria-labelledby="limits-title">
+          <div class="limits-head">
+            <h2 id="limits-title">What still kills it</h2>
+            <img src="/src/art/lamp-out.avif" srcset="/src/art/lamp-out-960.avif 960w, /src/art/lamp-out.avif 1024w" sizes="(max-width: 800px) 90vw, 40vw" width="1024" height="1024" alt="A glass lamp that has just gone out. A thread of smoke leaves its neck." loading="lazy" />
+          </div>
+          <div class="limits-list"><!-- md limits --></div>
+        </section>
+
+        <section class="try" aria-labelledby="try-title">
+          <div class="wrap">
+            <div class="try-text">
+              <h2 id="try-title">Kill one yourself</h2>
+              <div class="prose"><!-- md try --></div>
+              <div class="actions">
+                <a class="btn btn-ember glass" href="/docs">Read the docs<span class="lamp"><!-- icon arrow-right --></span></a>
+                <a class="btn glass" href="/runs">Watch it die<span class="lamp"><!-- icon arrow-right --></span></a>
+              </div>
+            </div>
+            <img src="/src/art/cat.avif" srcset="/src/art/cat-960.avif 960w, /src/art/cat.avif 1536w" sizes="(max-width: 800px) 130vw, 70vw" width="1536" height="1024" alt="A glass cat sits upright. An ember glows in its chest." loading="lazy" />
+          </div>
+        </section>
+      </div>
     </main>
     <!-- part foot -->
   </body>

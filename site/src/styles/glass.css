@@ -48,8 +48,12 @@
 }
 
 .chrome {
-  background: linear-gradient(180deg, #fffaf2 8%, #f5ebdd 36%, #b39b8a 57%, #6e564a 63%, #f0dcc6 72%, #fffaf2 96%);
+  background: linear-gradient(180deg, #fffaf2 8%, #f5ebdd 36%, #c2ab9a 57%, #94796a 63%, #f0dcc6 72%, #fffaf2 96%);
+  /* One shine for each line. The padding keeps descenders inside the painted box. */
+  background-size: 100% 1lh;
   background-clip: text;
+  padding-bottom: 0.16em;
+  margin-bottom: -0.16em;
   color: transparent;
 }
 @media (forced-colors: active) {
