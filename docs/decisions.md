@@ -1,0 +1,10 @@
+# Decisions
+
+| What | Why |
+| --- | --- |
+| The keeper shares the monitor's memory by `clone`, and is not a process that is passed descriptors | KVM refuses calls on a machine from another address space |
+| The new monitor makes a new KVM machine and restores into it | It uses virtax's own restore, and the keeper need not stay |
+| Queue positions are not journaled | The machine's memory says them; journaling each would cost every request |
+| A keeper has an allocator of its own | The C library's may be locked for ever by a thread that died in it |
+| SIGTERM marks the end before anything else runs | A monitor that is told to end and then hangs is killed by the worker, and must not come back |
+| Patches to virtax, not a fork | What is new stays readable, and the licence asks to pass its terms on |
