@@ -18,6 +18,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/lives/sys.rs             | 348 +++++++++++++++++
  worker/vmm/src/main.rs                  |  28 +-
  worker/vmm/src/orders.rs                |  61 ++-
+ worker/vmm/src/storage.rs               |  45 ++-
  worker/vmm/src/vm/arch/x86_64/legacy.rs |   1 +
  worker/vmm/src/vm/mod.rs                |  33 +-
  worker/vmm/src/vm/pci.rs                |  71 +++-
@@ -27,8 +28,8 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/vm/virtio/mod.rs         |  27 +-
  worker/vmm/src/vm/virtio/net.rs         |  12 +
  worker/vmm/src/vm/virtio/tap.rs         |  31 ++
- worker/vmm/src/vm/virtio/vhost_user.rs  |  30 ++
- 23 files changed, 2359 insertions(+), 41 deletions(-)
+ worker/vmm/src/vm/virtio/vhost_user.rs  |  33 ++
+ 24 files changed, 2406 insertions(+), 42 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -2235,6 +2236,82 @@ index 88d7915e8..0498c0508 100644
          })
          .await
      }
+diff --git a/worker/vmm/src/storage.rs b/worker/vmm/src/storage.rs
+index 6ab082ab1..b9aa53775 100644
+--- a/worker/vmm/src/storage.rs
++++ b/worker/vmm/src/storage.rs
+@@ -1,6 +1,6 @@
+ use std::future::Future;
+ use std::path::{Path, PathBuf};
+-use std::time::Duration;
++use std::time::{Duration, Instant};
+ 
+ use tokio::runtime::Handle;
+ use tonic::Code;
+@@ -21,6 +21,10 @@ pub const DETACH_BOUND: Duration = Duration::from_secs(10);
+ /// server that is wedged.
+ pub const ATTACH_BOUND: Duration = Duration::from_secs(10);
+ 
++/// The longest a vmm that takes a machine on waits for the session of the one
++/// before: as long as the storage server itself waits for one to end.
++const SERVED: Duration = Duration::from_secs(5);
++
+ #[derive(Clone)]
+ pub struct Storage {
+     client: StorageClient<GrpcClientService<Channel>>,
+@@ -141,6 +145,23 @@ impl Storage {
+         self
+     }
+ 
++    /// Waits until the storage server is done with the session that a vmm now
++    /// dead had of `volume`: until then a write of that vmm's may still land,
++    /// and the thread that served it deletes its socket by a name that the
++    /// next session's has too. The thread does so once nothing is in flight.
++    /// What it does not end in time is left to end by itself, as the storage
++    /// server leaves it.
++    pub fn ended(&self, volume: &VolumeName) {
++        let (path, started) = (socket(&self.vhost, volume), Instant::now());
++        while path.exists() {
++            if started.elapsed() > SERVED {
++                tracing::warn!(%volume, "the vmm before still has requests in flight");
++                return;
++            }
++            std::thread::sleep(Duration::from_micros(100));
++        }
++    }
++
+     pub fn attach(&self, volume: &VolumeName, block: &BlockName) -> Result<Lease, Refused> {
+         let mut client = self.client.clone();
+         let request = AttachRequest {
+@@ -284,6 +305,28 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn the_session_of_a_dead_vmm_is_waited_for() {
++        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
++        let directory = tempfile::tempdir().expect("a directory");
++        let storage = Storage::new(
++            &directory.path().join("blocks.sock"),
++            runtime.handle().clone(),
++        );
++        let volume = VolumeName::from("v");
++        let path = socket(&storage.vhost, &volume);
++        std::fs::create_dir_all(&storage.vhost).expect("made");
++        storage.ended(&volume);
++        std::fs::write(&path, "").expect("written");
++        let ending = path.clone();
++        std::thread::spawn(move || {
++            std::thread::sleep(Duration::from_millis(30));
++            std::fs::remove_file(ending).expect("removed");
++        });
++        storage.ended(&volume);
++        assert!(!path.exists());
++    }
++
+     #[test]
+     fn a_lease_lets_go_of_the_attachment_it_was_answered_and_takes_superseded_as_done() {
+         let runtime = tokio::runtime::Builder::new_multi_thread()
 diff --git a/worker/vmm/src/vm/arch/x86_64/legacy.rs b/worker/vmm/src/vm/arch/x86_64/legacy.rs
 index e3edefd32..f8eb39733 100644
 --- a/worker/vmm/src/vm/arch/x86_64/legacy.rs
@@ -2949,10 +3026,20 @@ index 115450418..24f09eb4b 100644
          if let Some(queue) = kept {
              let mut queues = vec![queue];
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index 506b4631b..799d20aad 100644
+index 506b4631b..f08038042 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
-@@ -817,6 +817,36 @@ impl Backend for VhostUserBlock {
+@@ -405,6 +405,9 @@ impl Join {
+     /// Asks the storage server for the volume and opens a new link to it,
+     /// served with the queues the block was made with.
+     fn open(&self) -> anyhow::Result<(Link, Lease)> {
++        if crate::lives::taking_on() {
++            self.storage.ended(&self.volume);
++        }
+         let lease = self.storage.attach(&self.volume, &self.block)?;
+         let stream = connect(lease.socket())?;
+         let link = Link::open(stream, self.volume.clone(), self.cpus)?;
+@@ -817,6 +820,36 @@ impl Backend for VhostUserBlock {
          2
      }
  
