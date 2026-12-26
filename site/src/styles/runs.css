@@ -316,8 +316,8 @@
 .empty {
   position: relative;
   display: grid;
-  align-items: end;
-  margin-top: 10px;
+  align-items: center;
+  margin-top: -40px;
 }
 .empty[hidden] {
   display: none;
@@ -330,7 +330,6 @@
 }
 .empty > div {
   grid-area: 1 / 1;
-  padding-bottom: 60px;
 }
 .empty h2 {
   max-width: 7ch;
