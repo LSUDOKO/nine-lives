@@ -115,7 +115,9 @@ def main():
 
     still = sorted(one["standstill_ms"] for one in killed if "standstill_ms" in one)
     after, earlier = client_said.get("after") or {}, client_said.get("before") or {}
+    some = [one for one in killed if "descriptors" in one]
     checks = {
+        "a later life has no more descriptors than an earlier one": len(some) < 2 or max(one["descriptors"] for one in some[1:]) <= some[0]["descriptors"] + 30,
         "every kill was survived": lost is None and len(killed) == given.kills,
         "no monitor hung": all(one.get("standstill_ms", 0) < 5000 for one in killed),
         "the TCP connection held, no answer lost, repeated or out of order": not client_said["broken"],
@@ -137,7 +139,6 @@ def main():
     print(json.dumps(result["summary"]))
     print(f"{result['asked']} questions, the slowest took {max((took for _, took in result['slow'] or [[0, 0]]), default=0)} ms; "
           f"{result['steps']} steps counted; {result['disk']}; its phase is {phase}; broken: {result['broken']}")
-    some = [one for one in killed if "descriptors" in one]
     for one in some[:: max(1, len(some) // 10)]:
         print(f"life {one.get('life', '-')}: {one['descriptors']} descriptors, {one['rss_kib']} KiB of its own, stood still for {one.get('standstill_ms')} ms")
     for what, so in checks.items():
