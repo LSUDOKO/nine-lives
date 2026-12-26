@@ -1,0 +1,3 @@
+- **The journal has that write.** The device has it. Nothing is made again.
+- **The journal does not have it.** The keeper takes the write from the page that KVM shares, and the new monitor makes it on its devices.
+- **It was a read.** The keeper drops it. KVM moves a processor past a read only once it has the answer, so the machine reads again.

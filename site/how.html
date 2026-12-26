@@ -3,13 +3,109 @@
   <head>
     <!-- head -->
     <script type="module" src="/src/site.ts"></script>
+    <script type="module" src="/src/how.ts"></script>
   </head>
   <body>
     <!-- part nav -->
-    <main id="main" class="wrap band">
-      <h1 class="chrome">How it works</h1>
-      <p class="lead">Lead text for How it works.</p>
-      <p><a class="btn btn-ember glass" href="/how">Kill the monitor<span class="lamp"><!-- icon arrow-right --></span></a> <a class="btn glass" href="/how">How it works<span class="lamp"><!-- icon arrow-right --></span></a></p>
+    <main id="main" class="how">
+      <section class="how-top wrap">
+        <img src="/src/art/cat-asleep.avif" srcset="/src/art/cat-asleep-960.avif 960w, /src/art/cat-asleep.avif 1536w" sizes="(max-width: 800px) 130vw, 75vw" width="1536" height="1024" alt="A glass cat sleeps, curled up, with a small spark in its chest." fetchpriority="high" />
+        <h1 class="chrome">How it works</h1>
+        <p class="lead">A second process sleeps beside the monitor. When the monitor dies, the kernel still has almost everything. The sleeper has the rest.</p>
+      </section>
+
+      <section class="map wrap" aria-labelledby="map-title">
+        <h2 id="map-title">What is left after <code>kill -9</code></h2>
+        <div class="map-act">
+          <button class="btn btn-ember glass" type="button" data-map-kill aria-pressed="false"><b>Kill the monitor</b><span class="lamp"></span></button>
+          <p class="lead" data-map-say role="status">Everything runs. Choose a part to see who holds it.</p>
+        </div>
+        <div class="map-grid">
+          <div class="plate plate-user">
+            <p class="plate-name">Processes</p>
+            <div class="shared">
+              <p class="plate-name">One address space</p>
+              <button class="part part-monitor" type="button" data-part="monitor"><b>Monitor</b><span>virtax-vmm</span></button>
+              <button class="part" type="button" data-part="keeper"><b>Keeper</b><span>asleep</span></button>
+              <button class="part part-wide" type="button" data-part="journal"><b>Journal</b><span>what the devices were told</span></button>
+            </div>
+            <button class="part" type="button" data-part="storage"><b>Storage server</b><span>disks</span></button>
+            <button class="part" type="button" data-part="worker"><b>Worker</b><span>starts machines</span></button>
+          </div>
+          <div class="plate plate-kernel">
+            <p class="plate-name">Host kernel</p>
+            <button class="part" type="button" data-part="kvm"><b>Processors</b><span>KVM</span></button>
+            <button class="part" type="button" data-part="memory"><b>Memory</b><span>virtax's module</span></button>
+            <button class="part" type="button" data-part="net"><b>Packets</b><span>tap and vhost</span></button>
+          </div>
+          <aside class="fact glass panel" aria-live="polite"></aside>
+        </div>
+      </section>
+
+      <section class="protocol wrap band" aria-labelledby="protocol-title">
+        <h2 id="protocol-title">The handover</h2>
+        <div class="protocol-grid">
+          <figure class="sequence" aria-hidden="true"></figure>
+          <ol>
+            <li data-from="monitor" data-to="journal"><h3>The monitor takes notes</h3><p>Every device writes what it was told to the journal before the machine goes on from the write.</p></li>
+            <li data-from="monitor" data-to="monitor" data-end><h3>SIGKILL</h3><p>All threads of the monitor end. Any lock may be held for ever, and half a write may be in memory.</p></li>
+            <li data-from="keeper" data-to="keeper"><h3>The keeper wakes</h3><p>It slept on the monitor's pidfd. It takes no lock, calls the kernel without the C library, and has an allocator of its own.</p></li>
+            <li data-from="keeper" data-to="kvm"><h3>It reads the processors</h3><p>It brings each processor to the boundary of an instruction, then reads the registers and the interrupt controllers. KVM answers, because the keeper has the address space that made the machine.</p></li>
+            <li data-from="journal" data-to="keeper"><h3>It joins them with the journal</h3><p>The result has the format in which virtax moves a machine to another server.</p></li>
+            <li data-from="keeper" data-to="next"><h3>It starts a new monitor</h3><p>The new process gets the network taps, the marks of disk requests in flight, the listening socket, and the state in a file in memory.</p></li>
+            <li data-from="next" data-to="memory"><h3>The new monitor builds the machine</h3><p>It takes the memory from virtax's module by its name and restores with virtax's own code. Each queue goes on from the last request the machine has an answer for.</p></li>
+            <li data-from="next" data-to="keeper"><h3>One store decides whose it is</h3><p>Until a compare-and-swap succeeds, the machine is the keeper's, which tries another monitor if this one fails.</p></li>
+            <li data-from="next" data-to="kvm"><h3>The processors run</h3><p>By now the new monitor has a keeper itself. The worker connects to the same socket and finds the same machine.</p></li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="journal wrap band" aria-labelledby="journal-title">
+        <div class="journal-text">
+          <h2 id="journal-title">The journal</h2>
+          <!-- md journal -->
+        </div>
+        <div class="pages glass panel" data-pages>
+          <div class="page in-use" data-page="0"><b>Page A</b><span class="fill"></span><em></em></div>
+          <div class="page" data-page="1"><b>Page B</b><span class="fill"></span><em></em></div>
+          <p class="pages-number">Number in use <output>1</output></p>
+          <div class="actions">
+            <button class="btn btn-small glass" type="button" data-write>Write</button>
+            <button class="btn btn-small btn-ember glass" type="button" data-tear>Kill during a write</button>
+          </div>
+          <p class="pages-say" role="status">Page A is in use.</p>
+        </div>
+      </section>
+
+      <section class="hard" aria-labelledby="hard-title">
+        <div class="wrap">
+          <h2 id="hard-title" class="serif">The one hard question: a processor stopped at a write to a device. Did the device have it?</h2>
+          <!-- md hard-question -->
+        </div>
+      </section>
+
+      <section class="prior wrap band" aria-labelledby="prior-title">
+        <h2 id="prior-title">Others did this first, with the old process alive</h2>
+        <p class="lead">Replacing a monitor under a running machine is known work. In each of these the old monitor stops the machine and hands it over. After a crash there is no old monitor to do that.</p>
+        <ul>
+          <li>
+            <h3><a href="https://www.qemu.org/docs/master/devel/migration/CPR.html">QEMU, checkpoint and restart</a></h3>
+            <p>QEMU stops the machine, saves its state and moves it to a new QEMU on the same host. It also covers some updates of the host kernel, which Nine Lives does not.</p>
+          </li>
+          <li>
+            <h3><a href="https://doi.org/10.1145/3297858.3304034">Orthus, Alibaba, ASPLOS 2019</a></h3>
+            <p>Upgrades KVM and QEMU together. The old and the new one run side by side, and the machine is grafted from one to the other.</p>
+          </li>
+          <li>
+            <h3><a href="https://github.com/cloud-hypervisor/cloud-hypervisor/blob/main/docs/live_migration.md">Cloud Hypervisor, local migration</a></h3>
+            <p>A live migration to a second monitor on the same host over a UNIX socket. The memory is handed over and not copied.</p>
+          </li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-ember glass" href="/docs">Read the docs<span class="lamp"><!-- icon arrow-right --></span></a>
+          <a class="btn glass" href="%REPO%/blob/main/docs/design.md">Read the design notes<span class="lamp"><!-- icon arrow-up-right --></span></a>
+        </div>
+      </section>
     </main>
     <!-- part foot -->
   </body>
