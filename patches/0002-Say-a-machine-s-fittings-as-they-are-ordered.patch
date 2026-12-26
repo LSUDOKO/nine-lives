@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 02:31:20 +0530
+Subject: [PATCH] Say a machine's fittings as they are ordered
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ worker/vmm/src/fitting.rs | 56 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
+
+diff --git a/worker/vmm/src/fitting.rs b/worker/vmm/src/fitting.rs
+index a7e2a60d4..1c4876f78 100644
+--- a/worker/vmm/src/fitting.rs
++++ b/worker/vmm/src/fitting.rs
+@@ -117,6 +117,62 @@ pub enum Unreadable {
+     Largest(u32),
+ }
+ 
++impl From<&Fittings> for proto::Fittings {
++    fn from(fittings: &Fittings) -> Self {
++        Self {
++            boot: Some(match &fittings.boot {
++                Boot::Kernel {
++                    kernel,
++                    command_line,
++                    initramfs,
++                } => proto::fittings::Boot::Kernel(proto::KernelBoot {
++                    kernel: kernel.to_string(),
++                    command_line: command_line.clone(),
++                    initramfs: initramfs.as_ref().map(ToString::to_string),
++                }),
++                Boot::Firmware { firmware } => {
++                    proto::fittings::Boot::Firmware(proto::FirmwareBoot {
++                        firmware: firmware.to_string(),
++                    })
++                }
++            }),
++            taps: fittings
++                .taps
++                .iter()
++                .map(|(net, tap)| proto::Tap {
++                    net: net.to_string(),
++                    tap: tap.tap.as_str().to_owned(),
++                    largest: Some(u32::from(tap.largest.bytes())),
++                })
++                .collect(),
++            memory: fittings.memory.as_ref().map(ToString::to_string),
++            files: fittings
++                .files
++                .iter()
++                .map(|(block, file)| proto::File {
++                    block: block.to_string(),
++                    file: file.to_string(),
++                })
++                .collect(),
++            state: fittings.state.as_ref().map(|state| proto::Saved {
++                bytes: state.0.clone(),
++            }),
++            assets: fittings.assets.as_ref().map(|assets| proto::Assets {
++                from: assets
++                    .from
++                    .iter()
++                    .map(|from| from.display().to_string())
++                    .collect(),
++            }),
++            seen: fittings.seen.as_ref().map(|seen| proto::Seen {
++                assets: seen.assets.to_string(),
++                file: seen.file.display().to_string(),
++            }),
++            interrupt_controller: fittings.interrupt_controller.into(),
++        }
++    }
++}
++
+ impl TryFrom<proto::Fittings> for Fittings {
+     type Error = Unreadable;
+ 
+-- 
+2.56.1
+

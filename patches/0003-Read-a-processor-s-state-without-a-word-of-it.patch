@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 02:31:20 +0530
+Subject: [PATCH] Read a processor's state without a word of it
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ worker/vmm/src/vm/arch/aarch64/mod.rs  |  3 +++
+ worker/vmm/src/vm/arch/x86_64/mod.rs   |  7 +++++--
+ worker/vmm/src/vm/arch/x86_64/state.rs | 24 +++++++++++++++++-------
+ 3 files changed, 25 insertions(+), 9 deletions(-)
+
+diff --git a/worker/vmm/src/vm/arch/aarch64/mod.rs b/worker/vmm/src/vm/arch/aarch64/mod.rs
+index 3b707ef0a..c675b219a 100644
+--- a/worker/vmm/src/vm/arch/aarch64/mod.rs
++++ b/worker/vmm/src/vm/arch/aarch64/mod.rs
+@@ -131,6 +131,9 @@ mod machine {
+         entry
+     }
+ 
++    /// Whether a machine outlives its monitor here (crate::lives).
++    pub const OUTLIVES: bool = false;
++
+     /// A machine's interrupt controller, chosen once when it is built: the
+     /// one place the gic-v3 and the gic-v2 paths meet. The gic-v3 arm is
+     /// the GICv3 and its ITS as every arm64 machine had before.
+diff --git a/worker/vmm/src/vm/arch/x86_64/mod.rs b/worker/vmm/src/vm/arch/x86_64/mod.rs
+index 12e679849..018e03674 100644
+--- a/worker/vmm/src/vm/arch/x86_64/mod.rs
++++ b/worker/vmm/src/vm/arch/x86_64/mod.rs
+@@ -22,8 +22,8 @@ pub use layout::{COMEBACK, GENERATION, Stretch, ram};
+ pub use legacy::Clock;
+ pub use shown::{NotShown, Shown};
+ pub use state::{
+-    Host, msrs_carried, msrs_here, processor_as, restore_chips, restore_processor, save_chips,
+-    save_processor, shown_here, shown_saved,
++    Host, msrs_carried, msrs_here, processor_as, read_processor, restore_chips, restore_processor,
++    save_chips, save_processor, shown_here, shown_saved,
+ };
+ 
+ pub const ARCHITECTURE: crate::proto::saved::Architecture =
+@@ -96,6 +96,9 @@ pub const CHIPS_BEFORE_DEVICES: bool = false;
+ 
+ pub struct Irqchip;
+ 
++/// Whether a machine outlives its monitor here (crate::lives).
++pub const OUTLIVES: bool = true;
++
+ /// How a machine's message interrupts are routed: by the IOAPIC's MSI, as
+ /// ever on x86-64, which has no interrupt controller to choose.
+ #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
+index 4c61ff938..675c733f3 100644
+--- a/worker/vmm/src/vm/arch/x86_64/state.rs
++++ b/worker/vmm/src/vm/arch/x86_64/state.rs
+@@ -123,10 +123,25 @@ fn read_msrs(vcpu: &VcpuFd, indices: &[u32]) -> anyhow::Result<Vec<kvm_msr_entry
+ pub fn save_processor(vcpu: &VcpuFd, host: &Host) -> anyhow::Result<saved::Processor> {
+     let mut last = std::time::Instant::now();
+     let mut took = Vec::with_capacity(11);
+-    let mut step = |name: &'static str| {
++    let saved = read_processor(vcpu, host, |name| {
+         took.push(format!("{name}={}", last.elapsed().as_micros()));
+         last = std::time::Instant::now();
+-    };
++    })?;
++    tracing::debug!(
++        steps_us = took.join(" "),
++        msrs = saved.msrs.len(),
++        "a processor's state is read"
++    );
++    Ok(saved)
++}
++
++/// Reads a processor's state and says nothing: also a keeper reads it so, in
++/// a process whose threads may have left any lock held.
++pub fn read_processor(
++    vcpu: &VcpuFd,
++    host: &Host,
++    mut step: impl FnMut(&'static str),
++) -> anyhow::Result<saved::Processor> {
+     let mp_state = vcpu.get_mp_state()?;
+     step("mp_state");
+     let regs = vcpu.get_regs()?;
+@@ -149,11 +164,6 @@ pub fn save_processor(vcpu: &VcpuFd, host: &Host) -> anyhow::Result<saved::Proce
+     step("msrs");
+     let events = vcpu.get_vcpu_events()?;
+     step("events");
+-    tracing::debug!(
+-        steps_us = took.join(" "),
+-        msrs = msrs.len(),
+-        "a processor's state is read"
+-    );
+     Ok(saved::Processor {
+         cpuid: cpuid.as_slice().iter().map(bytes).collect(),
+         mp_state: bytes(&mp_state),
+-- 
+2.56.1
+
