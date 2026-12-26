@@ -88,12 +88,12 @@ def main():
 
     @step("killed while paused: it stays paused, and goes on when it is resumed")
     def _():
-        vx("machine", "pause", machine)
+        vx("machine", "pause", machine, "--wait")
         now = killed(machine)
         time.sleep(1)
         same(phase(), "paused", "its phase")
         same(lives(machine)["life"], now["life"], "its life")
-        vx("machine", "resume", machine)
+        vx("machine", "resume", machine, "--wait")
         goes_on()
 
     @step("killed after it was given processors")
@@ -122,10 +122,11 @@ def main():
         small = mib()
         vx("machine", "resize", machine, "--memory", "1G")
         until(lambda: mib() > small + 400, True, "whether it has more memory")
-        shell("dd if=/dev/urandom of=/dev/shm/some bs=1M count=350 2>/dev/null; sha256sum /dev/shm/some > /dev/shm/sum")
+        # More than it had at first, so that some of it is in the memory that came.
+        shell("mkdir -p /more && mount -t tmpfs -o size=700m more /more && dd if=/dev/urandom of=/more/some bs=1M count=600 2>/dev/null && sha256sum /more/some > /more/sum")
         killed(machine)
         same(mib() > small + 400, True, "whether it has more memory")
-        same(shell("sha256sum -c -s /dev/shm/sum && echo whole; rm /dev/shm/some"), "whole", "what it kept in the new memory")
+        same(shell("sha256sum -c -s /more/sum && echo whole; umount /more"), "whole", "what it kept in the new memory")
         goes_on()
 
     disk = made("disk", "from-image", "docker.io/library/busybox:1.37", "--name", f"{name}-data")
@@ -170,10 +171,10 @@ def main():
     @step("hibernated and woken after a death, and killed again")
     def _():
         killed(machine)
-        vx("machine", "hibernate", machine)
+        vx("machine", "hibernate", machine, "--wait")
         same(phase(), "hibernated", "its phase")
         same(lives(machine), None, "what is said of a machine that is put away")
-        vx("machine", "wake", machine)
+        vx("machine", "wake", machine, "--wait")
         goes_on()
         killed(machine)
         goes_on()
@@ -181,11 +182,11 @@ def main():
     @step("restarted by itself after a death, and killed again")
     def _():
         killed(machine)
-        vx("machine", "stop", machine)
+        vx("machine", "stop", machine, "--wait")
         same(phase(), "stopped", "its phase")
         time.sleep(1)
         same(phase(), "stopped", "its phase: a machine that was stopped has to stay so, and")
-        vx("machine", "start", machine)
+        vx("machine", "start", machine, "--wait")
         until(lambda: bool(lives(machine)), True, "whether its lives are said")
         killed(machine)
         until(lambda: shell("echo here"), "here", "its answer")
