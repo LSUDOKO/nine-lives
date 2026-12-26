@@ -9,6 +9,12 @@ const src = (path: string) => fileURLToPath(new URL(`./src/${path}`, import.meta
 const read = (path: string) => readFileSync(src(path), "utf8");
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
+/** A logo file for use inside a page: ids go away, because a page may hold the same logo twice. */
+const brand = (name: string, className?: string) => {
+  const svg = readFileSync(new URL(`../brand/${name}.svg`, import.meta.url), "utf8").trim().replace(/ id="[^"]+"/g, "");
+  return className ? svg.replace("<svg ", `<svg class="${className}" aria-hidden="true" `) : svg;
+};
+
 const icon = (name: string) => read(`icons/${name}.svg`).trim().replace("<svg ", '<svg class="icon" aria-hidden="true" ');
 
 function markdown(name: string): string {
@@ -78,7 +84,9 @@ function site(preview: boolean): Plugin {
             if (what === "part" && name) return fill(read(`partials/${name}.html`));
             if (what === "md" && name) return markdown(name);
             if (what === "icon" && name) return icon(name);
-            if (what === "mark") return readFileSync(new URL("../brand/mark.svg", import.meta.url), "utf8");
+            if (what === "mark") return brand("mark");
+            if (what === "word") return brand("wordmark", "word");
+            if (what === "bigword") return brand("wordmark", "big");
             return whole;
           });
         return fill(html).replaceAll("%REPO%", REPO_URL);
