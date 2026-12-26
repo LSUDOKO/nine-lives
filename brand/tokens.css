@@ -1,0 +1,22 @@
+/* Nine Lives: one source of colour, type and shape for the site and the film. */
+:root {
+  --ink: #130b09;
+  --char: #211512;
+  --oxblood: #4a150c;
+  --ember: #ff5a36;
+  --amber: #ffb454;
+  --bone: #f5ebdd;
+  --ash: #bfad9f;
+  --smoke: #8a766b;
+
+  --f-ui: "Outfit", system-ui, sans-serif;
+  --f-serif: "GFS Didot", Georgia, serif;
+  --f-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --r-control: 999px;
+  --r-panel: 28px;
+  --r-inner: 16px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-strike: cubic-bezier(0.7, 0, 0.84, 0);
+}
