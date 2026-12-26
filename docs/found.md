@@ -22,3 +22,20 @@ In virtax alone this needs a machine started again within milliseconds of its mo
 It was seen once in 85 takeovers in [run 52018697498](https://github.com/LSUDOKO/nine-lives/actions/runs/52018697498), and the machine was lost. Killing monitors within 3 ms of their taking a machine on showed it again in [run 52020448125](https://github.com/LSUDOKO/nine-lives/actions/runs/52020448125), with the bytes of the events in the log.
 
 virtax reads and sets the events the same way when it moves a machine or puts it to sleep, so I expect that such a machine cannot be restored there either. I have not tried that. The patch mends it where the events are read, for both: the exception is said as what it is, an NMI to be injected again. The mark that NMIs are blocked goes with it. With that mark left, an Intel host refused to enter the processor, once in some 750 takeovers ([run 52021990437](https://github.com/LSUDOKO/nine-lives/actions/runs/52021990437), `entry failed: 0x80000021`).
+
+## An interrupt that comes while its vector is masked is lost
+
+`worker/vmm/src/vm/interrupts.rs`. A net's interrupts are raised by vhost and a disk's by the storage server, both by writing to an eventfd that KVM turns into the message its route says. When a guest masks a vector, the monitor takes the route away. What is written to the eventfd from then until the vector is unmasked goes nowhere, and nobody is told: the pending bit is set only for interrupts that the monitor raises itself.
+
+A guest masks a vector whenever it moves it to another processor, and it moves all of those of a processor that goes. If the answer to the last request comes in that moment, the guest waits for the interrupt and vhost waits for the guest, and the device is silent from then on.
+
+It was first seen with kills, in the shapes of [run 52021989330](https://github.com/LSUDOKO/nine-lives/actions/runs/52021989330), so it looked like a fault of Nine Lives. The log said otherwise: a net fell silent as the machine gave up processors, with no death near it, and the next death brought it back. `prove/shrink` therefore kills nothing:
+
+| Monitor | Rounds of resizing | What fell silent |
+| --- | --- | --- |
+| virtax's own | 474, in four tries | A net, for good, in round 24 of [one of them](https://github.com/LSUDOKO/nine-lives/actions/runs/52025064753) |
+| With the mend | 510, in four tries | Nothing |
+
+One against none is too few to show the mend by itself. The test `an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked` does: with KVM's own interrupt controller it fails without the mend each time, and passes with it. It needs `/dev/kvm`, so it is run by hand, as virtax's other tests of that file are.
+
+The mend is that a vector which gets a route again is raised once. Drivers take an interrupt with nothing behind it for none.
