@@ -4,6 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       kills: { description: How many kills, default: '100' }
+  # What is built on main is there for every branch to use.
+  push:
+    branches: [main]
+    paths: ['patches/**', 'tools/**', 'prove/**', '.github/workflows/prove.yml']
   pull_request:
     paths: ['patches/**', 'tools/**', 'prove/**', '.github/workflows/prove.yml']
 permissions:
@@ -73,3 +77,22 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'kills-${{ matrix.monitor }}-${{ matrix.target }}', path: "kills.json\nlogs" }
+  renewal:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: tools/one-server
+      # The same source without its symbols: another file, as a next build would be.
+      - run: tools/swap out/virtax-vmm && strip -o out/virtax-vmm.new out/virtax-vmm && sleep 3
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm.new
+      - if: always()
+        run: sudo tail -n 60 /run/virtax/vmm/*.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: renewal, path: renew.json }

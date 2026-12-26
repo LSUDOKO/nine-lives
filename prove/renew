@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Replaces the build of the monitor under machines that work.
+
+    sudo -E prove/renew NEW [--machines N] [--out FILE]
+
+NEW is another build of the patched virtax-vmm. Every machine is to go on under it.
+Then a build that cannot take a machine on is installed: the first machine is to go
+on under the build that it had, and the others are to be left alone.
+"""
+import argparse, json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+
+from lab import address, all_of, here, lives, made, pair, vx, working
+
+TOOL = here.parent / "ninelives"
+BROKEN = """#!/bin/sh
+# Looks like a virtax-vmm, and ends as soon as it is to take a machine on.
+[ "$1" != --help ] || { echo --orders; exit 0; }
+exit 1
+"""
+
+
+def tool(*words):
+    done = subprocess.run([TOOL, *words], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    print(f"$ ninelives {' '.join(map(str, words))}\n{done.stdout.strip()}", flush=True)
+    return done
+
+
+def main():
+    ask = argparse.ArgumentParser()
+    ask.add_argument("new", type=Path)
+    ask.add_argument("--machines", type=int, default=6)
+    ask.add_argument("--out", type=Path, default=Path("renew.json"))
+    given = ask.parse_args()
+    name = f"renew-{os.getpid()}"
+    first, _, asks, at, network = pair(name)
+    machines = {first: at}
+    for number in range(1, given.machines):
+        disk = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", f"{name}-{number}")
+        vx("disk", "wait", disk)
+        one = working(f"{name}-{number}", disk, network)
+        machines[one] = address(one)
+    time.sleep(3)
+    before = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
+
+    installed = tool("install", given.new)
+    renewed = tool("renew")
+    after = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
+    tool("status")
+
+    with tempfile.TemporaryDirectory() as folder:
+        broken = Path(folder) / "virtax-vmm"
+        broken.write_text(BROKEN)
+        broken.chmod(0o755)
+        tool("install", broken)
+        refused = tool("renew")
+        tool("install", given.new)
+    last = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
+    failed = [said["deaths"][-1]["failed"] for said, _ in last.values()]
+
+    still = sorted(said["deaths"][-1]["standstill_us"] / 1000 for said, _ in after.values())
+    checks = {
+        "every machine went on under the new build": installed.returncode == renewed.returncode == 0
+        and all(after[one][0]["life"] == before[one][0]["life"] + 1 and after[one][0]["deaths"][-1]["renewed"] for one in machines),
+        "none was started again": all(after[one][1]["boot"] == before[one][1]["boot"] and last[one][1]["up"] > before[one][1]["up"] for one in machines),
+        "none lost a block of its disk": all(not said["wrong"] and not said["errors"] for _, said in last.values()),
+        "a build that fails is given up at the first machine": refused.returncode == 1 and sum(count > 0 for count in failed) == 1
+        and sum(last[one][0]["life"] - after[one][0]["life"] for one in machines) <= 2,
+    }
+    given.out.write_text(json.dumps(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), machines=len(machines), standstill_ms=still, checks=checks)))
+    for what, so in checks.items():
+        print(" ok " if so else "FAIL", what)
+    sys.exit(not all(checks.values()))
+
+
+main()
