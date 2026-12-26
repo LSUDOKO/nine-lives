@@ -19,7 +19,8 @@ def vx(*words, **more):
 
 
 def made(*words):
-    return json.loads(vx(*words, "--json"))["id"]
+    noun, verb, *rest = words
+    return json.loads(vx(noun, verb, "--json", *rest))["id"]
 
 
 def holders():

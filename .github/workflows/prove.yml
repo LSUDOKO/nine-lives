@@ -16,7 +16,13 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: vmm-${{ hashFiles('tools/release', 'tools/build', 'patches/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
         with:
           path: |
             .build/target
@@ -26,8 +32,10 @@ jobs:
             ~/.rustup/toolchains
           key: build-${{ hashFiles('tools/release') }}-${{ hashFiles('patches/**') }}
           restore-keys: build-${{ hashFiles('tools/release') }}-
-      - run: sudo apt-get update -qq && sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
-      - run: tools/build test
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
+          tools/build test
       - uses: actions/upload-artifact@v4
         with: { name: virtax-vmm, path: out/virtax-vmm, retention-days: 30 }
   kills:
@@ -57,7 +65,7 @@ jobs:
         run: |
           mkdir -p logs && sudo cp -r /run/virtax/vmm logs/ 2> /dev/null || true
           sudo journalctl -b --no-pager -u 'virtax*' > logs/worker.log 2> /dev/null || true
-          sudo dmesg > logs/dmesg.log; sudo chmod -R a+rX logs; find logs -type s -delete
+          sudo dmesg > logs/dmesg.log; sudo find logs -type s -delete; sudo chmod -R a+rX logs
           ls -la /run/virtax/vmm; sudo tail -n 40 /run/virtax/vmm/*.log
       - if: always()
         uses: actions/upload-artifact@v4
