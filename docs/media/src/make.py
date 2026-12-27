@@ -1,0 +1,337 @@
+"""Draws the pictures of the README from what the runs left behind.
+
+    uv run --no-project --with pyte,playwright python docs/media/src/make.py [NAME...]
+
+Terminals come from the recordings and the console output in evidence/, charts from its JSON files.
+Needs Google Chrome, ffmpeg, and the site's fonts (`bun install` in site/).
+"""
+import html, json, math, re, statistics, subprocess, sys, tempfile
+from pathlib import Path
+
+import pyte
+from playwright.sync_api import sync_playwright
+
+root = Path(__file__).resolve().parents[3]
+out = root / "docs/media"
+run = root / "evidence/2026-12-27-clock"
+fonts = root / "site/node_modules"
+
+CSS = f"""
+@font-face {{ font-family: Outfit; font-weight: 100 900; src: url(file://{fonts}/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2) }}
+@font-face {{ font-family: Mono; font-weight: 100 800; src: url(file://{fonts}/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2) }}
+* {{ margin: 0; box-sizing: border-box }}
+body {{ background: #130b09; color: #f5ebdd; font-family: Outfit; width: max-content }}
+.term {{ background: #130b09; padding: 0 0 20px; width: 1020px }}
+.bar {{ display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; background: #211512; border-bottom: 1px solid #3a2620; font-size: 14px; color: #bfad9f }}
+.bar i {{ width: 11px; height: 11px; border-radius: 9px; background: #4a3029 }} .bar i:first-child {{ background: #ff5a36 }}
+.bar b {{ font-weight: 500; margin-left: 10px; color: #f5ebdd }} .bar span {{ margin-left: auto; padding-left: 40px }}
+pre {{ font: 400 15px/23px Mono, "DejaVu Sans Mono", monospace; font-variant-ligatures: none; padding: 16px 22px 0; color: #e6d9ca }}
+pre u {{ text-decoration: none; color: #ffb454 }} pre em {{ font-style: normal; background: #ff5a36; color: #130b09 }}
+svg {{ display: block; font-family: Outfit }} .m {{ font-family: Mono }}
+"""
+
+
+def term(body, title, note=""):
+    return f'<div class="term"><div class="bar"><i></i><i></i><i></i><b>{title}</b><span>{note}</span></div><pre>{body}</pre></div>'
+
+
+# --- Terminals -----------------------------------------------------------------------------------
+
+def words(text, col, wide):
+    """Breaks a line between two words where the screen ends, and changes nothing else."""
+    done = []
+    for bit in re.findall(r"\x1b\[[?0-9;]*[A-Za-z]|[\r\n]|[^\S\r\n]+|[^\s\x1b]+", text):
+        if bit == "\r":
+            col = 0
+        elif bit[0] not in "\x1b\n":
+            if col and not bit.isspace() and col + len(bit) > wide >= len(bit):
+                done.append("\r\n")
+                col = 0
+            col += len(bit)
+        done.append(bit)
+    return "".join(done), col
+
+
+def screens(name, wide=100, until=None):
+    """Each picture that a recorded terminal showed, and for how many seconds."""
+    events = [json.loads(line) for line in (root / f"evidence/2026-12-27-recorded/{name}.cast").read_text().splitlines()][1:]
+    events = [e for e in events if "exit\r\n" != e[2][:6] and (until is None or e[0] < until)]
+    screen = pyte.Screen(wide, 60)
+    stream = pyte.Stream(screen)
+    shown, col, tall = [], 0, 0
+    for at, _, text in events:
+        text, col = words(text, col, wide)
+        stream.feed(text)
+        tall = max([tall] + [y + 1 for y, line in enumerate(screen.display) if line.strip()])
+        rows = []
+        for y in range(60):
+            row = ""
+            for x in range(wide):
+                cell = screen.buffer[y][x]
+                mark = html.escape(cell.data)
+                if (x, y) == (screen.cursor.x, screen.cursor.y) and not screen.cursor.hidden:
+                    mark = f"<em>{mark}</em>"
+                elif cell.fg == "ffaf5f":
+                    mark = f"<u>{mark}</u>"
+                row += mark
+            rows.append(row)
+        if shown and shown[-1][1] == rows:
+            continue
+        shown.append([at, rows])
+    ends = [at for at, _ in shown[1:]] + [shown[-1][0] + 4]
+    return [("\n".join(rows[:tall]), end - at) for (at, rows), end in zip(shown, ends)]
+
+
+def gif(page, name, title, note, **how):
+    with tempfile.TemporaryDirectory() as folder:
+        listed, held = [], 0
+        for n, (body, lasts) in enumerate(screens(name, **how)):
+            held += lasts
+            if held < 0.03:  # A GIF shows nothing shorter.
+                continue
+            shot(page, term(body, title, note), f"{folder}/{n}.png")
+            listed.append(f"file '{n}.png'\nduration {held:.3f}\n")
+            held = 0
+        listed.append(listed[-1].split("\n")[0] + "\n")
+        Path(folder, "list").write_text("".join(listed))
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-i", f"{folder}/list", "-fps_mode", "passthrough", "-filter_complex",
+                        "[0]split[a][b];[a]palettegen=max_colors=48:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
+                        str(out / f"{name}.gif")], check=True)
+
+
+def console(name, pick):
+    """Lines of the console output of a proof, as they are. `pick` leaves lines out, never words."""
+    lines = (run / f"console/{name}.txt").read_text().splitlines()
+    return [line for line in lines if re.search(pick, line)]
+
+
+def paint(lines, wide=108):
+    done = []
+    for line in lines:
+        line = re.sub(r"^sudo .*? python3 ", "$ sudo -E python3 ", line)
+        parts, col = words(line, 0, wide)
+        parts = html.escape(parts.replace("\r", ""))
+        parts = re.sub(r"^ ok ", " <u>ok</u> ", parts)
+        done.append(re.sub(r"^\$", "<u>$</u>", parts))
+    return "\n".join(done)
+
+
+# --- Charts --------------------------------------------------------------------------------------
+
+EMBER, AMBER, BONE, ASH, LINE = "#ff5a36", "#ffb454", "#f5ebdd", "#bfad9f", "#33221d"
+
+
+def text(x, y, said, size=15, fill=ASH, anchor="start", weight=400, more=""):
+    return f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" fill="{fill}" text-anchor="{anchor}" font-weight="{weight}" {more}>{said}</text>'
+
+
+def chart(wide, tall, title, under, body):
+    return (f'<svg width="{wide}" height="{tall}" viewBox="0 0 {wide} {tall}"><rect width="{wide}" height="{tall}" fill="#130b09"/>'
+            + text(40, 50, title, 26, BONE, weight=600) + text(40, 78, under, 16) + body + "</svg>")
+
+
+def kills():
+    body, left, right = "", 96, 1130
+    up = lambda ms, base: base - 170 * math.log10(ms / 5) / 2
+    for n, (name, said) in enumerate((("monitor", "The monitor killed"), ("mixed", "One of four at random: the monitor, its keeper, the new monitor at its work, or just after"), ("young", "The new monitor killed within 3 ms of taking over"))):
+        base = 318 + n * 252
+        all_kills = json.loads((run / f"nine-{name}.json").read_text())["kills"]
+        assert len(all_kills) == 1000 and all(k["survived"] for k in all_kills)
+        # The machine does not stand still for a keeper's death.
+        ms = {i: k["standstill_ms"] for i, k in enumerate(all_kills) if k["target"] != "keeper"}
+        assert 5 < min(ms.values()) and max(ms.values()) < 500
+        if len(ms) < 1000:
+            said += f" ({1000 - len(ms)} kills of a keeper stopped nothing, so no dot)"
+        body += text(left, base - 184, said, 17, BONE, weight=500)
+        for tick in (5, 10, 50, 100, 500):
+            body += f'<path d="M{left} {up(tick, base):.1f}H{right}" stroke="{LINE}"/>' + text(left - 12, up(tick, base) + 5, f"{tick} ms", 13, anchor="end")
+        body += "".join(f'<circle cx="{left + (i + .5) * (right - left) / 1000:.1f}" cy="{up(v, base):.1f}" r="2.4" fill="{EMBER}" fill-opacity=".72"/>' for i, v in ms.items())
+        middle, worst = statistics.median(ms.values()), max(ms, key=ms.get)
+        body += f'<path d="M{left} {up(middle, base):.1f}H{right}" stroke="{BONE}" stroke-width="1.5" stroke-dasharray="6 4"/>' + text(right + 14, up(middle, base) + 5, f"median {middle:.1f} ms", 15, BONE)
+        x, y = left + (worst + .5) * (right - left) / 1000, up(ms[worst], base)
+        side = -1 if x > right - 160 else 1
+        body += f'<circle cx="{x:.1f}" cy="{y:.1f}" r="6" fill="none" stroke="{BONE}" stroke-width="1.5"/>' + text(x + side * 12, y + 5, f"longest {ms[worst]:.1f} ms", 15, BONE, "end" if side < 0 else "start")
+    for i in (1, 250, 500, 750, 1000):
+        body += text(left + i * (right - left) / 1000, base + 24, f"{i:,}", 13, anchor="middle")
+    body += text((left + right) / 2, base + 48, "kill number", 14, anchor="middle")
+    return chart(1300, base + 70, "3,000 kills, 3,000 survived", "How long the machine stood still at each kill, counted from the signal. Log scale. Nested KVM on shared GitHub runners.", body)
+
+
+def stages():
+    said = json.loads((run / "stages.json").read_text())["kills"]
+    middle = sorted(said, key=sum)[450:550]
+    parts = [sum(k[i] for k in middle) / 1e5 for i in range(5)]
+    names = [("Read the machine", "the keeper wakes and reads the processors from KVM"), ("Free its devices", "disk sessions closed, taps taken from vhost"),
+             ("Start a process", "the rest of the time, not measured by itself"), ("prepare", "virtax's own: memory mapped, a new KVM machine"), ("restore", "virtax's own: disks joined, state set, processors run")]
+    body, at, left, wide = "", 0, 500, 700
+    for tick in range(0, 18, 4):
+        x = left + tick * wide / 17
+        body += f'<path d="M{x:.1f} 108V398" stroke="{LINE}"/>' + text(x, 420, f"{tick} ms", 13, anchor="middle")
+    for n, ((name, what), ms) in enumerate(zip(names, parts)):
+        y = 122 + n * 56
+        x, w = left + at * wide / 17, ms * wide / 17
+        body += text(40, y + 11, name, 17, BONE, weight=500) + text(40, y + 31, what, 14)
+        body += f'<rect x="{x:.1f}" y="{y}" width="{w:.1f}" height="22" rx="4" fill="{EMBER}"/>'
+        body += text(x + w + 10, y + 17, f"{ms:.1f} ms", 15, BONE) if at + ms < 15 else text(x - 10, y + 17, f"{ms:.1f} ms", 15, BONE, "end")
+        at += ms
+    return chart(1240, 446, f"Where {at:.1f} milliseconds go", "Mean of the 100 middle ones of 1,000 kills of the monitor", body)
+
+
+def cost():
+    runs = [json.loads(p.read_text())["seen"] for p in sorted((root / "evidence/all-runs").glob("*-cost.json"))]
+    assert len(runs) == 18
+    mean = lambda one, key: statistics.mean(x[key] for x in one)
+    body, left, right = "", 330, 1040
+    across = lambda v: left + (v + 25) * (right - left) / 50
+    for tick in range(-20, 21, 10):
+        body += f'<path d="M{across(tick):.1f} 108V430" stroke="{ASH if tick == 0 else LINE}"/>' + text(across(tick), 454, f"{tick:+d}%" if tick else "same as stock", 13, anchor="middle")
+    for n, (key, name, what) in enumerate((("reads", "Disk reads", "per second"), ("writes", "Synced disk writes", "per second"), ("round_trips", "Network round trips", "per second"), ("counting", "Compute", "steps per second"), ("ready_s", "Time until ready", "seconds, less is better"))):
+        y = 140 + n * 62
+        diffs = [(mean(r["nine"], key) / mean(r["virtax"], key) - 1) * 100 for r in runs]
+        body += text(40, y + 2, name, 17, BONE, weight=500) + text(40, y + 22, what, 14)
+        body += "".join(f'<circle cx="{across(d):.1f}" cy="{y}" r="5" fill="{EMBER}" fill-opacity=".6" stroke="#130b09"/>' for d in diffs)
+        m = statistics.mean(diffs)
+        body += f'<path d="M{across(m):.1f} {y - 16}V{y + 16}" stroke="{BONE}" stroke-width="3"/>' + text(right + 24, y + 5, f"mean {m:+.1f}%".replace("+0.0", "0.0").replace("-0.0", "0.0"), 15, BONE)
+    return chart(1220, 480, "What it costs a machine that nobody kills", "Patched monitor against virtax's own: a dot for each of 18 runs, a bar for their mean", body)
+
+
+# --- Diagrams ------------------------------------------------------------------------------------
+
+def box(x, y, w, name, sub, edge="#5a4038", fill="#211512", h=72):
+    return (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="8" fill="{fill}" stroke="{edge}" stroke-width="1.5"/>'
+            + text(x + w / 2, y + h / 2 - 3, name, 17, BONE, "middle", 600) + text(x + w / 2, y + h / 2 + 18, sub, 12, ASH, "middle", more='class="m"'))
+
+
+def label(x, y, said, fill=ASH):
+    w = len(said) * 7.3 + 12
+    return f'<rect x="{x - w / 2:.1f}" y="{y - 13}" width="{w:.1f}" height="18" fill="#130b09"/>' + text(x, y, said, 11.5, fill, "middle", more='class="m" letter-spacing=".04em"')
+
+
+def arrow(path, fill=ASH, dash=""):
+    head = {ASH: "a", AMBER: "b", EMBER: "c"}[fill]
+    return f'<path d="{path}" fill="none" stroke="{fill}" stroke-width="1.6" {dash and "stroke-dasharray=" + repr(dash)} marker-end="url(#{head})"/>'
+
+
+HEADS = "<defs>" + "".join(f'<marker id="{i}" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="{c}"/></marker>' for i, c in (("a", ASH), ("b", AMBER), ("c", EMBER))) + "</defs>"
+
+
+def zone(x, y, w, h, at, line, name):
+    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="#f5ebdd08" stroke="#5a4038" stroke-dasharray="4 4"/>' + text(at, line, name, 13, ASH, more='class="m"')
+
+
+def architecture():
+    body = HEADS + zone(40, 104, 728, 188, 300, 278, "one address space, one table of descriptors") + zone(40, 420, 728, 148, 196, 446, "host kernel")
+    body += arrow("M240 220H312") + label(276, 206, "NOTES")
+    body += arrow("M496 220H560", AMBER) + label(528, 206, "READS", AMBER)
+    body += arrow("M744 220H840", AMBER) + label(804, 206, "STARTS", AMBER)
+    body += arrow("M688 184V156Q688 148 680 148H152Q144 148 144 156V178", ASH, "5 4") + label(404, 138, "SLEEPS ON ITS PIDFD")
+    body += arrow("M112 256V466") + label(76, 372, "RUNS")
+    body += arrow("M176 472V344Q176 336 184 336H644Q652 336 652 328V262", AMBER) + label(404, 326, "REGISTERS, CLOCK, INTERRUPT CONTROLLERS", AMBER)
+    body += arrow("M880 256V364Q880 372 872 372H412Q404 372 404 380V466", AMBER) + label(560, 362, "MAPS BY NAME", AMBER)
+    body += arrow("M936 256V396Q936 404 928 404H664Q656 404 656 412V466", AMBER) + label(780, 394, "IS HANDED", AMBER)
+    body += arrow("M992 256V466", AMBER) + label(1042, 372, "JOINS AGAIN", AMBER)
+    body += box(64, 184, 176, "Monitor", "virtax-vmm", EMBER, "#3a1710") + box(312, 184, 184, "Journal", "two pages a part") + box(560, 184, 184, "Keeper", "clone(CLONE_VM)", AMBER, "#38270f")
+    body += box(840, 184, 192, "New monitor", "virtax-vmm", EMBER, "#3a1710")
+    body += box(64, 472, 176, "KVM", "processors, clock") + box(312, 472, 184, "Guest memory", "virtax's module") + box(560, 472, 184, "tap, vhost-net", "packets") + box(840, 472, 192, "Storage server", "disks")
+    body += f'<path d="M40 608H70" stroke="{ASH}" stroke-width="2"/>' + text(80, 613, "while the machine runs", 14) + f'<path d="M270 608H300" stroke="{AMBER}" stroke-width="2"/>' + text(310, 613, "after the monitor's death", 14)
+    return chart(1112, 636, "Who holds what", "The monitor dies. What it alone knew is in the journal, and the keeper still has everything else open.", body)
+
+
+def takeover():
+    said = json.loads((run / "stages.json").read_text())["kills"]
+    middle = sorted(said, key=sum)[450:550]
+    ends = [sum(sum(k[:i]) for k in middle) / 1e5 for i in range(6)]
+    xs = dict(monitor=250, journal=430, keeper=610, kvm=790, heir=970)
+    names = dict(monitor=("Monitor", EMBER), journal=("Journal", "#5a4038"), keeper=("Keeper", AMBER), kvm=("KVM", "#5a4038"), heir=("New monitor", EMBER))
+    body = HEADS
+    for key, x in xs.items():
+        body += f'<path d="M{x} {470 if key == "heir" else 160}V{232 if key == "monitor" else 762}" stroke="#5a4038" stroke-width="1.4" stroke-dasharray="4 4"/>'
+    y = 200
+    def says(frm, to, words, fill=ASH, dash=""):
+        a, b = xs[frm], xs[to]
+        return arrow(f"M{a} {y}H{b - 2 if b > a else b + 2}", fill, dash) + label((a + b) / 2 if abs(a - b) < 200 else (a + b) / 2, y - 12, words, fill)
+    def when(ms, words):
+        return f'<path d="M150 {y}H1090" stroke="{LINE}"/>' + text(40, y + 5, f"{ms:.1f} ms", 15, BONE, weight=500) + text(1100, y + 5, words, 14, anchor="start")
+    body += says("monitor", "journal", "EACH DEVICE WRITE")
+    y = 246
+    body += when(0, "") + f'<path d="M240 236L260 256M260 236L240 256" stroke="{EMBER}" stroke-width="3.5"/>' + text(274, 238, "SIGKILL", 14, EMBER, weight=600)
+    y = 296; body += says("kvm", "keeper", "REGISTERS, CLOCK", AMBER)
+    y = 336; body += says("journal", "keeper", "DEVICE STATE", AMBER)
+    y = 376; body += when(ends[1], "state joined")
+    y = 412; body += when(ends[2], "devices freed")
+    y = 452; body += says("keeper", "heir", "STARTS, HANDS OVER DESCRIPTORS AND STATE", AMBER)
+    y = 496; body += when(ends[3], "process runs")
+    y = 536; body += says("heir", "kvm", "NEW MACHINE")
+    y = 576; body += when(ends[4], "prepared")
+    y = 616; body += says("heir", "keeper", "COMPARE-AND-SWAP: IT IS MINE", EMBER)
+    y = 656; body += says("heir", "kvm", "RUN")
+    y = 700; body += when(ends[5], "machine runs")
+    y = 740; body += text(610, 745, "ends", 14, anchor="middle", more='stroke="#130b09" stroke-width="6" paint-order="stroke"') + text(970, 745, "has a keeper of its own", 14, anchor="middle", more='stroke="#130b09" stroke-width="6" paint-order="stroke"')
+    for key, x in xs.items():
+        body += box(x - 74, 112, 148, names[key][0], {"monitor": "dies", "journal": "shared memory", "keeper": "wakes", "kvm": "kernel", "heir": "takes over"}[key], names[key][1], h=58)
+    return chart(1230, 790, "One takeover, step by step", "Times are the mean of the 100 middle ones of 1,000 kills. Not drawn to scale.", body)
+
+
+# --- Banners -------------------------------------------------------------------------------------
+
+def banner(wide, tall):
+    lockup = (root / "brand/lockup.svg").read_text().replace("<svg ", '<svg width="330" ', 1)
+    facts = (("3,000 / 3,000", "kills survived"), ("16.7 ms", "median standstill"), ("0", "answers or blocks lost"))
+    return f"""<div style="position:relative;width:{wide}px;height:{tall}px;overflow:hidden;background:#0a0302">
+    <img src="file://{root}/brand/art/cat.webp" style="position:absolute;right:{-60 if wide < 1400 else 0}px;top:0;height:{tall}px">
+    <div style="position:absolute;inset:0;background:linear-gradient(90deg,#0a0302 30%,#0a030200 62%)"></div>
+    <div style="position:absolute;left:72px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;width:760px">
+      {lockup}
+      <h1 style="font-weight:600;font-size:92px;line-height:.98;letter-spacing:-.035em;margin-top:38px">Kill it.<br>It goes on.</h1>
+      <p style="font-size:25px;line-height:1.35;color:#d9cbbd;margin-top:24px;white-space:nowrap">A running virtax machine that survives <span style="font:500 22px Mono;color:#ffb454">kill -9</span> of its own monitor.</p>
+      <div style="display:flex;gap:44px;margin-top:34px">{"".join(f'<div><div style="font-size:29px;font-weight:600">{a}</div><div style="font-size:16px;color:#bfad9f;margin-top:2px">{b}</div></div>' for a, b in facts)}</div>
+    </div></div>"""
+
+
+def shot(page, body, path):
+    page.set_content(f"<style>{CSS}</style><body>{body}</body>")
+    page.evaluate("document.fonts.ready.then(() => Promise.all([...document.images].map(i => i.decode())))")
+    page.locator("body > *").last.screenshot(path=path)
+
+
+CASTS = {
+    "stock": ("virtax's own monitor, killed once", "recorded in real time"),
+    "kill": ("Nine Lives, the same kill, twice", "recorded in real time"),
+    "renew": ("A new build of the monitor under five running machines", "recorded in real time"),
+    "watch": ("ninelives watch", "recorded in real time"),
+}
+STILLS = {
+    "proof-kills": ("kills-monitor", r"python3|^\{|^\d+ questions|^life|^ ok", "prove/kills: 1,000 kills of the monitor"),
+    "proof-shapes": ("shapes", r"python3|^ ok", "prove/shapes: 15 of 15"),
+    "proof-renew": ("renew", r"^\$|^mch|^It is|^The rest|^MACHINE|^ ok", "prove/renew: a new build, then a broken one"),
+    "proof-try": ("try", None, "./try on an empty server"),
+    "proof-tests": ("unit-tests", r"^running|test lives|an_nmi_said|^test result", "tools/build test"),
+}
+DRAWN = {"chart-kills": kills, "chart-stages": stages, "chart-cost": cost, "architecture": architecture, "takeover": takeover,
+         "banner": lambda: banner(1600, 640), "social": lambda: banner(1280, 640)}
+
+
+def main(asked):
+    with sync_playwright() as play:
+        chrome = play.chromium.launch(channel="chrome")
+        page = chrome.new_page(viewport=dict(width=1700, height=1200), device_scale_factor=1.5)
+        # A page that was set from a string may not read files, so it starts from one.
+        with tempfile.NamedTemporaryFile(suffix=".html") as blank:
+            page.goto(f"file://{blank.name}")
+            for name in asked or [*CASTS, "status", *STILLS, *DRAWN]:
+                if name in CASTS:
+                    gif(page, name, *CASTS[name])
+                elif name == "status":
+                    shot(page, term(screens("status")[-1][0], "ninelives status"), out / "status.png")
+                elif name in STILLS:
+                    source, pick, title = STILLS[name]
+                    lines = console(source, pick or r"^mch|count|ninelives|^\./try|boot")
+                    shot(page, term(paint(lines), title, "console output of the CI run"), out / f"{name}.png")
+                else:
+                    shot(page, DRAWN[name](), out / f"{name}.png")
+                print(name, flush=True)
+        chrome.close()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
