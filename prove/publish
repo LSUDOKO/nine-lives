@@ -26,7 +26,7 @@ for one in given.results:
         client.append(dict(t_ms=(client[-1]["t_ms"] if client else 0) + 100, ok=False, ms=None))
     disk = said["disk"]
     runs.append(dict(
-        id=Path(file).stem, title=title, kind="stock" if stock else "nine", workload="A counter, a disk and one TCP connection",
+        id=Path(file).stem, title=title, kind="stock" if stock else "nine", workload="Only monitors killed" if said["target"] == "monitor" else "Keepers and new monitors too",
         kills=[dict(t_ms=kill["t_ms"], target=kill["target"], pid=kill["pid"], survived=kill["survived"],
                     standstill_ms=kill.get("standstill_ms", 0 if kill["survived"] else None)) for kill in said["kills"]],
         client=client,
@@ -34,4 +34,4 @@ for one in given.results:
                      checksum_ok=None if disk["wrong"] is None else disk["wrong"] == 0 and not disk["errors"],
                      standstill_ms=said["summary"]["standstill_ms"] or dict(p50=None, p99=None, max=None)),
     ))
-print(json.dumps(dict(sample=False, generated=latest, source=dict(commit=given.commit, run_url=given.run, runner=given.runner, virtax=given.virtax), runs=runs)))
+print(json.dumps(dict(sample=False, generated=latest, source=dict(commit=given.commit, run_url=given.run, runner=given.runner, virtax=given.virtax), runs=runs), separators=(",", ":")))

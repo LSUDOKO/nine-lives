@@ -28,8 +28,8 @@ while True:
         print(f'answer {count} never came: {error}', flush=True); break
     if answer.split() != [str(count)] * 2: print('out of order:', answer, flush=True); break
     worst = max(worst, (time.time() - now) * 1000)
-    if now - shown > 1:
-        print(f'one connection, {count} answers in order, slowest of the last second {worst:.1f} ms', flush=True); shown, worst = now, 0
+    if now - shown > 2:
+        print(f'one connection, {count} answers in order, slowest of the last two seconds {worst:.1f} ms', flush=True); shown, worst = now, 0
     if now - began > float(sys.argv[2]): break
     time.sleep(0.002)
 """
@@ -60,15 +60,19 @@ class Session:
 
     def until_prompt(self, patience=90):
         got, until = "", time.monotonic() + patience
-        while not re.search(r"\$\x1b\[0m $", got) and time.monotonic() < until:
+        while not re.search(r"\$\x1b\[0m ", got) and time.monotonic() < until:
             got += self.read(0.1)
         return got
 
-    def run(self, words, wait=True, after=1.2):
+    def run(self, words, wait=True, after=1.2, between=False):
+        """`between` two lines of the client that asks: a person's words and its own would be mixed."""
+        until = time.monotonic() + (4 if between else 0)
+        while time.monotonic() < until and "answers in order" not in self.read(0.05):
+            pass
         for letter in words:
             os.write(self.end, letter.encode())
-            self.read(random.uniform(0.025, 0.09))
-        self.read(0.35)
+            self.read(min(random.uniform(0.025, 0.09), 1.4 / len(words)))
+        self.read(0.15 if between else 0.35)
         os.write(self.end, b"\n")
         got = self.until_prompt() if wait else ""
         self.read(after)
@@ -94,31 +98,34 @@ def main():
     short = machine[:8]
     # A script by a short name is what a person would have here.
     asking = Path("/usr/local/bin/ask")
-    asking.write_text(f"#!/bin/sh\nexec vx machine exec {asks} -- python3 -c '{ASKS.replace(chr(39), chr(34))}' {at} \"$1\"\n")
+    # In the background a program that touches the terminal is stopped by it, so it is given none.
+    asking.write_text(f"#!/bin/sh\nvx machine exec {asks} -- python3 -c '{ASKS.replace(chr(39), chr(34))}' {at} \"$1\" < /dev/null 2>&1 | cat\n")
     asking.chmod(0o755)
-    time.sleep(2)
+    # What `uptime` says is to tell a machine that went on from one that booted.
+    time.sleep(2 if given.stock else 80)
 
     if given.stock:
         one = Session(given.folder / "stock.cast", "virtax's own monitor, killed once")
         one.run("ask 60 &", wait=False, after=4)
-        one.run(f"kill -9 {monitor}", after=11)
-        one.run(f"vx machine get {machine} | head -n 12", after=3)
+        one.run(f"kill -9 {monitor}", after=11, between=True)
+        one.run(f"vx machine get {machine} | head -n 9", after=3)
         return one.close()
 
     os.environ["PATH"] = f"{here.parent}:{os.environ['PATH']}"
     one = Session(given.folder / "kill.cast", "a monitor killed, and its machine")
     one.run("ask 25 &", wait=False, after=4)
-    one.run(f"ninelives kill {short}", after=4)
-    one.run(f"ninelives kill {short}", after=4)
-    one.run(f"vx machine exec {machine} -- uptime", after=2)
-    one.run(f"ninelives history {short}", after=3)
+    one.run(f"ninelives kill {short}", after=4, between=True)
+    one.run(f"ninelives kill {short}", after=4, between=True)
+    one.run(f"vx machine exec {machine} -- uptime", after=2, between=True)
+    one.run(f"ninelives history {short}", after=3, between=True)
     one.read(8)
     one.close()
 
+    five = [short]
     for number in range(1, 5):
         disk = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", f"web-{number}")
         vx("disk", "wait", disk)
-        working(f"web-{number}", disk, network)
+        five.append(working(f"web-{number}", disk, network)[:8])
     one = Session(given.folder / "status.cast", "every machine and its lives")
     one.run("ninelives status", after=3)
     one.close()
@@ -135,9 +142,10 @@ def main():
     if given.new:
         one = Session(given.folder / "renew.cast", "a new build under five machines")
         one.run("ask 30 &", wait=False, after=3)
-        one.run(f"ninelives install {given.new}", after=1.5)
-        one.run("ninelives renew", after=3)
-        one.run("ninelives status", after=3)
+        one.run(f"ninelives install {given.new}", after=1.5, between=True)
+        # Not the machine that asks: its `vx machine exec` would end with its monitor.
+        one.run(f"ninelives renew {' '.join(five)}", after=3, between=True)
+        one.run("ninelives status", after=3, between=True)
         one.close()
 
 

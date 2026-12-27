@@ -1,6 +1,10 @@
+/** What was killed. For "heir" and "young" it is the monitor and then the new one: at its work, or just after. */
+export const TARGETS = ["monitor", "keeper", "heir", "young", "both"] as const;
+export type Target = (typeof TARGETS)[number];
+
 export type Kill = {
   t_ms: number;
-  target: "monitor" | "keeper";
+  target: Target;
   pid: number;
   /** Time until the machine ran again. Null when it never did. */
   standstill_ms: number | null;
@@ -92,7 +96,7 @@ function parseKill(v: unknown, path: string): Kill {
   const o = obj(v, path);
   const kill: Kill = {
     t_ms: num(o.t_ms, `${path}.t_ms`),
-    target: oneOf(o.target, `${path}.target`, ["monitor", "keeper"]),
+    target: oneOf(o.target, `${path}.target`, TARGETS),
     pid: count(o.pid, `${path}.pid`),
     standstill_ms: orNull(o.standstill_ms, `${path}.standstill_ms`, num),
     survived: bool(o.survived, `${path}.survived`),
