@@ -1,6 +1,6 @@
 import "./styles/runs.css";
 import { byWorkload, columns, duration, firstAt, momentAt } from "./data/replay.ts";
-import { parseRuns, type Run, type RunsFile } from "./data/runs.ts";
+import { parseRuns, type Run, type RunsFile, type Target } from "./data/runs.ts";
 
 const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const EMBER = "#ff5a36";
@@ -11,6 +11,13 @@ const NEAR_MS = 10_000;
 const LABELS = 46;
 const KILL_ROW = 26;
 const FAIL_ROW = 12;
+const KILLED: Record<Target, string> = {
+  monitor: "monitor",
+  keeper: "keeper",
+  heir: "monitor, then the new one at work,",
+  young: "monitor, then the new one just after,",
+  both: "monitor and keeper at once,",
+};
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const watch = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
@@ -74,7 +81,7 @@ class Lane {
     this.tip.replaceChildren(
       el("strong", "", !near ? "no request" : near.ok ? millis(near.ms) : "no answer"),
       el("span", "", `at ${seconds(near?.t_ms ?? t)}`),
-      ...(kill ? [el("span", "", `${kill.target} ${kill.pid} killed, ${!kill.survived ? "machine lost" : kill.standstill_ms ? `stood still for ${millis(kill.standstill_ms)}` : "machine did not stop"}`)] : []),
+      ...(kill ? [el("span", "", `${KILLED[kill.target]} ${kill.pid} killed, ${!kill.survived ? "machine lost" : kill.standstill_ms ? `stood still for ${millis(kill.standstill_ms)}` : "machine did not stop"}`)] : []),
     );
     this.tip.hidden = false;
     const width = this.tip.offsetWidth;
@@ -121,7 +128,7 @@ class Lane {
     const crowded = kills.length > plot.width / 15;
     for (const kill of kills) {
       const px = x(kill.t_ms);
-      c.fillStyle = kill.target === "monitor" ? EMBER : AMBER;
+      c.fillStyle = kill.target === "keeper" ? AMBER : EMBER;
       if (crowded) {
         c.fillRect(px, 2, 1.5, KILL_ROW - 10);
         continue;
@@ -130,7 +137,7 @@ class Lane {
       c.save();
       c.translate(px, 9);
       c.beginPath();
-      if (kill.target === "monitor") c.arc(0, 0, 6, 0, Math.PI * 2);
+      if (kill.target !== "keeper") c.arc(0, 0, 6, 0, Math.PI * 2);
       else {
         c.rotate(Math.PI / 4);
         c.rect(-4.6, -4.6, 9.2, 9.2);
@@ -263,7 +270,7 @@ function showResults(file: RunsFile, runs: Run[]) {
   table(
     $<HTMLTableElement>("[data-kills]"),
     ["Machine", "Time", "Killed", "Process", "Machine survived", "Stood still for"],
-    runs.flatMap((r) => r.kills.map((k) => [r.kind === "nine" ? "Nine Lives" : "Stock virtax", seconds(k.t_ms), k.target, String(k.pid), k.survived ? "yes" : "no", millis(k.standstill_ms)])),
+    runs.flatMap((r) => r.kills.map((k) => [r.kind === "nine" ? "Nine Lives" : "Stock virtax", seconds(k.t_ms), KILLED[k.target].replace(/,$/, ""), String(k.pid), k.survived ? "yes" : "no", millis(k.standstill_ms)])),
     false,
   );
   const source = $(".source");

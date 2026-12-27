@@ -60,7 +60,7 @@ class Session:
 
     def until_prompt(self, patience=90):
         got, until = "", time.monotonic() + patience
-        while not re.search(r"\$\x1b\[0m $", got) and time.monotonic() < until:
+        while not re.search(r"\$\x1b\[0m ", got) and time.monotonic() < until:
             got += self.read(0.1)
         return got
 

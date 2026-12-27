@@ -50,7 +50,19 @@ If a new build cannot take a machine on, the machine goes on under the build it 
 
 ## What was measured
 
-<!-- numbers -->
+On 27 December 2026, in [one run](https://github.com/LSUDOKO/nine-lives/actions/runs/52026294354) on three GitHub runners:
+
+| Killed | Kills | Survived | Half stood still for at most | 99 of 100 | Longest |
+| --- | --- | --- | --- | --- | --- |
+| The monitor | 1,000 | 1,000 | 13.4 ms | 105.8 ms | 172.3 ms |
+| One of these each time: the monitor, its keeper, or the monitor and then the new one, at its work or just after | 1,000 | 1,000 | 16.8 ms | 57.6 ms | 79.7 ms |
+| Each new monitor, within 3 ms of having the machine | 1,000 | 1,000 | 14.4 ms | 41.0 ms | 55.0 ms |
+| virtax's own monitor | 1 | 0 | | | |
+| Monitor and keeper at once | 1 | 0 | | | |
+
+Each row is one machine. Through its 1,000 kills it kept one boot and one TCP connection. The three together answered 567,535 questions in order, and read back 636,563 disk blocks with none wrong. The last monitor held as many descriptors as the first.
+
+What it costs a machine that nobody kills, over five runs of `prove/cost`: 0.2 MiB more memory for the monitor, and 4% fewer synced disk writes a second (from 0% to 9% by run). Disk reads, network round trips, compute and the time to start differ by less than they do from one try to the next.
 
 Each run is on a GitHub runner, so KVM is nested and the server is shared. Read the times as those of such a server and not of yours. The results are in [evidence/](evidence), with the ones that found faults. Anyone can run them again: the [prove workflow](.github/workflows/prove.yml) takes the number of kills.
 
