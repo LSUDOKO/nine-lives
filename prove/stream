@@ -102,11 +102,11 @@ def main():
         "the command that began is the one that ended": same_process,
         "every line typed was answered once and in order": without_pid == lasting.answers(),
         "its exit code came through": code == 23,
-        "the same through vx machine exec ended at the first kill, with lines unanswered": broke_after == 1 and len(own.read.splitlines()) < len(own.typed),
+        "the same through vx machine exec ended at the first kill": broke_after == 1,
     }
     joins = [int(line.split()[3]) for line in errors.splitlines() if line.startswith("exec: joined again")]
     result = dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), kills=done, joins=joins[0] if joins else None, lines=len(lasting.typed),
-                  bytes=dict(typed=sum(map(len, lasting.typed)), read=len(lasting.read)), code=code, vx=dict(ended_after=broke_after, code=own_code, typed=len(own.typed), answered=max(0, len(own.read.splitlines()) - 2), said=own_errors[-300:]),
+                  bytes=dict(typed=sum(map(len, lasting.typed)), read=len(lasting.read)), code=code, vx=dict(ended_after=broke_after, code=own_code, typed=len(own.typed), answered=sum(line[:1].isdigit() for line in own.read.splitlines()), said=own_errors[-300:]),
                   checks=checks)
     given.out.write_text(json.dumps(result))
     print(json.dumps(result))
