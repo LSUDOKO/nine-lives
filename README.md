@@ -72,7 +72,7 @@ It is a patch to virtax 0.1.23 of eleven commits, two small tools, and the proof
 The same kill on virtax's own monitor. The next answer never comes, and the machine is `stopped`:
 
 <p align="center">
-  <img src="docs/media/stock.gif" alt="Terminal recording on stock virtax: kill -9 of the monitor. Answer 1801 never came, timed out. vx machine get says Phase: stopped." width="100%">
+  <img src="docs/media/stock.gif" alt="Terminal recording on stock virtax: kill -9 of the monitor. Answer 1701 never came, timed out. vx machine get says Phase: stopped." width="100%">
 </p>
 
 | | virtax 0.1.23 | With Nine Lives |
@@ -194,7 +194,7 @@ sudo ./ninelives undo                 # Puts virtax's own monitor back.
 ### A new build of the monitor, with no draining
 
 <p align="center">
-  <img src="docs/media/renew.gif" alt="Terminal recording: ninelives install, then ninelives renew. Five machines go on under the new build after 26.9, 157.6, 56.5, 73.3 and 50.6 ms, while a client keeps getting answers." width="100%">
+  <img src="docs/media/renew.gif" alt="Terminal recording: ninelives install, then ninelives renew. Five machines go on under the new build after 21.8, 28.7, 21.1, 21.7 and 37.6 ms, while a client keeps getting answers." width="100%">
   <br><sub>Five running machines get a new build. The client's connection to the first of them holds.</sub>
 </p>
 
