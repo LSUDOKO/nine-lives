@@ -464,6 +464,7 @@ The committed runs hold 14,268 deaths on the patched monitor, from the first bui
 | [clock](evidence/2026-12-27-clock) | Nothing, and v0.1.1 was released with it. Reading the code again showed two holes that no kill had hit: a part of the journal written eight times in one exit forgot the other processors, and a crash waited for its core dump | Patches 0007 and 0008, and `prove/points` to look between the stores |
 | [places](evidence/2026-12-27-places) | **A machine was lost at a panic right after it had changed hands.** A review of the code found that a machine's state could be taken while its disk was still to come | A monitor that fails there ends, and the next one takes over. No state is taken without the disk |
 | [crashes](evidence/2026-12-27-crashes) | Nothing | The results on this page |
+| [main, first try](https://github.com/LSUDOKO/nine-lives/actions/runs/52099097519/attempts/1) | **The job that kills the storage server with the monitor never ended.** Its runner stopped answering during the proof and left no log, so the cause is not known: it may be GitHub's, or the kills may have hung the host. The same job ran again and passed in four minutes, as it had in the five runs before it | The commands of that proof have a limit now, and so has its step, so that a proof that hangs fails and leaves its logs |
 
 [evidence/README.md](evidence/README.md) tells of all of them.
 

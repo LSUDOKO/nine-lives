@@ -32,3 +32,5 @@ time that the other machine waited for its answer (`waited_ms`).
 The unit tests are those of the same build, and `try.txt` is from [run 52039144102](https://github.com/LSUDOKO/nine-lives/actions/runs/52039144102).
 `2026-12-27-clock/stages.json` parts each standstill of `nine-monitor.json` into its stages; `docs/media/src/stages.py` made it from the monitors' log.
 `2026-12-27-crashes/console` and `2026-12-27-crashes/stages.json` are the same for that run; its `try.txt` and unit tests are of the same run and build.
+
+Not in a folder, for it left nothing: the first try of the storage job of [run 52099097519](https://github.com/LSUDOKO/nine-lives/actions/runs/52099097519/attempts/1) on main never ended. Its runner stopped answering while the proof killed the storage server and the monitor, and no log or result came back. The second try of the same job passed.
