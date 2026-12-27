@@ -551,7 +551,7 @@ index 5f1f796a5..56e283b21 100644
                          self.config_changed();
                      }
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index 36e941fff..bc0a55edb 100644
+index 6b47b639f..9ccc0c86e 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
 @@ -590,6 +590,7 @@ impl VhostUserBlock {

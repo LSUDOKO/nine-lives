@@ -19,8 +19,8 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/storage.rs               |  39 ++++++--
  worker/vmm/src/vm/mod.rs                |   3 +
  worker/vmm/src/vm/virtio/mod.rs         |  30 ++++++
- worker/vmm/src/vm/virtio/vhost_user.rs  | 116 +++++++++++++++++++++++-
- 8 files changed, 259 insertions(+), 25 deletions(-)
+ worker/vmm/src/vm/virtio/vhost_user.rs  | 118 +++++++++++++++++++++++-
+ 8 files changed, 261 insertions(+), 25 deletions(-)
 
 diff --git a/worker/vmm/proto/virtax/vmm/lives.proto b/worker/vmm/proto/virtax/vmm/lives.proto
 index 1ed4a97fb..64ba20f3e 100644
@@ -376,7 +376,7 @@ index 06aef4caa..5f1f796a5 100644
              match self.start(Activated::FromState, &positions) {
                  Ok(()) => {}
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index d863810c5..36e941fff 100644
+index d863810c5..6b47b639f 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
 @@ -405,7 +405,7 @@ impl Join {
@@ -451,7 +451,7 @@ index d863810c5..36e941fff 100644
      }
  
      fn queues(&self) -> u16 {
-@@ -881,14 +902,20 @@ impl Backend for VhostUserBlock {
+@@ -881,14 +902,22 @@ impl Backend for VhostUserBlock {
      }
  
      fn read_config(&self, offset: u64, data: &mut [u8]) {
@@ -468,14 +468,16 @@ index d863810c5..36e941fff 100644
      fn activate(&mut self, activation: Activation) -> anyhow::Result<()> {
          self.taken_up();
 +        if self.late() {
-+            // Its driver reset it meanwhile, and starts it anew.
 +            self.connect()?;
-+            crate::lives::block_goes_on();
++            if activation.activated == super::Activated::ByDriver {
++                // It was reset meanwhile, so that nobody else says it goes on.
++                crate::lives::block_goes_on();
++            }
 +        }
          let Err(first) = self.start(&activation) else {
              return Ok(());
          };
-@@ -908,9 +935,35 @@ impl Backend for VhostUserBlock {
+@@ -908,9 +937,35 @@ impl Backend for VhostUserBlock {
          if let Some(in_flight) = &self.in_flight {
              return Err(in_flight.clone().into());
          }
@@ -511,7 +513,7 @@ index d863810c5..36e941fff 100644
      fn mend_later(&self) {
          // Off the PCI root's lock, which the driver's start holds and the
          // mend takes.
-@@ -970,12 +1023,19 @@ impl Backend for VhostUserBlock {
+@@ -970,12 +1025,19 @@ impl Backend for VhostUserBlock {
              }
          }
          self.region = None;
@@ -531,7 +533,7 @@ index d863810c5..36e941fff 100644
              None => self.connect(),
          }
      }
-@@ -1106,6 +1166,52 @@ mod tests {
+@@ -1106,6 +1168,52 @@ mod tests {
          }
      }
  
