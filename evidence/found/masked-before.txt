@@ -1,0 +1,20 @@
+# virtax 0.1.23 as it is, with only the test added
+$ cargo test -p virtax-vmm --lib -- --ignored an_interrupt_raised_by_the_event_alone_while_masked
+
+running 1 test
+test vm::interrupts::gsi_tests::an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked ... FAILED
+
+failures:
+
+---- vm::interrupts::gsi_tests::an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked stdout ----
+
+thread 'vm::interrupts::gsi_tests::an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked' panicked at worker/vmm/src/vm/interrupts.rs:646:9:
+the interrupt was lost
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    vm::interrupts::gsi_tests::an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 316 filtered out; finished in 1.03s
+error: test failed, to rerun pass `-p virtax-vmm --lib`

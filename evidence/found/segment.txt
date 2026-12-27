@@ -1,0 +1,19 @@
+$ sudo -E python3 prove/kills --kills 60 --every 1.5 --target storage
+{"kills": 60, "survived": 60, "standstill_ms": {"p50": 13.568, "p99": 18.663, "max": 18.663}, "waited_ms": {"p50": 30.81, "p99": 43.63, "max": 43.63}, "disk_ms": {"p50": 430.444, "p99": 2777.903, "max": 2777.903}}
+ ok  a later life has no more descriptors than an earlier one
+ ok  every kill was survived
+ ok  no monitor hung
+ ok  the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+FAIL its disk went on after the last kill
+ ok  the same boot
+ ok  the count in its memory is right
+ ok  every block of its disk read back as written
+$ grep 'cannot be served' logs/worker.log | head -n 2
+Dec 27 09:15:46 runnervmee2he virtax-worker[13154]: 2026-12-27T09:15:46.415718Z  WARN grpc.server{otel.name=virtax.storage.Storage/Attach otel.kind="server" rpc.system="grpc" rpc.service="virtax.storage.Storage" rpc.method="Attach"}: virtax_storage::blocks: a volume cannot be served volume=dsk_104d01b41094e57197c7 cause=reading layer lyr_52afe991379e23948199 locally: failed to fill whole buffer
+Dec 27 09:15:46 runnervmee2he virtax-worker[13154]: 2026-12-27T09:15:46.479671Z  WARN grpc.server{otel.name=virtax.storage.Storage/Attach otel.kind="server" rpc.system="grpc" rpc.service="virtax.storage.Storage" rpc.method="Attach"}: virtax_storage::blocks: a volume cannot be served volume=dsk_104d01b41094e57197c7 cause=reading layer lyr_52afe991379e23948199 locally: failed to fill whole buffer
+$ grep -c 'cannot be served' logs/worker.log
+21
+$ grep 'cannot be had back' logs/worker.log | tail -n 1
+Dec 27 09:15:48 runnervmee2he virtax-worker[6432]: 2026-12-27T09:15:48.391145Z ERROR virtax_worker::work: its block boot cannot be had back from the storage server: the machine gets no answer from it id=mch_32d8ff0b6e25e7aa5dd3 lost=["boot"]
