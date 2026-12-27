@@ -1,5 +1,5 @@
 /** What was killed. For "heir" and "young" it is the monitor and then the new one: at its work, or just after. */
-export const TARGETS = ["monitor", "keeper", "heir", "young", "both"] as const;
+export const TARGETS = ["monitor", "keeper", "heir", "young", "crash", "storage", "both"] as const;
 export type Target = (typeof TARGETS)[number];
 
 export type Kill = {

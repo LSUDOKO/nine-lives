@@ -6,9 +6,13 @@ sudo -E env "PATH=$PATH" python3 prove/renew NEW_BUILD
 sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 ```
 
-`prove/kills` makes two machines. One counts in its memory, writes and reads its disk past the cache, and answers. The other asks it over one TCP connection, and stops at the first answer that is lost, repeated or out of order. It asks until the last kill is over, and says how long it waited after each. Then the first one's monitor is killed at random moments. `--target` says what is killed: the `monitor`, the `keeper`, the `heir`, which is the new monitor in the middle of its work, a `young` monitor within 3 ms of having the machine, a `mixed` choice of the four, or `both` monitor and keeper at once, which ends the machine.
+`prove/kills` makes two machines. One counts in its memory, writes and reads its disk past the cache, and answers. The other asks it over one TCP connection, and stops at the first answer that is lost, repeated or out of order. It asks until the last kill is over, and says how long it waited after each. Then the first one's monitor is killed at random moments. `--target` says what is killed: the `monitor`, the `keeper`, the `heir`, which is the new monitor in the middle of its work, a `young` monitor within 3 ms of having the machine, a `mixed` choice of the four, `crash` for a monitor that ends by a fault of its own, `storage` for the monitor and the storage server at once, or `both` monitor and keeper at once, which ends the machine.
 
 Each block that is read from the disk is compared with what was written, and the proof fails if one block is not as it was written, if the machine has booted again, or if a later monitor holds more descriptors than an earlier one.
+
+`prove/points` takes chance out of it. It has the monitor die at 26 named places, each between two stores that could be torn apart, by SIGKILL, a bad address, an abort and a panic. Meanwhile four processors write to and read from a device that counts how often.
+
+`prove/stream` types to a command in the machine through 50 deaths, and compares every byte in both directions.
 
 `prove/shrink` kills nothing. It gives a machine that works processors and takes them back, and fails when a part of it falls silent. On virtax's own monitor one try of 16 failed, with the patch none of 16.
 
