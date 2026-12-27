@@ -23,6 +23,8 @@
   <a href="#results"><b>Results</b></a> ·
   <a href="#how-it-works"><b>How it works</b></a> ·
   <a href="docs/design.md"><b>Design</b></a> ·
+  <a href="docs/paper/nine-lives.pdf"><b>Paper</b></a> ·
+  <a href="docs/paper/nine-lives-deck.pdf"><b>Deck</b></a> ·
   <a href="evidence"><b>Evidence</b></a>
 </p>
 
@@ -39,7 +41,7 @@ It is a patch to virtax 0.1.23 of eleven commits, two small tools, and the proof
 
 ## Contents
 
-[For judges](#for-judges) · [The problem](#the-problem) · [Results](#results) · [Try it](#try-it) · [Use it](#use-it) · [A command that goes on](#a-command-that-goes-on) · [How it works](#how-it-works) · [When the monitor crashes](#when-the-monitor-crashes) · [Everything that was tested](#everything-that-was-tested) · [What it costs](#what-it-costs) · [Faults found in virtax](#faults-found-in-virtax) · [Runs that failed](#runs-that-failed-and-what-they-mended) · [Limits](#limits) · [Prior work](#prior-work) · [Run the proofs](#run-the-proofs-yourself) · [Repository](#the-repository) · [Releases](#releases) · [Licence](#licence)
+[For judges](#for-judges) · [The problem](#the-problem) · [Results](#results) · [Try it](#try-it) · [Use it](#use-it) · [A command that goes on](#a-command-that-goes-on) · [How it works](#how-it-works) · [When the monitor crashes](#when-the-monitor-crashes) · [Everything that was tested](#everything-that-was-tested) · [What it costs](#what-it-costs) · [Faults found in virtax](#faults-found-in-virtax) · [Runs that failed](#runs-that-failed-and-what-they-mended) · [Limits](#limits) · [Prior work](#prior-work) · [Paper and deck](#the-paper-and-the-deck) · [Run the proofs](#run-the-proofs-yourself) · [Repository](#the-repository) · [Releases](#releases) · [Licence](#licence)
 
 ## For judges
 
@@ -519,6 +521,21 @@ I found no published work that brings a userspace monitor back in place after it
 
 virtax did the larger part of the work. Its storage server is a process of its own, guest memory has a name in the kernel, and machines can be moved in a versioned format. Nine Lives stands on all three.
 
+## The paper and the deck
+
+<table>
+<tr>
+<td width="34%"><a href="docs/paper/nine-lives.pdf"><img src="docs/media/paper-front.png" alt="First page of the paper: Nine Lives, a virtual machine that outlives its monitor, with its abstract and four numbers"></a></td>
+<td width="66%"><a href="docs/paper/nine-lives-deck.pdf"><img src="docs/media/deck-slides.jpg" alt="Six slides of the deck: the title, the numbers, what is left of a machine, the write in the middle, the standstill of each kind of death, and the faults found in virtax"></a></td>
+</tr>
+<tr>
+<td><sub><b><a href="docs/paper/nine-lives.pdf">The paper</a></b>, ten pages: the design, the proofs, the faults found, the limits and prior work.</sub></td>
+<td><sub><b>The deck</b>, 17 slides with notes: <a href="docs/paper/nine-lives-deck.pptx">PowerPoint</a> or <a href="docs/paper/nine-lives-deck.pdf">PDF</a>.</sub></td>
+</tr>
+</table>
+
+Both say what this page says, and their charts are drawn from the same committed runs by [`docs/paper/build.py`](docs/paper/build.py).
+
 ## Run the proofs yourself
 
 On GitHub, fork this repository and start the [prove workflow](.github/workflows/prove.yml). It takes the number of kills. On a server:
@@ -562,7 +579,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [`tools/`](tools) | Builds the monitor from virtax's source; installs virtax on one server; `tools/exec` |
 | [`prove/`](prove) | The proofs |
 | [`evidence/`](evidence) | What they showed: JSON, console output, recordings |
-| [`docs/`](docs) | [Design](docs/design.md), [decisions](docs/decisions.md), [faults found](docs/found.md), and the pictures of this page with [the script that draws them](docs/media/src/make.py) |
+| [`docs/`](docs) | [Design](docs/design.md), [decisions](docs/decisions.md), [faults found](docs/found.md), the pictures of this page with [the script that draws them](docs/media/src/make.py), and [the paper and the deck](docs/paper) |
 | [`site/`](site), [`brand/`](brand) | The website, and the marks |
 
 <details>
