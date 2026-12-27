@@ -92,7 +92,7 @@ def main():
         if broke_after is None and own.process.poll() is not None:
             broke_after = number + 1
     code, errors = lasting.end()
-    own.end(5)
+    own_code, own_errors = own.end(5)
     read = lasting.read.decode().splitlines()
     first, last = (read[0].split(), read[-1].split()) if read else ([], [])
     same_process = len(first) == 2 and len(last) == 3 and first[1] == last[1]
@@ -102,11 +102,12 @@ def main():
         "the command that began is the one that ended": same_process,
         "every line typed was answered once and in order": without_pid == lasting.answers(),
         "its exit code came through": code == 23,
-        "the same through vx machine exec broke": own.process.returncode != 23 and broke_after == 1,
+        "the same through vx machine exec ended at the first kill, with lines unanswered": broke_after == 1 and len(own.read.splitlines()) < len(own.typed),
     }
     joins = [int(line.split()[3]) for line in errors.splitlines() if line.startswith("exec: joined again")]
     result = dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), kills=done, joins=joins[0] if joins else None, lines=len(lasting.typed),
-                  bytes=dict(typed=sum(map(len, lasting.typed)), read=len(lasting.read)), code=code, vx_broke_after=broke_after, checks=checks)
+                  bytes=dict(typed=sum(map(len, lasting.typed)), read=len(lasting.read)), code=code, vx=dict(ended_after=broke_after, code=own_code, typed=len(own.typed), answered=max(0, len(own.read.splitlines()) - 2), said=own_errors[-300:]),
+                  checks=checks)
     given.out.write_text(json.dumps(result))
     print(json.dumps(result))
     if not all(checks.values()):
