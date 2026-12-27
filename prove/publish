@@ -11,7 +11,7 @@ from pathlib import Path
 ask = argparse.ArgumentParser()
 for name in ("run", "commit", "runner"):
     ask.add_argument(f"--{name}", required=True)
-ask.add_argument("--virtax", default="0.1.22")
+ask.add_argument("--virtax", default="0.1.23")
 ask.add_argument("results", nargs="+")
 given = ask.parse_args()
 

@@ -1,4 +1,12 @@
-# Found in virtax 0.1.22 on the way
+# Found in virtax on the way
+
+Three faults of virtax itself, met by the proofs on 0.1.22. All three are in 0.1.23 as well, and are reported:
+
+| Fault | Issue | What virtax says, as of 27 December 2026 |
+| --- | --- | --- |
+| [An interrupt that comes while its vector is masked is lost](#an-interrupt-that-comes-while-its-vector-is-masked-is-lost) | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | Confirmed, for the net's data queues and every disk, on x86-64 and arm64. A fix is to come in the next release |
+| [A dead monitor's session can end the next one's](#a-dead-monitors-session-can-end-the-next-ones) | [boxd-sh/virtax#2421](https://github.com/boxd-sh/virtax/issues/2421) | No answer yet |
+| [An NMI that KVM gives and does not take back](#an-nmi-that-kvm-gives-and-does-not-take-back) | [boxd-sh/virtax#2422](https://github.com/boxd-sh/virtax/issues/2422) | No answer yet |
 
 ## A dead monitor's session can end the next one's
 
@@ -38,4 +46,4 @@ It was first seen with kills, in the shapes of [run 52021989330](https://github.
 
 One against none is too few to show the mend by itself, and that the one is this fault is my reading of it: when nothing answers, the proof cannot see whether the count and the disk go on. The test `an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked` does: with KVM's own interrupt controller it fails without the mend and passes with it. It needs `/dev/kvm`, so it is run by hand, as virtax's other tests of that file are.
 
-The mend is that a vector which gets a route again is raised once. Drivers take an interrupt with nothing behind it for none.
+The mend here is that a vector which gets a route again is raised once. Drivers take an interrupt with nothing behind it for none. virtax [will do it more exactly](https://github.com/boxd-sh/virtax/issues/2419): it takes the event away from KVM while the vector is masked, so that what is raised stays counted and is delivered once. With that release this patch is not needed any more.
