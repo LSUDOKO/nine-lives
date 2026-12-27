@@ -1,0 +1,289 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 15:27:53 +0530
+Subject: [PATCH] Take the end of a log's file for the end of the log
+
+A live layer's log is kept in files of one segment each. A file is made
+empty and given its length after, and a file cut where the log ends is
+given its length again after the cut. A storage server killed between the
+two leaves a file shorter than its segment. The next start replayed the log
+into that file, failed to read a whole block past its end, and gave up
+before it cut the log, which would have repaired the file. Every later
+attach of the volume failed the same way.
+
+The replay now ends the log where the file of this worker's own log ends: a
+batch that would begin there is absent, and one whose payload runs past it
+is torn. A live layer's log is then cut there as before, and its file has
+its length again.
+
+A file that ends before the place where the replay begins within it, which
+is a checkpoint inside that segment, has lost batches and is still refused.
+A file that ends in its first block reads as the end of the log, as a file
+of zeros does.
+
+After a kill of the program no answered write lies past such an end: a file
+has its length before anything is written to it, and a cut is made safe
+before anything is appended. After a loss of power that is not promised, and
+a volume that was refused before may now open without a tail that the pool
+does not have, as it already does when the tail reads as zeros.
+---
+ worker/storage/src/engine/layer.rs       |  16 +++
+ worker/storage/src/engine/store.rs       |  38 ++++++-
+ worker/storage/tests/engine/restarted.rs | 136 +++++++++++++++++++++++
+ 3 files changed, 189 insertions(+), 1 deletion(-)
+
+diff --git a/worker/storage/src/engine/layer.rs b/worker/storage/src/engine/layer.rs
+index fbe6160cb..355382a61 100644
+--- a/worker/storage/src/engine/layer.rs
++++ b/worker/storage/src/engine/layer.rs
+@@ -2899,6 +2899,12 @@ pub trait LogBytes {
+     fn read_payload(&self, at: u64, into: &mut [u8]) -> Result<(), StoreError> {
+         self.read(at, into)
+     }
++    /// Whether the log ends before the `len` bytes of a batch at `at` do, as
++    /// the file it is read from ends there. Only this worker's own files can
++    /// be short.
++    fn ends_within(&self, _at: u64, _len: u64) -> Result<bool, StoreError> {
++        Ok(false)
++    }
+ }
+ 
+ impl LogBytes for Arc<LayerStore> {
+@@ -2906,6 +2912,10 @@ impl LogBytes for Arc<LayerStore> {
+         self.has_ordinal(ordinal)
+     }
+ 
++    fn ends_within(&self, at: u64, len: u64) -> Result<bool, StoreError> {
++        LayerStore::ends_within(self, at, len)
++    }
++
+     fn read(&self, at: u64, into: &mut [u8]) -> Result<(), StoreError> {
+         LayerStore::read(self, at, into)
+     }
+@@ -2970,6 +2980,9 @@ impl Replay {
+         if !log.has(self.ordinal(self.at)) {
+             return Ok(Batch::Absent);
+         }
++        if log.ends_within(self.at, BLOCK_U64)? {
++            return Ok(Batch::Absent);
++        }
+         let mut block = vec![0; BLOCK];
+         log.read(self.at, &mut block)?;
+         let descriptor = match Descriptor::decode(&block) {
+@@ -2985,6 +2998,9 @@ impl Replay {
+         if through.is_some_and(|through| self.at + descriptor.bytes() > through) {
+             return Ok(Batch::Unpushed);
+         }
++        if log.ends_within(self.at, descriptor.bytes())? {
++            return Ok(Batch::Torn);
++        }
+         let mut payload = vec![0; descriptor.payload_blocks as usize * BLOCK];
+         log.read_payload(self.at + BLOCK_U64, &mut payload)?;
+         let mut offset = 0usize;
+diff --git a/worker/storage/src/engine/store.rs b/worker/storage/src/engine/store.rs
+index 2e6f1bf8f..cd14888ca 100644
+--- a/worker/storage/src/engine/store.rs
++++ b/worker/storage/src/engine/store.rs
+@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
+ use std::time::{Duration, Instant};
+ 
+-use super::format::{HAVE_BYTES, LayerState, PIECE, decode_have, encode_have};
++use super::format::{BLOCK_U64, HAVE_BYTES, LayerState, PIECE, decode_have, encode_have};
+ 
+ const GRAIN: u64 = 64 << 10;
+ const DROPPING: &str = ".dropping";
+@@ -1340,6 +1340,25 @@ impl LayerStore {
+             .map_err(io(format!("reading layer {} locally", self.name)))
+     }
+ 
++    /// Whether the file of this copy's own log ends within the `len` bytes
++    /// of a batch at `at`: a program killed as it made the file, or cut it
++    /// (`cut_past`), leaves one shorter than a segment, and the log ends
++    /// there. Not so for a file that ends before `at` with batches before it
++    /// (none are in a segment's first block): it lost some, and reading it
++    /// fails.
++    pub(super) fn ends_within(&self, at: u64, len: u64) -> Result<bool, StoreError> {
++        if at < self.local_from() {
++            return Ok(false);
++        }
++        let ends = self
++            .existing(self.ordinal(at))?
++            .metadata()
++            .map_err(io(format!("reading layer {} locally", self.name)))?
++            .len();
++        let within = at % self.segment;
++        Ok(ends.max(BLOCK_U64) >= within && ends < within + len)
++    }
++
+     pub fn pooled_chunks(&self) -> u64 {
+         self.have
+             .read()
+@@ -2927,6 +2946,23 @@ mod tests {
+         );
+         assert!(!store.dir().join("1").exists(), "a read makes no file");
+     }
++
++    #[test]
++    fn a_read_past_the_end_of_a_short_local_file_fails_and_gives_no_zeros() {
++        let root = tempfile::tempdir().expect("a temporary directory");
++        let store = opened(root.path(), "v-0", Opening::Fresh { local_from: 0 });
++        store.write_local(4096, &[7; 4096]).expect("a local write");
++        store
++            .file(0)
++            .expect("the file")
++            .set_len(8192)
++            .expect("a short file");
++        let mut read = [0xaa; 4096];
++        store.read(4096, &mut read).expect("what the file holds");
++        assert_eq!(read, [7; 4096]);
++        assert!(store.read_local(8192, &mut read).is_err(), "a local read");
++        assert!(store.read(8192, &mut read).is_err(), "a read of the guest");
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/worker/storage/tests/engine/restarted.rs b/worker/storage/tests/engine/restarted.rs
+index bedb98a3a..7a6c92312 100644
+--- a/worker/storage/tests/engine/restarted.rs
++++ b/worker/storage/tests/engine/restarted.rs
+@@ -1632,3 +1632,139 @@ fn a_live_layer_taken_over_here_is_followed_by_nothing_an_older_freeze_here_made
+     drop(disk);
+     let _ = again.stop();
+ }
++
++/// Writes `writes` times 64 KiB to a fresh live layer v-0, all of it in the
++/// pool, and has its storage server killed. Answers what its log came to.
++fn written_and_killed(
++    place: &Place,
++    model: &mut Model,
++    writes: u64,
++) -> virtax_storage::engine::LogStats {
++    place
++        .record
++        .put("v", SIZE, &[], Some("v-0"), Some("worker-0"));
++    let engine = place.worker("worker-0");
++    let disk = engine.warm(&VolumeName::from("v")).expect("warm");
++    for index in 0..writes {
++        model.write(&disk, index * (64 << 10), &pattern(index + 1, 64 << 10));
++    }
++    disk.flush().expect("a flush");
++    settle(&engine);
++    let since = Instant::now();
++    let mut log = stats(&engine, "v-0");
++    while log.end >= place.segment && log.checkpoint == 0 {
++        assert!(
++            since.elapsed() < Duration::from_secs(60),
++            "a checkpoint is due once the log is a segment long: {log:?}"
++        );
++        thread::sleep(Duration::from_millis(10));
++        log = stats(&engine, "v-0");
++    }
++    assert!(
++        log.end % place.segment > 4096,
++        "the log ends inside a segment: {log:?}"
++    );
++    drop(disk);
++    away(&engine, Away::Killed);
++    log
++}
++
++/// The file of segment `ordinal` of v-0's log on worker-0's disk.
++fn segment_file(place: &Place, ordinal: u64) -> std::path::PathBuf {
++    place
++        .dir
++        .path()
++        .join("worker-0/layers/v-0")
++        .join(ordinal.to_string())
++}
++
++/// Leaves segment `ordinal` of v-0's log a file of `len` bytes, as it is up
++/// to there.
++fn cut_file(place: &Place, ordinal: u64, len: u64) {
++    std::fs::OpenOptions::new()
++        .write(true)
++        .open(segment_file(place, ordinal))
++        .and_then(|file| file.set_len(len))
++        .expect("the segment's file is cut");
++}
++
++/// The disk opens and reads as `model` says, takes new writes, and is had
++/// again with them after another kill.
++fn goes_on(place: &Place, model: &mut Model) {
++    let volume = VolumeName::from("v");
++    let engine = place.worker("worker-0");
++    let disk = engine
++        .warm(&volume)
++        .expect("the disk is had again after the kill");
++    model.check(&disk);
++    scribble(model, &disk, 81, 20);
++    disk.flush().expect("a flush");
++    model.check(&disk);
++    drop(disk);
++    away(&engine, Away::Killed);
++    drop(engine);
++    let engine = place.worker("worker-0");
++    let disk = engine.warm(&volume).expect("and after another");
++    model.check(&disk);
++    drop(disk);
++    let _ = engine.stop();
++}
++
++/// A storage server killed as it made the file of the log's next segment,
++/// before the file had its length.
++#[test]
++fn a_disk_opens_after_a_kill_left_its_logs_next_file_empty() {
++    let place = Place::small();
++    let mut model = Model::new(SIZE);
++    let log = written_and_killed(&place, &mut model, 8);
++    let next = segment_file(&place, log.end / place.segment + 1);
++    assert!(!next.exists(), "the next segment has no file yet");
++    std::fs::write(&next, []).expect("an empty file");
++    goes_on(&place, &mut model);
++}
++
++/// A storage server killed as it cut the log's last file where the log ends,
++/// before the file had its length again.
++#[test]
++fn a_disk_opens_after_a_kill_left_its_logs_last_file_cut_at_the_logs_end() {
++    let place = Place::small();
++    let mut model = Model::new(SIZE);
++    let log = written_and_killed(&place, &mut model, 8);
++    cut_file(&place, log.end / place.segment, log.end % place.segment);
++    goes_on(&place, &mut model);
++}
++
++/// The last batch's payload runs past the end of its file: the batch is torn,
++/// and the pool, which has it, is read.
++#[test]
++fn a_disk_opens_when_its_logs_last_file_ends_inside_a_batch() {
++    let place = Place::small();
++    let mut model = Model::new(SIZE);
++    let log = written_and_killed(&place, &mut model, 8);
++    cut_file(
++        &place,
++        log.end / place.segment,
++        log.end % place.segment - 4096,
++    );
++    goes_on(&place, &mut model);
++}
++
++/// A file that ends below the checkpoint its log is read back from has lost
++/// what the checkpoint reaches: the disk is refused, never read as zeros.
++#[test]
++fn a_disk_whose_logs_file_ends_below_its_checkpoint_is_refused_and_gives_no_zeros() {
++    let place = Place::small();
++    let mut model = Model::new(SIZE);
++    let log = written_and_killed(&place, &mut model, 61);
++    assert_eq!(
++        log.checkpoint, log.end,
++        "the checkpoint is where the log ends"
++    );
++    cut_file(&place, log.end / place.segment, 4096);
++    let engine = place.worker("worker-0");
++    if let Ok(disk) = engine.warm(&VolumeName::from("v")) {
++        model.check(&disk);
++        panic!("a disk whose log lost bytes on this worker opened");
++    }
++    let _ = engine.stop();
++}
