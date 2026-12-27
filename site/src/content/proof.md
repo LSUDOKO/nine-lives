@@ -10,6 +10,6 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 Each block that is read from the disk is compared with what was written, and the proof fails if one block is not as it was written, if the machine has booted again, or if a later monitor holds more descriptors than an earlier one.
 
-`prove/shrink` kills nothing. It gives a machine that works processors and takes them back, and fails when a part of it falls silent. On virtax's own monitor, one of five tries failed.
+`prove/shrink` kills nothing. It gives a machine that works processors and takes them back, and fails when a part of it falls silent. On virtax's own monitor one try of 16 failed, with the patch none of 16.
 
 `prove/publish` turns the results into the file that this site shows. The same proofs run on GitHub's servers for every change to the patch.
