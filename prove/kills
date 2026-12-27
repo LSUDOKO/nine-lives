@@ -103,7 +103,8 @@ def main():
     if not first:
         sys.exit("the asking machine did not reach the other")
     began = json.loads(first)["began"]
-    apart = lambda: min(time.time() - json.loads(client.stdout.readline())["now"] for _ in range(20))
+    # The line is read first, for it is waited for; the clock is looked at then.
+    apart = lambda: min(-json.loads(client.stdout.readline())["now"] + time.time() for _ in range(20))
     early = apart()
     began += early
     killed, lost = [], None
@@ -133,6 +134,7 @@ def main():
     # The client asks until the last kill is over, and a second longer.
     time.sleep(1)
     vx("machine", "exec", asks, "--", "touch", "/tmp/enough")
+    drift = None
     hung = threading.Timer(120, client.kill)
     hung.start()
     try:
@@ -174,6 +176,7 @@ def main():
         slow=client_said.get("slow"), broken=client_said["broken"], asked=client_said.get("asked"),
         steps=client_said.get("steps"), disk={key: after.get(key) for key in ("writes", "reads", "wrong", "errors")},
         phase=phase, checks=checks,
+        drift=drift,
         summary=dict(kills=len(killed), survived=sum(one["survived"] for one in killed),
                      standstill_ms=spread(still), waited_ms=spread(waited)),
     )
