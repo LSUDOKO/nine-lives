@@ -7,7 +7,7 @@ Four faults of virtax itself. The proofs met three on 0.1.22, and all three are 
 | [An interrupt that comes while its vector is masked is lost](#an-interrupt-that-comes-while-its-vector-is-masked-is-lost) | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | Confirmed, for the net's data queues and every disk, on x86-64 and arm64. A fix is to come in the next release |
 | [A dead monitor's session can end the next one's](#a-dead-monitors-session-can-end-the-next-ones) | [boxd-sh/virtax#2421](https://github.com/boxd-sh/virtax/issues/2421) | Being checked in `blocks.rs`, also for a machine that virtax itself starts again |
 | [An NMI that KVM gives and does not take back](#an-nmi-that-kvm-gives-and-does-not-take-back) | [boxd-sh/virtax#2422](https://github.com/boxd-sh/virtax/issues/2422) | Confirmed against KVM's own code: a hypervisor under KVM can report such an NMI, a processor never does. The mend here is "KVM's own for that case". virtax adds that a hibernation or a point saved at such a moment by 0.1.22 or 0.1.23 cannot be carried on, and fixes both ends in the next release |
-| [A storage server killed while it makes a file of a log leaves a volume that is never served again](#a-killed-storage-server-can-leave-a-volume-that-is-never-served-again) | Not filed yet | |
+| [A storage server killed while it makes a file of a log leaves a volume that is never served again](#a-killed-storage-server-can-leave-a-volume-that-is-never-served-again) | [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448) | Reported on 27 December 2026 |
 
 ## A dead monitor's session can end the next one's
 
