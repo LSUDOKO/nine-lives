@@ -18,7 +18,16 @@ def ask(what):
     return answer.strip()
 
 
+def clock():
+    # The two servers' clocks differ, and drift. By how much is told by these:
+    # the one that was the least time on its way says it best.
+    for _ in range(20):
+        print(json.dumps({"now": time.time()}), flush=True)
+        time.sleep(0.01)
+
+
 def end(**more):
+    clock()
     print(json.dumps(more), flush=True)
     sys.exit()
 
@@ -26,11 +35,7 @@ def end(**more):
 before, asked, slow, buckets = json.loads(ask("all")), 1, [], {}
 began, broken = time.time(), None
 print(json.dumps({"began": began}), flush=True)
-# The two servers' clocks differ. By how much is told by these: the one that
-# was the least time on its way says it best.
-for _ in range(20):
-    print(json.dumps({"now": time.time()}), flush=True)
-    time.sleep(0.01)
+clock()
 try:
     while (now := time.time()) - began < seconds and not os.path.exists("/tmp/enough"):
         asked += 1

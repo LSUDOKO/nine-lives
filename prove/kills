@@ -14,7 +14,7 @@ the machine lost, which is to be nothing, and exits with 1 if it was more.
     young    the monitor, and then the new monitor within 3 ms of having the machine
     both     keeper and monitor at once, which is to end the machine
 """
-import argparse, json, os, random, signal, subprocess, sys, time
+import argparse, json, os, random, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 from lab import alive, here, keepers, lives, pair, vx
@@ -103,7 +103,9 @@ def main():
     if not first:
         sys.exit("the asking machine did not reach the other")
     began = json.loads(first)["began"]
-    began += min(time.time() - json.loads(client.stdout.readline())["now"] for _ in range(20))
+    apart = lambda: min(time.time() - json.loads(client.stdout.readline())["now"] for _ in range(20))
+    early = apart()
+    began += early
     killed, lost = [], None
     time.sleep(1)
     for number in range(given.kills):
@@ -131,12 +133,15 @@ def main():
     # The client asks until the last kill is over, and a second longer.
     time.sleep(1)
     vx("machine", "exec", asks, "--", "touch", "/tmp/enough")
+    hung = threading.Timer(120, client.kill)
+    hung.start()
     try:
-        said = client.communicate(timeout=120)[0].strip().splitlines()
-        client_said = json.loads(said[-1]) if said else {"broken": "it said nothing"}
-    except subprocess.TimeoutExpired:
-        client.kill()
-        client_said = {"broken": "it hung"}
+        drift = (apart() - early) / (time.time() - began)
+        client_said = json.loads(client.stdout.readline())
+        client_said["slow"] = [[round(at * (1 + drift), 1), took] for at, took in client_said["slow"]]
+    except json.JSONDecodeError:
+        client_said = {"broken": "it hung, or said nothing"}
+    hung.cancel()
     phase = json.loads(vx("machine", "get", machine, "--json")).get("phase")
 
     # What the other machine noticed of each kill: its slowest answer of those it
