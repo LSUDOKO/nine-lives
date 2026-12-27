@@ -243,7 +243,7 @@ const border = { type: "solid", pt: 1, color: T.dk1 };
   const rows = [
     ["An interrupt raised while its vector is masked is lost", "A guest moves interrupts. It needs no death", "#2419  confirmed, fix to come", AMBER],
     ["An NMI that KVM reports as an exception cannot be set again", "Intel under Hyper-V, at an NMI that was cut short", "#2422  confirmed, fix merged", EMBER],
-    ["A dead monitor's storage session deletes the next one's socket", "A machine starts again within milliseconds", "#2421  being checked, patch offered", ASH],
+    ["A dead monitor's storage session can delete the next one's socket", "A machine starts again within milliseconds", "#2421  being checked, patch offered", ASH],
     ["A killed storage server leaves a volume that is never served again", "The server dies between two calls", "#2448  confirmed, fix merged", EMBER],
   ];
   s.addTable([[head("FAULT"), head("SHOWS WHEN"), head("UPSTREAM")]].concat(rows.map(([a, b, c, colour]) => [cell(a, { bold: true }), cell(b, { color: ASH }), cell(c, { color: colour, bold: true })])),
@@ -272,16 +272,17 @@ const border = { type: "solid", pt: 1, color: T.dk1 };
 {
   const s = slide("Where it stands among prior work", "Others recover a failed hypervisor or kernel, or replace a monitor that is alive and takes part. A search of some hours found none that brings a userspace monitor back in place after it died without warning. That is no proof that there is none.");
   const rows = [
-    ["ReHype, and Zhou and Tamir (Xen)", "hypervisor", "yes", "no"],
-    ["Otherworld", "OS kernel", "yes", "no"],
-    ["Remus", "host, with a second host", "yes", "no"],
-    ["Orthus, QEMU CPR, Cloud Hypervisor", "userspace monitor", "no", "yes"],
-    ["Host updates, HyperFresh, HyperTP, Linux LUO", "kernel or hypervisor", "no", "yes"],
+    ["ReHype, and Zhou and Tamir (Xen)", "hypervisor", "yes"],
+    ["Otherworld", "OS kernel", "yes"],
+    ["Remus", "host, with a second host", "yes"],
+    ["Orthus", "KVM module and monitor", "no"],
+    ["QEMU CPR, Cloud Hypervisor", "userspace monitor", "no"],
+    ["Host updates, HyperFresh, HyperTP, Linux LUO", "kernel or hypervisor", "no"],
   ];
   const body = rows.map((r) => r.map((v, n) => cell(v, n ? { color: ASH, align: n > 1 ? "center" : "left" } : {})));
-  body.push(["Nine Lives", "userspace monitor", "yes", "no"].map((v, n) => cell(v, { bold: true, fill: { color: OXBLOOD }, align: n > 1 ? "center" : "left" })));
-  s.addTable([[head("SYSTEM"), head("WHAT FAILS OR IS REPLACED"), head("WITHOUT WARNING"), head("OLD ONE TAKES PART")]].concat(body),
-    { x: 0.6, y: 1.6, w: 12.13, colW: [4.9, 3.43, 1.9, 1.9], rowH: [0.4, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62], border, objectName: "Prior work" });
+  body.push(["Nine Lives", "userspace monitor", "yes"].map((v, n) => cell(v, { bold: true, fill: { color: OXBLOOD }, align: n > 1 ? "center" : "left" })));
+  s.addTable([[head("SYSTEM"), head("WHAT FAILS OR IS REPLACED"), head("WITHOUT WARNING")]].concat(body),
+    { x: 0.6, y: 1.6, w: 12.13, colW: [5.6, 4.23, 2.3], rowH: [0.4, 0.56, 0.56, 0.56, 0.56, 0.56, 0.56, 0.56], border, objectName: "Prior work" });
   txt(s, "No published work was found that brings a userspace monitor back in place after it died without warning. That is a search of some hours, and no proof that there is none.", { x: 0.6, y: 6.05, w: 12.13, h: 0.7, fontSize: 14, color: ASH });
 }
 {

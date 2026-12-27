@@ -200,9 +200,7 @@ The exit numbers are examples.}\label{fig:journal}
 
 \subsection{The journal}\label{sec:journal}
 
-What the guest told its devices (the addresses of the rings, the features it accepted, the interrupt vectors, the PCI window) is in the
-monitor's memory, which the keeper shares. But the keeper cannot read the device models' own structures: a thread may have died in the
-middle of changing one. So every device writes what it was told to a \emph{journal}, before the guest goes on from the write that told it.
+What the guest told its devices (the addresses of the rings, the features it accepted, the interrupt vectors, the PCI window) is in the monitor's own memory, in whatever state its threads left it. So every device writes what it was told to a \emph{journal}, before the guest goes on from the write that told it.
 
 A part of the journal has two pages and a selector (Figure~\ref{fig:journal}). The new state goes to the page that is not in use, and one
 store of a number puts it in use. A monitor that dies at any instruction leaves each part as it was or as it is, never half of each.
@@ -254,9 +252,8 @@ Figure~\ref{fig:life} shows the states, and these are the steps.
 \item The keeper sees the death. It brings each processor to the boundary of an instruction, reads the registers and the interrupt
 controllers, and joins them with the journal into the very format in which virtax moves a machine to another server.
 \item It closes the disks' sessions, takes the taps from vhost, and starts a new monitor. That one is handed the taps, the regions of
-requests in flight, the socket the worker listens on (patch 0001), and the state, in a file in memory.
-\item The new monitor builds the machine by virtax's own \code{prepare} and \code{restore}. Nothing about restoring a machine was written
-anew.
+requests in flight, the listening socket that the worker connects to (patch 0001), and the state, in a file in memory.
+\item The new monitor builds the machine by virtax's own \code{prepare} and \code{restore}.
 \item One compare-and-swap in that file says whose the machine is. Until then it is the keeper's, which tries another monitor if this one
 fails. After it, the new monitor has a keeper of its own. Only then do the processors run.
 \item The disks follow (\S\ref{sec:disks}).
@@ -266,13 +263,12 @@ A new monitor may fail for a reason that passes, such as a storage server that i
 40~seconds, half a second apart at most, and the machine stands still meanwhile. The worker connects to the same socket as before and finds
 the same machine. An order that it gives in the milliseconds of a takeover can fail and is to be given again.
 
-Because the new monitor makes a new KVM machine and restores into it, the keeper need not stay, and each life starts clean: the checks of
-\S\ref{sec:eval} include that a later life holds no more descriptors than an earlier one.
+Because the new monitor makes a new KVM machine and restores into it, the keeper need not stay. The checks of \S\ref{sec:eval} include that the monitor's descriptors do not grow from life to life.
 
 \subsection{The disks follow the machine}\label{sec:disks}
 
 The storage server may still have requests of the dead monitor's session in hand, and the next session can begin only when that one is
-over. In the slowest takeovers of early runs nearly all of the time was this wait. So the machine runs before its disks are joined
+over. In the slowest takeovers nearly all of the time was this wait. So the machine runs before its disks are joined
 (patch 0010). Only the disk waits: the guest's new requests stay in the queue, which is in the guest's own memory, and a disk that is not
 joined yet says what the guest knew of it. No write of the old session can land over a new one, for the new session begins when the old
 one has ended. A machine's state is never taken, to move or to sleep, while a disk is still to come; what the old session had in hand
@@ -357,9 +353,9 @@ that server} and will differ on hardware of one's own. The results of \S\ref{sec
 27~December 2026~\cite{run}, with the patches released as v0.2.0.
 
 \code{prove/kills} makes two machines. One counts steps in its memory, writes blocks to its disk and reads them back, and answers requests;
-the other asks it over a single TCP connection. Only what holds the first is killed, every 0.4\,s. Each run ends with ten checks, among them:
+the other asks it over a single TCP connection. Only what holds the first is killed, at random intervals of 0.4\,s in the mean (0.7\,s in the second and third rows of Table~\ref{tab:kills}). Each run ends with ten checks, among them:
 every kill was survived; the connection held and no answer was lost, repeated or out of order; the count in memory is right; every block
-read back as written; the boot is the same; no monitor hung; and a later life holds no more descriptors than an earlier one.
+read back as written; the boot is the same; no monitor hung; and the monitor's descriptors do not grow from life to life, within a margin of 30.
 
 Two times are reported. The \emph{standstill} is from the kill to the moment the new monitor has the machine. The \emph{client's wait} is
 for the one answer that the kill held up. It is longer: the guest starts in a new KVM machine whose page tables are empty and answers more
@@ -532,8 +528,7 @@ merged; two more windows of the kind were mended\\
 \end{table*}
 
 virtax takes reports and not pull requests from outside, so the two mends for its storage server are offered as patch files with tests that
-fail on virtax 0.1.23 and pass with the patch. Both were tested on a laptop only, not on a running storage server, and an independent
-reading of the first found it right for a killed server but pointed out that after a power loss it can turn a refusal into a truncation.
+fail on virtax 0.1.23 and pass with the patch. Both were tested on a laptop only: the first was not tried on a server that runs, the second not with a monitor that dies with a write in flight. An independent reading of the first found it right for a killed server but pointed out that after a power loss it can turn a refusal into a truncation.
 These limits are written beside the patches.
 
 The first fault deserves a note on evidence. \code{prove/shrink} resized machines and killed nothing: with virtax's own monitor one machine
@@ -546,8 +541,7 @@ The committed runs hold 14,268 deaths on the patched monitor, from the first bui
 miscounted its lives. Table~\ref{tab:failed} lists what went wrong and what it mended; the data of each run is kept. Three lessons stand out.
 
 \emph{Random kills are not enough.} Release v0.1.1 passed thousands of kills with two holes in it, which only reading the code found: a part
-of the journal written eight times in one exit forgot the other processors, and a crash waited for its core dump. That is why the 26 places
-exist, and they found the next fault within one run.
+of the journal written eight times in one exit forgot the other processors, and a crash waited for its core dump. That is why the 26 places exist, and they found a fault that the kills had not.
 
 \emph{The slow path is somebody else's.} In the slowest takeovers nearly all of the time was the storage server's, ending the old session,
 and the kernel's own notice of a death comes milliseconds late. Both were designed around rather than tuned.
@@ -621,21 +615,23 @@ journals what virtio devices were told across the monitor's own death.
 \begin{table}[t]
 \caption{Nine Lives beside the closest systems.}\label{tab:related}
 \footnotesize
-\begin{tabularx}{\linewidth}{@{}L>{\RaggedRight}p{19mm}>{\centering\arraybackslash}p{12mm}>{\centering\arraybackslash}p{14mm}@{}}
+\begin{tabularx}{\linewidth}{@{}L>{\RaggedRight}p{27mm}>{\centering\arraybackslash}p{13mm}@{}}
 \toprule
-System & What fails or is replaced & Without warning & Old one takes part\\
+System & What fails or is replaced & Without warning\\
 \midrule
-ReHype~\cite{rehype}, Zhou and Tamir~\cite{zhou} & hypervisor & yes & no\\
+ReHype~\cite{rehype}, Zhou and Tamir~\cite{zhou} & hypervisor & yes\\
 \addlinespace
-Otherworld~\cite{otherworld} & OS kernel & yes & no\\
+Otherworld~\cite{otherworld} & OS kernel & yes\\
 \addlinespace
-Remus~\cite{remus} & host (needs a second) & yes & no\\
+Remus~\cite{remus} & host, with a second host & yes\\
 \addlinespace
-Orthus~\cite{orthus}, QEMU CPR~\cite{cpr}, Cloud Hypervisor~\cite{chlive} & userspace monitor & no & yes\\
+Orthus~\cite{orthus} & KVM module and monitor & no\\
 \addlinespace
-Host updates~\cite{vmphu}, HyperFresh~\cite{hyperfresh}, HyperTP~\cite{hypertp}, LUO~\cite{luo} & kernel or hypervisor & no & yes\\
+QEMU CPR~\cite{cpr}, Cloud Hypervisor~\cite{chlive} & userspace monitor & no\\
 \addlinespace
-\textbf{Nine Lives} & userspace monitor & \textbf{yes} & \textbf{no}\\
+Host updates~\cite{vmphu}, HyperFresh~\cite{hyperfresh}, HyperTP~\cite{hypertp}, LUO~\cite{luo} & kernel or hypervisor & no\\
+\addlinespace
+\textbf{Nine Lives} & userspace monitor & \textbf{yes}\\
 \bottomrule
 \end{tabularx}
 \end{table}

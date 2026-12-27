@@ -111,7 +111,7 @@ def architecture():
     b += box(216, 238, 152, 76, "Guest memory", ["virtax's host module", "holds it by name"], "kernel")
     b += box(396, 238, 156, 76, "Tap queues", ["packets on their way,", "vhost"], "kernel")
     b += box(660, 238, 160, 76, "Storage server", ["a process of its own:", "disks, writes in flight"])
-    b += swatches([("outlives the monitor", P["accent"], P["accent_tint"], False), ("a process", P["ink"], P["paper"], False),
+    b += swatches([("outlives the monitor", P["accent"], P["accent_tint"], False), ("a process, or its memory", P["ink"], P["paper"], False),
                    ("held by the kernel", P["muted"], P["paper"], False), ("started after a death", P["muted"], P["paper"], True)], 20, 356)
     return svg("architecture", 840, 372, "What is left when a monitor dies",
                "The monitor, its journal and its keeper share one address space and the descriptors of KVM, guest memory and the taps. "
