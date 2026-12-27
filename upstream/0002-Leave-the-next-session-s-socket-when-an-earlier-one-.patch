@@ -1,0 +1,203 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 17:03:32 +0530
+Subject: [PATCH] Leave the next session's socket when an earlier one ends late
+
+The watcher of a vmm that is gone takes the attachment out of the map and
+only then ends its session. A vmm that attached the same volume in between
+found no earlier attachment to wait for and bound its socket at the same
+path, which is made from the volume's name. The first session's thread, once
+its requests in flight were done, then deleted that path: the socket of the
+new session. The new vmm was refused with "No such file or directory" until
+its patience was over.
+
+A session's thread now deletes the socket only while no later session of the
+volume is in the map. An attach holds the map from before it binds the socket
+until its attachment is in it, so the thread cannot look in between.
+
+The same holds for a volume let go by an order, which takes no part in the
+lock of attach and detach, and for a thread that is left to end by itself
+when its requests take longer than the five seconds it is waited for. That is
+why the watcher does not hold that lock until the thread has ended instead:
+it would cover neither, and one slow write would hold up every other
+volume's attach.
+---
+ worker/storage/src/blocks.rs | 120 ++++++++++++++++++++++++++++++++++-
+ 1 file changed, 117 insertions(+), 3 deletions(-)
+
+diff --git a/worker/storage/src/blocks.rs b/worker/storage/src/blocks.rs
+index f10b2beb1..7c0b71274 100644
+--- a/worker/storage/src/blocks.rs
++++ b/worker/storage/src/blocks.rs
+@@ -442,6 +442,10 @@ impl Blocks {
+             return Err(Cause::LongPath(path.display().to_string()).into());
+         }
+         std::fs::create_dir_all(&self.inner.vhost).map_err(io)?;
++        let held = disk.held();
++        // Held from the bind until this attachment is in the map, where the
++        // thread of an earlier one looks before it deletes the socket.
++        let mut attached = locked(&self.inner.attached);
+         match std::fs::remove_file(&path) {
+             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                 return Err(io(error));
+@@ -457,7 +461,6 @@ impl Blocks {
+             channel: vhost::Channel::default(),
+             mapped: Arc::new(vhost::Mapped::of_volume(self.inner.landing_of(&volume))),
+         });
+-        let held = disk.held();
+         let serving = Serving {
+             inner: self.inner.clone(),
+             volume: volume.clone(),
+@@ -474,7 +477,7 @@ impl Blocks {
+             .spawn(move || serving.run())
+             .map_err(io)?;
+         let watcher = watch(self.inner.clone(), volume.clone(), generation, process);
+-        locked(&self.inner.attached).insert(
++        attached.insert(
+             volume.clone(),
+             Attachment {
+                 pid,
+@@ -487,6 +490,7 @@ impl Blocks {
+                 watcher: Some(watcher),
+             },
+         );
++        drop(attached);
+         tracing::info!(%volume, %pid, attachment = generation + 1, "attached");
+         self.inner
+             .link
+@@ -600,10 +604,23 @@ impl Serving {
+                 }
+             }
+         }
++        self.remove_socket();
++        drop(self.inner.release(&self.volume, self.generation));
++    }
++
++    /// Deletes the session's socket, unless a later session of the volume has
++    /// begun: the socket at the path is then that one's.
++    fn remove_socket(&self) {
++        let attached = locked(&self.inner.attached);
++        if attached
++            .get(&self.volume)
++            .is_some_and(|attachment| attachment.generation != self.generation)
++        {
++            return;
++        }
+         if let Err(error) = std::fs::remove_file(&self.path) {
+             tracing::warn!(path = %self.path.display(), %error, "cannot remove a volume's socket");
+         }
+-        drop(self.inner.release(&self.volume, self.generation));
+     }
+ 
+     fn accept(&self) -> Option<UnixStream> {
+@@ -758,6 +775,10 @@ impl crate::storage_server::Storage for Blocks {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use crate::engine::{
++        AnyLayer, Asking, Chain, Cluster, LayerName, MemoryLayerName, NoSuchLayer, NoSuchPoint,
++        NoSuchVolume, PointId, PoolFull, PoolName, Segment, Told, Volume,
++    };
+     use crate::storage_server::Storage as _;
+ 
+     /// The pidfd an attachment keeps answers for its own process: alive while
+@@ -838,6 +859,99 @@ mod tests {
+         assert!(engine.warm_volumes().is_ok() && engine.followed_volumes().is_ok());
+     }
+ 
++    /// A cluster whose every volume is one live layer with nothing written.
++    struct Fresh;
++
++    impl Cluster for Fresh {
++        fn volume(
++            &self,
++            volume: &VolumeName,
++        ) -> Result<(Volume, Vec<Segment>), Asking<NoSuchVolume>> {
++            let record = Volume {
++                name: volume.clone(),
++                size: 1 << 20,
++                chain: Chain {
++                    frozen: Vec::new(),
++                    live: Some(LayerName::from(format!("{volume}-live").as_str())),
++                },
++                open: None,
++                left: None,
++            };
++            Ok((record, Vec::new()))
++        }
++
++        fn segment(&self, _: AnyLayer) -> Result<Segment, Asking<PoolFull>> {
++            Err(Asking::No(PoolFull))
++        }
++
++        fn layer(&self, _: &MemoryLayerName) -> Result<Vec<Segment>, Asking<NoSuchLayer>> {
++            Ok(Vec::new())
++        }
++
++        fn state(&self, _: &PointId) -> Result<Vec<Segment>, Asking<NoSuchPoint>> {
++            Ok(Vec::new())
++        }
++
++        fn place(&self, _: &PoolName, _: u64) -> Result<Vec<Segment>, String> {
++            Ok(Vec::new())
++        }
++
++        fn tell(&self, _: Told) {}
++    }
++
++    /// The first session is taken out and ended in the two steps the watcher
++    /// of a gone vmm takes, with another attach between them.
++    #[tokio::test]
++    async fn a_session_that_ends_after_the_next_one_began_leaves_the_next_ones_socket() {
++        let directory = tempfile::tempdir().unwrap();
++        let engine = Engine::new(crate::engine::EngineConfig {
++            node: crate::engine::NodeName::from("worker-test"),
++            local: directory.path().to_path_buf(),
++            pools: HashMap::new(),
++            chunk: crate::engine::CHUNK,
++            segment: crate::engine::SEGMENT,
++            cluster: Arc::new(Fresh),
++            pieces: 4,
++        })
++        .unwrap();
++        let vhost = directory.path().join("vhost");
++        let blocks = Blocks::new(
++            engine,
++            Link::new(),
++            vhost::Watcher::start(Arc::new(Plenty), vhost::BUDGET).unwrap(),
++            vhost.clone(),
++            1,
++        );
++        let pid = Pid(i32::try_from(std::process::id()).unwrap());
++        let volume = VolumeName::from("disk-a");
++        let block = BlockName::from("data");
++        let first = blocks
++            .attach(pid, None, volume.clone(), block.clone())
++            .await
++            .expect("attached");
++        let gone = blocks
++            .inner
++            .release(&volume, first - 1)
++            .expect("the first session has the volume");
++        let second = blocks
++            .attach(pid, None, volume.clone(), block)
++            .await
++            .expect("attached again");
++        gone.end();
++
++        let socket = socket(&vhost, &volume);
++        let connected = UnixStream::connect(&socket);
++        assert!(
++            connected.is_ok(),
++            "the second session is reached at its socket: {connected:?}"
++        );
++        blocks
++            .detach(pid, volume, second)
++            .await
++            .expect("the second session is let go");
++        assert!(!socket.exists(), "a session's own end deletes its socket");
++    }
++
+     #[test]
+     fn a_volume_given_up_after_a_move_is_said_at_info_and_one_dropped_under_a_vmm_warns() {
+         assert_eq!(LetGo::GivenUp.said().0, tracing::Level::INFO);

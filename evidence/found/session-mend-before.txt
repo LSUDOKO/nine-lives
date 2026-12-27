@@ -1,0 +1,19 @@
+# virtax 0.1.23 as it is, with only the test added
+$ cargo test -p virtax-storage --lib a_session_that_ends_after_the_next_one_began
+
+running 1 test
+test blocks::tests::a_session_that_ends_after_the_next_one_began_leaves_the_next_ones_socket ... FAILED
+
+failures:
+
+---- blocks::tests::a_session_that_ends_after_the_next_one_began_leaves_the_next_ones_socket stdout ----
+
+thread 'blocks::tests::a_session_that_ends_after_the_next_one_began_leaves_the_next_ones_socket' (1581484) panicked at worker/storage/src/blocks.rs:927:9:
+the second session is reached at its socket: Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    blocks::tests::a_session_that_ends_after_the_next_one_began_leaves_the_next_ones_socket
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 122 filtered out; finished in 0.02s

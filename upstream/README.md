@@ -1,6 +1,8 @@
-# A mend offered to virtax
+# Mends offered to virtax
 
-Nine Lives does not build what is in this folder. It is a patch for virtax's storage server, which is a program of its own and is taken as virtax ships it. The patch is here because the proofs found the fault, and virtax takes reports and not pull requests from outside ([CONTRIBUTING.md](https://github.com/boxd-sh/virtax/blob/main/CONTRIBUTING.md): "Issues, not pull requests"). The report is [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448), and it points here. virtax confirmed the fault with a test of its own and is writing its own fix, on the same line: a log that was cut short reads as its end, and a machine's own read of a short file stays an error.
+Nine Lives does not build what is in this folder. There are two patches here, each for virtax's storage server, which is a program of its own and is taken as virtax ships it. They are here because the proofs found the faults, and virtax takes reports and not pull requests from outside ([CONTRIBUTING.md](https://github.com/boxd-sh/virtax/blob/main/CONTRIBUTING.md): "Issues, not pull requests"). The report is [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448), and it points here. virtax confirmed the fault with a test of its own and is writing its own fix, on the same line: a log that was cut short reads as its end, and a machine's own read of a short file stays an error.
+
+# 1. A volume that a killed storage server leaves stuck
 
 ## The fault
 
@@ -52,11 +54,46 @@ Someone who had not written the mend read it against every caller of the replay.
 - **No test yet** for a short tail that the pool does not have, for a short file with a later file present, for a file that ends inside a descriptor, or for a sealed layer.
 - **It was not tried on a server that runs.** The proof `prove/kills --target storage` met the fault once in four runs of 60 kills each, so a run with the mend would say little. The tests make the files that a kill leaves.
 
+# 2. A session that ends late deletes the next one's socket
+
+The report is [boxd-sh/virtax#2421](https://github.com/boxd-sh/virtax/issues/2421), which virtax is checking. Nine Lives itself only waits the fault out: a new monitor waits until the old socket is gone. This is a mend at the place of the fault.
+
+## The fault
+
+`worker/storage/src/blocks.rs`. The watcher of a vmm that is gone takes the attachment out of the map and only then ends its session. A vmm that attaches the same volume in between finds no earlier attachment to wait for, and binds its socket at the same path, which is made from the volume's name. The first session's thread, once its requests in flight are done, deletes that path: the socket of the new session. [docs/found.md](../docs/found.md#a-dead-monitors-session-can-end-the-next-ones) has the run that met it, 3 times in 100.
+
+## The mend
+
+[`0002-Leave-the-next-session-s-socket-when-an-earlier-one-.patch`](0002-Leave-the-next-session-s-socket-when-an-earlier-one-.patch), for virtax 0.1.23: some 20 lines in `blocks.rs`, and a test with a small cluster of its own.
+
+A session's thread deletes the socket only while no later session of the volume is in the map. An attach holds the map from before it binds the socket until its attachment is in it, so the thread cannot look in between.
+
+The report had proposed that the watcher hold the lock of attach and detach until the thread has ended. Reading on showed that this would cover less: a volume that is let go by an order takes no part in that lock, a thread whose requests take longer than the five seconds it is waited for ends by itself later, and one slow write would hold up every other volume's attach.
+
+## The test
+
+`a_session_that_ends_after_the_next_one_began_leaves_the_next_ones_socket` takes the watcher's two steps by hand, the release and then the end, with a second attach between them. It needs no sleep and no hook. Then it connects to the second session's socket, detaches, and asks that the socket is gone.
+
+<p align="center">
+  <img src="../docs/media/found/found-session-mend.png" alt="cargo test of the storage server: the test FAILED with 'the second session is reached at its socket: No such file or directory' on virtax 0.1.23 as it is, and passes with the mend" width="100%">
+  <br><sub>The test without the mend and with it, on a laptop. <a href="../evidence/found/session-mend-before.txt">Before</a>, <a href="../evidence/found/session-mend-after.txt">after</a></sub>
+</p>
+
+`cargo fmt --check` and `cargo clippy --all-targets` say nothing, and the eight tests of the server that attach and detach pass.
+
+## What is not known
+
+- It was not tried with a vmm that dies with a write in flight, which is how the run met it. The test makes the order by hand.
+- The three cases beside the watcher's (a volume let go by an order, a thread that outlives its five seconds, and the moment between bind and insert) are covered by reading the code, not by tests.
+- If the later session has left the map again by the time the earlier thread looks, that thread deletes the path, and the later thread finds nothing to delete and says so in the log. No session is harmed by that.
+- An attach that fails after its bind can leave a file behind, as before. The next attach of the volume removes it.
+
 ## To try it
 
 ```
 git clone --depth 1 --branch v0.1.23 https://github.com/boxd-sh/virtax && cd virtax
-git am ../nine-lives/upstream/0001-*.patch
-cargo test --locked -p virtax-storage --test engine restarted::a_disk
-cargo test --locked -p virtax-storage --lib engine::store
+git am ../nine-lives/upstream/*.patch
+cargo test --locked -p virtax-storage --test engine _logs_
+cargo test --locked -p virtax-storage --lib short_local_file
+cargo test --locked -p virtax-storage --lib a_session_that_ends_after_the_next_one_began
 ```

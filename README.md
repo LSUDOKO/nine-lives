@@ -415,7 +415,7 @@ The proofs met four faults that are in virtax itself. All are reported, and virt
 | --- | --- | --- | --- |
 | **An interrupt raised by an eventfd while its vector is masked is lost.** The device can then stay silent | When a guest moves interrupts, as it does when a processor is taken away. It needs no death | Patch [0004](patches/0004-Raise-an-interrupt-that-came-while-its-vector-was-ma.patch), with a unit test that fails without it. It needs `/dev/kvm`, so it is run by hand and not in CI | [#2419](https://github.com/boxd-sh/virtax/issues/2419): **confirmed by virtax**, for the net's data queues and every disk, on x86-64 and arm64. Its fix comes in the next release |
 | **An NMI that KVM says as an exception cannot be set again**: `EINVAL` | On Intel under Hyper-V, when a processor's state is read at an NMI that was cut short | Patch [0005](patches/0005-Take-back-an-NMI-that-KVM-says-as-an-exception.patch), with a unit test | [#2422](https://github.com/boxd-sh/virtax/issues/2422): **confirmed by virtax** against KVM's own code. A hibernation saved at such a moment could not be carried on either. Its fix is merged and comes in the next release |
-| **A dead monitor's storage session can delete the socket of the next one** | When a machine starts again within milliseconds of its monitor's death | A new monitor waits until the old socket is gone. The mend in the storage server is written down | [#2421](https://github.com/boxd-sh/virtax/issues/2421): virtax is checking it |
+| **A dead monitor's storage session can delete the socket of the next one** | When a machine starts again within milliseconds of its monitor's death | A new monitor waits until the old socket is gone. [`upstream/`](upstream) has a mend for the storage server itself, with a test that fails without it | [#2421](https://github.com/boxd-sh/virtax/issues/2421): virtax is checking it |
 | **A storage server that is killed while it makes a file of a log leaves a volume that is never served again** | When the storage server dies between two calls. It needs no monitor to die | Nothing here builds the storage server. [`upstream/`](upstream) has a mend for it with tests, and the proof gives such a file its length by hand | [#2448](https://github.com/boxd-sh/virtax/issues/2448): **confirmed by virtax** with a test of its own. It is fixing it so that a log cut short reads as its end, and is going through the engine's other steps for windows of the same kind |
 
 <details>
@@ -432,6 +432,10 @@ The proofs met four faults that are in virtax itself. All are reported, and virt
 <p align="center">
   <img src="docs/media/found/found-session.png" alt="prove/kills: 100 of 100 kills survived, half within 11.3 ms, the longest 5195.58 ms, and FAIL at no monitor hung" width="100%">
   <br><sub>The session: three takeovers of a hundred waited five seconds for a socket that the old session had deleted. <a href="evidence/found/session.txt">Text</a></sub>
+</p>
+<p align="center">
+  <img src="docs/media/found/found-session-mend.png" alt="cargo test of the storage server: the test FAILED with 'the second session is reached at its socket: No such file or directory' on virtax 0.1.23 as it is, and passes with the mend" width="100%">
+  <br><sub>The mend that is offered for it in <a href="upstream">upstream/</a>: its test without it and with it. <a href="evidence/found/session-mend-before.txt">Before</a>, <a href="evidence/found/session-mend-after.txt">after</a></sub>
 </p>
 <p align="center">
   <img src="docs/media/found/found-segment.png" alt="prove/kills --target storage: 60 of 60 kills survived, every block right, but the disk did not go on after the last kill; the storage server says 21 times that the volume cannot be served" width="100%">
