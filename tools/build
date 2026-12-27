@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds virtax's monitor with Nine Lives from virtax's own source:
-#   tools/build         puts it at out/virtax-vmm
+#   tools/build         puts it at out/virtax-vmm, and at out/virtax-vmm.points
+#                       one that prove/points can have die where it says
 #   tools/build test    runs the monitor's own tests on it as well
 # It needs git, curl, make, gcc, rustup and the headers of a kernel, as virtax
 # itself does. Everything else is fetched into .build/ and checked.
@@ -34,8 +35,14 @@ git -c user.name=nine-lives -c user.email=nine-lives@localhost am -q ../../patch
 export CARGO_TARGET_DIR=$build/target CARGO_INCREMENTAL=0
 export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 export VIRTAX_RELEASE VIRTAX_COMMIT
+cargo build --release --locked --package virtax-vmm --features points
+install -m 755 "$CARGO_TARGET_DIR/release/virtax-vmm" ../../out/virtax-vmm.points
 cargo build --release --locked --package virtax-vmm
 [ "${1:-}" != test ] || cargo test --release --locked --package virtax-vmm --lib
 install -m 755 "$CARGO_TARGET_DIR/release/virtax-vmm" ../../out/virtax-vmm
 cd ../..
-sha256sum out/virtax-vmm
+if grep -q "nine-lives.points" out/virtax-vmm; then
+    echo "the build that runs machines has the proofs' points in it" >&2
+    exit 1
+fi
+sha256sum out/virtax-vmm out/virtax-vmm.points

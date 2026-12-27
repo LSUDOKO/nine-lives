@@ -1,4 +1,13 @@
-# Found in virtax 0.1.22 on the way
+# Found in virtax on the way
+
+Four faults of virtax itself. The proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. The first three are reported, and the fourth is written up to be:
+
+| Fault | Issue | What virtax says, as of 27 December 2026 |
+| --- | --- | --- |
+| [An interrupt that comes while its vector is masked is lost](#an-interrupt-that-comes-while-its-vector-is-masked-is-lost) | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | Confirmed, for the net's data queues and every disk, on x86-64 and arm64. A fix is to come in the next release |
+| [A dead monitor's session can end the next one's](#a-dead-monitors-session-can-end-the-next-ones) | [boxd-sh/virtax#2421](https://github.com/boxd-sh/virtax/issues/2421) | Being checked in `blocks.rs`, also for a machine that virtax itself starts again |
+| [An NMI that KVM gives and does not take back](#an-nmi-that-kvm-gives-and-does-not-take-back) | [boxd-sh/virtax#2422](https://github.com/boxd-sh/virtax/issues/2422) | Confirmed against KVM's own code: a hypervisor under KVM can report such an NMI, a processor never does. The mend here is "KVM's own for that case". virtax adds that a hibernation or a point saved at such a moment by 0.1.22 or 0.1.23 cannot be carried on, and fixed both ends: the fix is merged and comes in the next release |
+| [A storage server killed while it makes a file of a log leaves a volume that is never served again](#a-killed-storage-server-can-leave-a-volume-that-is-never-served-again) | [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448) | Confirmed with a test of virtax's own on its main branch: "Your reading of the cause is right." It is fixing it so that a part of a log that was cut short when its server ended reads as the end of the log, and only there, and is going through the other steps the engine makes on the worker's own disk for windows of the same kind |
 
 ## A dead monitor's session can end the next one's
 
@@ -11,7 +20,7 @@ An `Attach` of the same volume in between finds no earlier attachment, so it doe
 
 It was seen in 3 of 100 takeovers in [run 52014449929](https://github.com/LSUDOKO/nine-lives/actions/runs/52014449929). The storage server's own log has both lines, the new attachment first and the failed removal after it.
 
-From the code there is a second effect, which I have not seen: a write that the old thread still has in flight can land after the new session has served later writes to the same place.
+No write is lost or put over a newer one by it: the storage server counts a volume's writes on their way to the disk across its sessions, and a new session waits until there are none (`Landing` in `vhost/mapped.rs`). An earlier version of this page said otherwise, and was wrong.
 
 In virtax alone this needs a machine started again within milliseconds of its monitor's death, so it is unlikely to be met there. The mend in the storage server would be for `watch()` to hold `changing` from the release to the end of the thread, as `detach` does. Nine Lives changes only the monitor, so it does this instead: a monitor that takes a machine on first waits for the old socket's file to be gone. The old thread deletes it only when nothing is in flight.
 
@@ -38,4 +47,21 @@ It was first seen with kills, in the shapes of [run 52021989330](https://github.
 
 One against none is too few to show the mend by itself, and that the one is this fault is my reading of it: when nothing answers, the proof cannot see whether the count and the disk go on. The test `an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked` does: with KVM's own interrupt controller it fails without the mend and passes with it. It needs `/dev/kvm`, so it is run by hand, as virtax's other tests of that file are.
 
-The mend is that a vector which gets a route again is raised once. Drivers take an interrupt with nothing behind it for none.
+The mend here is that a vector which gets a route again is raised once. Drivers take an interrupt with nothing behind it for none. virtax [will do it more exactly](https://github.com/boxd-sh/virtax/issues/2419): it takes the event away from KVM while the vector is masked, so that what is raised stays counted and is delivered once. With that release this patch is not needed any more.
+
+## A killed storage server can leave a volume that is never served again
+
+`worker/storage/src/engine/store.rs`. This one needs no monitor to die: it is the storage server's own, and showed when `prove/kills --target storage` killed the server together with the monitor.
+
+A live layer's log is cut into files of 64 MiB. `LayerStore::file()` makes such a file with `create(true)`, and gives it its length with `set_len` by a second call. A server that is killed between the two leaves a file of no bytes. The next server takes any file that exists for a whole segment (`has_ordinal`), reads a block from it while it replays the log, and gets `UnexpectedEof`. That error ends `recovered()` before `cut_past` would have given the file its length again. So nothing changes, and every Attach of the volume fails from then on:
+
+```
+a volume cannot be served volume=dsk_104d01b41094e57197c7 cause=reading layer lyr_52afe991379e23948199 locally: failed to fill whole buffer
+```
+
+[Run 52085921755](https://github.com/LSUDOKO/nine-lives/actions/runs/52085921755) met it after 58 kills of the storage server, about 1.5 s apart, under synced writes. The machine lived through all 60 kills, and every block it had read back until then was right. Its disk did not come back after the last two. `evidence/2026-12-27-places/storage-lost-volume.txt` has the storage server's lines.
+
+Nothing that was answered is lost by it, as far as the code says: the write that made the file had no answer yet. But what the pool does not have yet is only in these files, so the layer's folder must not be taken away to get the volume back.
+
+Nine Lives does not build the storage server, so nothing is mended here. The proof does what an operator would: while the server is down it gives a file that is too short its 64 MiB, and keeps each such file and its length in the result (`storage.segments_lengthened`). The mend that the server needs is to take the end of a file for the end of the log while it replays its own log, and to let `cut_past` do the rest. [`upstream/`](../upstream) has it as a patch for virtax 0.1.23, with tests that fail without it, and says what it does not cover.
+

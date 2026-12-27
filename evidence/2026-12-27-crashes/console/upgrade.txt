@@ -1,0 +1,67 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm --back out/virtax-vmm.before --out upgrade.json
+│ Waiting for the disk dsk_7bda480bf1cece1e69bf…
+│ Waiting for the disk dsk_4263aae538e52a905052…
+│ Creating machine mch_232e83abef653ce790de
+│ Creating machine mch_7b12b0af0b89435722b3
+│ Waiting for the disk dsk_77c2509f04d6f4712b94…
+│ Creating machine mch_97b8c09c654475a5c75c
+│ Waiting for the disk dsk_fc8214dc899604f99cd7…
+│ Creating machine mch_0b8f9b02a0211791c9b6
+│ Waiting for the disk dsk_acc0cb0cdbb9d2a2c8f9…
+│ Creating machine mch_364fd6378a47293ac7b9
+│ Waiting for the disk dsk_83feffc271d7859bd62e…
+│ Creating machine mch_4f44e208c2e8ae03ef57
+│ Waiting for the disk dsk_fb94e8fa58fa305ff93d…
+│ Creating machine mch_d89260a08bed2b577000
+$ ninelives install out/virtax-vmm
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew
+mch_232e83abef653ce790de: renewed, stood still for 21.9 ms
+mch_7b12b0af0b89435722b3: renewed, stood still for 27.4 ms
+mch_97b8c09c654475a5c75c: renewed, stood still for 27.4 ms
+mch_0b8f9b02a0211791c9b6: renewed, stood still for 42.4 ms
+mch_364fd6378a47293ac7b9: renewed, stood still for 23.0 ms
+mch_4f44e208c2e8ae03ef57: renewed, stood still for 27.7 ms
+mch_d89260a08bed2b577000: renewed, stood still for 24.9 ms
+$ ninelives status
+MACHINE                   LIFE  MONITOR  KEEPER  LAST DEATH       STOOD STILL  BUILD
+mch_232e83abef653ce790de  2     7661     7708    renewed 0 s ago  21.9 ms      installed
+mch_7b12b0af0b89435722b3  2     7723     7766    renewed 0 s ago  27.4 ms      installed
+mch_97b8c09c654475a5c75c  2     7777     7821    renewed 0 s ago  27.4 ms      installed
+mch_0b8f9b02a0211791c9b6  2     7836     7886    renewed 0 s ago  42.4 ms      installed
+mch_364fd6378a47293ac7b9  2     7887     7936    renewed 0 s ago  23.0 ms      installed
+mch_4f44e208c2e8ae03ef57  2     7937     7981    renewed 0 s ago  27.7 ms      installed
+mch_d89260a08bed2b577000  2     7982     8026    renewed 0 s ago  24.9 ms      installed
+$ ninelives install out/virtax-vmm.before
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew
+mch_232e83abef653ce790de: renewed, stood still for 23.3 ms
+mch_7b12b0af0b89435722b3: renewed, stood still for 17.0 ms
+mch_97b8c09c654475a5c75c: renewed, stood still for 17.8 ms
+mch_0b8f9b02a0211791c9b6: renewed, stood still for 19.5 ms
+mch_364fd6378a47293ac7b9: renewed, stood still for 20.4 ms
+mch_4f44e208c2e8ae03ef57: renewed, stood still for 18.6 ms
+mch_d89260a08bed2b577000: renewed, stood still for 17.6 ms
+$ ninelives install out/virtax-vmm
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew
+mch_232e83abef653ce790de: renewed, stood still for 17.8 ms
+mch_7b12b0af0b89435722b3: renewed, stood still for 19.1 ms
+mch_97b8c09c654475a5c75c: renewed, stood still for 27.2 ms
+mch_0b8f9b02a0211791c9b6: renewed, stood still for 17.2 ms
+mch_364fd6378a47293ac7b9: renewed, stood still for 18.6 ms
+mch_4f44e208c2e8ae03ef57: renewed, stood still for 22.2 ms
+mch_d89260a08bed2b577000: renewed, stood still for 32.4 ms
+$ ninelives install /tmp/tmp1o_8m30i/virtax-vmm
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew
+mch_232e83abef653ce790de: the build that is installed did not take it on, and the one before went on with it after 16.6 ms
+The rest are left as they are.
+$ ninelives install out/virtax-vmm
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+ ok  every machine went on under the new build
+ ok  a machine takes processors under its new monitor
+ ok  none was started again
+ ok  none lost a block of its disk
+ ok  a build that fails is given up at the first machine
+ ok  every machine went back to the build before, and on to the new one again

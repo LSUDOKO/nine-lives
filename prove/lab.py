@@ -7,7 +7,7 @@ RUN = "/run/virtax/vmm"
 
 
 def vx(*words, **more):
-    return subprocess.run(["vx", *words], check=True, text=True, stdout=subprocess.PIPE, **more).stdout
+    return subprocess.run(["vx", *words], check=True, text=True, stdout=subprocess.PIPE, timeout=300, **more).stdout
 
 
 def made(*words):

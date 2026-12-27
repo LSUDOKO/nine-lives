@@ -1,0 +1,557 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 14:38:11 +0530
+Subject: [PATCH 11/11] Have a monitor die at a place that a proof names
+
+Built with the feature points, which no build that runs machines has. A
+proof names one of 26 places between two stores, how often it is to be
+passed first, how long the others go on meanwhile, and the kind of death.
+The machine gets a device that counts, by which it finds out whether each
+thing it did to a device was done once.
+---
+ worker/vmm/Cargo.toml                   |   2 +
+ worker/vmm/proto/virtax/vmm/lives.proto |   2 +
+ worker/vmm/src/lives/book.rs            |   7 +-
+ worker/vmm/src/lives/heir.rs            |   8 +
+ worker/vmm/src/lives/keeper.rs          |   2 +
+ worker/vmm/src/lives/mod.rs             |  20 +++
+ worker/vmm/src/lives/points.rs          | 225 ++++++++++++++++++++++++
+ worker/vmm/src/lives/snapshot.rs        |   4 +
+ worker/vmm/src/orders.rs                |   1 +
+ worker/vmm/src/vm/arch/x86_64/mod.rs    |   6 +
+ worker/vmm/src/vm/mod.rs                |   7 +
+ worker/vmm/src/vm/virtio/vhost_user.rs  |   2 +
+ 12 files changed, 285 insertions(+), 1 deletion(-)
+ create mode 100644 worker/vmm/src/lives/points.rs
+
+diff --git a/worker/vmm/Cargo.toml b/worker/vmm/Cargo.toml
+index c791eaba6..508cda1a4 100644
+--- a/worker/vmm/Cargo.toml
++++ b/worker/vmm/Cargo.toml
+@@ -48,6 +48,8 @@ tonic-prost-build.workspace = true
+ [features]
+ # Hooks only the vmm's own tests turn on: never in a build that runs machines.
+ testing = []
++# Places at which a proof has the monitor die, and a device that counts: never in a build that runs machines.
++points = []
+ 
+ [dev-dependencies]
+ virtax-vmm = { path = ".", features = ["testing"] }
+diff --git a/worker/vmm/proto/virtax/vmm/lives.proto b/worker/vmm/proto/virtax/vmm/lives.proto
+index 64ba20f3e..f6eb8a0f6 100644
+--- a/worker/vmm/proto/virtax/vmm/lives.proto
++++ b/worker/vmm/proto/virtax/vmm/lives.proto
+@@ -48,6 +48,8 @@ message Plugs {
+   uint32 events = 3;
+   // Each processor's flags.
+   repeated uint32 processors = 4;
++  // What the proofs' counting device counted, which no other build has.
++  repeated uint32 counts = 5;
+ }
+ 
+ // A write the machine made that no device had taken when the monitor died.
+diff --git a/worker/vmm/src/lives/book.rs b/worker/vmm/src/lives/book.rs
+index 4285e796d..8c9b34ffa 100644
+--- a/worker/vmm/src/lives/book.rs
++++ b/worker/vmm/src/lives/book.rs
+@@ -25,7 +25,10 @@ pub const ASIDES: usize = DEVICES + SLOTS;
+ /// What hotplug still has to tell the machine of its slots, and of its processors.
+ pub const SLOTS_TOLD: usize = ASIDES + 64;
+ pub const PROCESSORS_TOLD: usize = SLOTS_TOLD + 1;
+-pub const PARTS: usize = PROCESSORS_TOLD + 1;
++/// The counting device of the proofs, where there is one.
++#[cfg(feature = "points")]
++pub const COUNTS: usize = PROCESSORS_TOLD + 1;
++pub const PARTS: usize = PROCESSORS_TOLD + 1 + cfg!(feature = "points") as usize;
+ 
+ #[derive(Default)]
+ struct Page {
+@@ -88,7 +91,9 @@ impl Part {
+                 .encode(&mut page.bytes)
+                 .expect("a Vec grows to hold the message");
+         }
++        super::point("part.written");
+         self.current.store(next, Ordering::Release);
++        super::point("part.in-use");
+     }
+ 
+     /// What was last journaled, and for which exits; nothing where there is
+diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
+index 5c0bff5af..8ae9e1fd9 100644
+--- a/worker/vmm/src/lives/heir.rs
++++ b/worker/vmm/src/lives/heir.rs
+@@ -161,6 +161,7 @@ static PLUGS: Mutex<proto::Plugs> = Mutex::new(proto::Plugs {
+     down: 0,
+     events: 0,
+     processors: Vec::new(),
++    counts: Vec::new(),
+ });
+ static DEATH: Mutex<Option<proto::Death>> = Mutex::new(None);
+ static SAID_IN: OnceLock<std::path::PathBuf> = OnceLock::new();
+@@ -173,6 +174,7 @@ pub fn inherit(descriptor: i32) -> anyhow::Result<proto::Heirloom> {
+     TAKING_ON.store(true, Ordering::Release);
+     UNSETTLED.store(true, Ordering::Release);
+     HEAD_OF_WILL.store(will.head.cast_mut(), Ordering::Release);
++    super::point("heir.started");
+     let mut taps: BTreeMap<String, Vec<File>> = BTreeMap::new();
+     sys::descriptors(|descriptor, target| {
+         if target == b"/dev/net/tun" {
+@@ -199,6 +201,7 @@ pub fn inherit(descriptor: i32) -> anyhow::Result<proto::Heirloom> {
+     lock(&UNSERVED).clone_from(&heirloom.unserved);
+     *lock(&PLUGS) = heirloom.plugs.clone().unwrap_or_default();
+     *lock(&DEATH) = heirloom.deaths.last().copied();
++    super::point("heir.inherited");
+     Ok(heirloom)
+ }
+ 
+@@ -338,7 +341,9 @@ pub fn unserved(buses: &Buses) {
+         } else {
+             &buses.memory
+         };
++        super::point("heir.makes-a-write");
+         bus.write(write.address, &write.data);
++        super::point("heir.made-a-write");
+     }
+     MAKER.store(0, Ordering::SeqCst);
+     making(0);
+@@ -358,6 +363,7 @@ pub fn taken_on() {
+         let _ = keeper::DEATHS.set(earlier.into_iter().chain([death]).collect());
+         death
+     });
++    super::point("heir.remembered");
+     // SAFETY: the page stays mapped for the life of this memory.
+     let taken =
+         unsafe { &*head }
+@@ -368,6 +374,7 @@ pub fn taken_on() {
+         std::process::exit(1);
+     }
+     TAKING_ON.store(false, Ordering::Release);
++    super::point("heir.has-it");
+     lock(&TAPS).clear();
+     if let Some(death) = last {
+         tracing::info!(
+@@ -421,6 +428,7 @@ fn say(machine: &str) {
+     let Some(path) = SAID_IN.get() else {
+         return;
+     };
++    super::point("heir.said");
+     let deaths = keeper::deaths();
+     let said: Vec<String> = deaths
+         .iter()
+diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
+index 6521e21e3..848544c03 100644
+--- a/worker/vmm/src/lives/keeper.rs
++++ b/worker/vmm/src/lives/keeper.rs
+@@ -115,6 +115,8 @@ pub fn enable() -> anyhow::Result<()> {
+     ended_on_purpose()?;
+     super::crash::heed().context("cannot see to it that a crash is a death")?;
+     let _ = PROGRAM.set(program);
++    #[cfg(feature = "points")]
++    super::points::enable();
+     ON.store(true, Ordering::Release);
+     Ok(())
+ }
+diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
+index d8ea629d2..07d6f12fc 100644
+--- a/worker/vmm/src/lives/mod.rs
++++ b/worker/vmm/src/lives/mod.rs
+@@ -16,6 +16,8 @@ mod book;
+ mod crash;
+ mod heir;
+ mod keeper;
++#[cfg(feature = "points")]
++pub mod points;
+ #[cfg(target_arch = "x86_64")]
+ mod snapshot;
+ #[cfg(not(target_arch = "x86_64"))]
+@@ -91,6 +93,17 @@ pub fn listener(
+     Ok(listener)
+ }
+ 
++/// A place at which a proof may have the monitor die: nothing in any other build.
++#[cfg_attr(
++    not(feature = "points"),
++    expect(unused_variables, reason = "it is named for the proofs")
++)]
++#[inline]
++pub fn point(name: &str) {
++    #[cfg(feature = "points")]
++    points::reached(name);
++}
++
+ /// What the keeper needs of a machine besides the journal.
+ struct Machine {
+     vm: Arc<VmFd>,
+@@ -131,7 +144,9 @@ pub fn begin(
+         gate: gate.clone(),
+     });
+     keeper::wanted();
++    point("heir.kept");
+     let before = MACHINE.swap(Box::into_raw(machine), Ordering::AcqRel);
++    point("heir.published");
+     debug_assert!(before.is_null(), "a monitor has one machine at a time");
+     let life = Life(());
+     heir::taken_on();
+@@ -177,6 +192,7 @@ fn ended_by() -> Option<proto::Write> {
+ pub fn answers(value: u64) {
+     if on() {
+         book::answers(value);
++        point("exit.answer");
+     }
+ }
+ 
+@@ -210,15 +226,19 @@ pub fn processors_told(processors: &[u32]) {
+ pub fn serving(id: usize) {
+     if on() {
+         book::begin(id);
++        point("exit.begun");
+     }
+ }
+ 
+ /// The exit is served; `run` is the page that KVM shares of the processor.
+ pub fn served(id: usize, run: &mut kvm_bindings::kvm_run) {
+     if on() {
++        point("exit.done");
+         run.exit_reason = SERVED;
+         std::sync::atomic::compiler_fence(Ordering::Release);
++        point("exit.marked");
+         book::end(id);
++        point("exit.over");
+     }
+ }
+ 
+diff --git a/worker/vmm/src/lives/points.rs b/worker/vmm/src/lives/points.rs
+new file mode 100644
+index 000000000..95b1b42e6
+--- /dev/null
++++ b/worker/vmm/src/lives/points.rs
+@@ -0,0 +1,225 @@
++//! For the proofs, and in no build that runs machines: places in the monitor at
++//! which it can be told to die, and a device by which a machine finds out
++//! whether each thing it did to it was done once.
++//!
++//! A proof kills a monitor from outside at whatever instant it happens to be
++//! in, and may never hit the few instructions between two stores. Here it names
++//! the place, how often it is to be passed first, and the kind of death.
++
++use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, Ordering};
++use std::sync::{Arc, LazyLock, Mutex};
++
++use super::{book, heir, proto, sys};
++use crate::vm::bus::{Device, Shared, lock};
++
++const FILE: &std::ffi::CStr = c"/run/virtax/nine-lives.points";
++const SIZE: usize = 4096;
++/// Where the names are in the file, a line each, for who arms them.
++const NAMES_AT: usize = 1024;
++
++const NAMES: [&str; 26] = [
++    // An exit of a processor's, from its beginning to its end.
++    "exit.begun",
++    "exit.answer",
++    "exit.done",
++    "exit.marked",
++    "exit.over",
++    // A part of the journal, written and put in use.
++    "part.written",
++    "part.in-use",
++    // A processor's exit has a part of the journal, and is not served yet.
++    "count.journaled",
++    "ticket.journaled",
++    // A new monitor, from its start until it has the machine.
++    "heir.started",
++    "heir.inherited",
++    "heir.built",
++    "heir.joined",
++    "heir.set",
++    "heir.journaled",
++    "heir.makes-a-write",
++    "heir.made-a-write",
++    "heir.kept",
++    "heir.published",
++    "heir.remembered",
++    "heir.has-it",
++    "heir.said",
++    "heir.running",
++    "heir.done",
++    // A disk that comes later than its machine.
++    "disk.joined",
++    "disk.started",
++];
++
++/// What the file holds: whoever has it mapped arms a point by a store to `which`.
++#[repr(C)]
++struct Points {
++    /// The monitor that is to die, or 0 for the next that takes a machine on.
++    pid: AtomicU32,
++    /// The point, counted from 1; 0 while none is armed.
++    which: AtomicU32,
++    /// At which time that it is passed.
++    left: AtomicU32,
++    how: AtomicU32,
++    /// How long the thread that is there waits first, in microseconds, while
++    /// the others go on.
++    wait: AtomicU32,
++    /// How many died so.
++    died: AtomicU32,
++    passed: [AtomicU64; NAMES.len()],
++}
++
++static POINTS: AtomicPtr<Points> = AtomicPtr::new(std::ptr::null_mut());
++
++pub fn enable() {
++    // SAFETY: the path is a C string; a new shared mapping of a file that is as long, or none.
++    unsafe {
++        let file = libc::open(
++            FILE.as_ptr(),
++            libc::O_RDWR | libc::O_CREAT | libc::O_CLOEXEC,
++            0o600,
++        );
++        if file < 0 || libc::ftruncate(file, SIZE as i64) < 0 {
++            return;
++        }
++        let at = libc::mmap(
++            std::ptr::null_mut(),
++            SIZE,
++            libc::PROT_READ | libc::PROT_WRITE,
++            libc::MAP_SHARED,
++            file,
++            0,
++        );
++        libc::close(file);
++        if at == libc::MAP_FAILED {
++            return;
++        }
++        let names = NAMES.join("\n");
++        std::ptr::copy_nonoverlapping(names.as_ptr(), at.cast::<u8>().add(NAMES_AT), names.len());
++        POINTS.store(at.cast(), Ordering::Release);
++    }
++}
++
++pub fn reached(name: &str) {
++    // SAFETY: the mapping is never taken away, and all of it is atomic.
++    let Some(points) = (unsafe { POINTS.load(Ordering::Acquire).as_ref() }) else {
++        return;
++    };
++    let Some(at) = NAMES.iter().position(|one| *one == name) else {
++        debug_assert!(false, "{name} is not listed");
++        return;
++    };
++    // SAFETY: getpid has no preconditions.
++    let pid = unsafe { libc::getpid() }.unsigned_abs();
++    let whose = points.pid.load(Ordering::Acquire);
++    if whose != pid && !(whose == 0 && heir::took_over()) {
++        return;
++    }
++    points.passed[at].fetch_add(1, Ordering::Relaxed);
++    if points.which.load(Ordering::Acquire) != at as u32 + 1
++        || points.left.fetch_sub(1, Ordering::AcqRel) != 1
++    {
++        return;
++    }
++    points.which.store(0, Ordering::Release);
++    sys::sleep(i64::from(points.wait.load(Ordering::Relaxed)) * 1000);
++    points.died.fetch_add(1, Ordering::AcqRel);
++    match points.how.load(Ordering::Relaxed) {
++        0 => sys::kill(pid.cast_signed()),
++        // SAFETY: it is to fault.
++        1 => unsafe { std::ptr::with_exposed_provenance_mut::<u8>(0x9).write_volatile(9) },
++        2 => std::process::abort(),
++        _ => panic!("the monitor is to panic at {name}"),
++    }
++    // A death by a signal is not at once.
++    loop {
++        sys::sleep(1_000_000);
++    }
++}
++
++/// The counting device's first port. It has one for each of 32 processors, and
++/// again as many.
++pub const PORT: u64 = 0x5c0;
++pub const PORTS: u64 = 64;
++const EACH: usize = 32;
++
++/// Counts what is done to it. A write to one of the first ports adds one to its
++/// count, whatever is written; a read of it says the count. A read of one of
++/// the others takes a ticket: each is one more than the one before.
++struct Counts([u32; PORTS as usize]);
++
++static COUNTS: LazyLock<Arc<Mutex<Counts>>> =
++    LazyLock::new(|| Arc::new(Mutex::new(Counts([0; PORTS as usize]))));
++
++pub fn device() -> Shared {
++    COUNTS.clone()
++}
++
++/// The counts of the monitor before.
++pub fn go_on(counts: &[u32]) {
++    let mut into = lock(&COUNTS);
++    for (into, count) in into.0.iter_mut().zip(counts) {
++        *into = *count;
++    }
++    into.journal();
++}
++
++impl Counts {
++    fn journal(&self) {
++        if super::on() {
++            let counts = proto::Plugs {
++                counts: self.0.to_vec(),
++                ..Default::default()
++            };
++            // SAFETY: whoever has the device has its lock.
++            unsafe { book::BOOK[book::COUNTS].write(Some(&counts)) };
++        }
++    }
++}
++
++impl Device for Counts {
++    fn read(&mut self, offset: u64, data: &mut [u8]) {
++        let (Some(count), Some(byte)) = (self.0.get_mut(offset as usize), data.first_mut()) else {
++            return;
++        };
++        *byte = *count as u8;
++        if offset as usize >= EACH {
++            *count += 1;
++            super::answers(u64::from(*byte));
++            self.journal();
++            super::point("ticket.journaled");
++        }
++    }
++
++    /// One in two is journaled as often as a reset of a device is.
++    fn write(&mut self, offset: u64, _: &[u8]) {
++        if let Some(count) = self.0[..EACH].get_mut(offset as usize) {
++            *count += 1;
++            for _ in 0..1 + offset % 2 * 20 {
++                self.journal();
++            }
++            super::point("count.journaled");
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn each_is_counted_and_each_ticket_is_another() {
++        let mut counts = Counts([0; PORTS as usize]);
++        let mut byte = [0];
++        for wanted in 1..=3 {
++            counts.write(5, &[7]);
++            counts.read(5, &mut byte);
++            assert_eq!(byte, [wanted]);
++        }
++        counts.write(EACH as u64, &[7]);
++        for wanted in 0..3 {
++            counts.read(EACH as u64, &mut byte);
++            assert_eq!(byte, [wanted]);
++        }
++    }
++}
+diff --git a/worker/vmm/src/lives/snapshot.rs b/worker/vmm/src/lives/snapshot.rs
+index ab522bf60..d2eb0e8c1 100644
+--- a/worker/vmm/src/lives/snapshot.rs
++++ b/worker/vmm/src/lives/snapshot.rs
+@@ -82,6 +82,10 @@ pub fn take(machine: &Machine, envelope: &proto::Envelope) -> anyhow::Result<Sna
+     };
+     let mut plugs = proto::Plugs::decode(read(book::SLOTS_TOLD))?;
+     plugs.processors = proto::Plugs::decode(read(book::PROCESSORS_TOLD))?.processors;
++    #[cfg(feature = "points")]
++    {
++        plugs.counts = proto::Plugs::decode(read(book::COUNTS))?.counts;
++    }
+     if let Some(end) = super::ended_by()
+         && !unserved.contains(&end)
+     {
+diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
+index 13adcc775..a947cfa4a 100644
+--- a/worker/vmm/src/orders.rs
++++ b/worker/vmm/src/orders.rs
+@@ -715,6 +715,7 @@ impl Orders {
+         }))
+         .await
+         .context("the machine cannot be built again")?;
++        crate::lives::point("heir.built");
+         if let Holding::Busy(held) = &mut *lock(&self.shared.holding) {
+             held.boots = boots.saturating_sub(1);
+         }
+diff --git a/worker/vmm/src/vm/arch/x86_64/mod.rs b/worker/vmm/src/vm/arch/x86_64/mod.rs
+index 018e03674..f12ae07a9 100644
+--- a/worker/vmm/src/vm/arch/x86_64/mod.rs
++++ b/worker/vmm/src/vm/arch/x86_64/mod.rs
+@@ -278,6 +278,12 @@ pub fn devices(
+         shared(legacy::Power::new(endings.clone())),
+     );
+     ports.insert(u64::from(layout::CLOCK), 2, clock);
++    #[cfg(feature = "points")]
++    ports.insert(
++        crate::lives::points::PORT,
++        crate::lives::points::PORTS,
++        crate::lives::points::device(),
++    );
+     let (ecam, configuration) = pci::devices(root);
+     ports.insert(u64::from(layout::PCI_PORTS), 8, configuration);
+     memory.insert(layout::ECAM, layout::ECAM_SIZE, ecam);
+diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
+index daedac5d4..6f19125a4 100644
+--- a/worker/vmm/src/vm/mod.rs
++++ b/worker/vmm/src/vm/mod.rs
+@@ -1253,6 +1253,9 @@ impl Built {
+             crate::lives::clock(lock(&clock).index());
+             lock(&root).journal();
+             let plugs = crate::lives::plugs();
++            #[cfg(feature = "points")]
++            crate::lives::points::go_on(&plugs.counts);
++            crate::lives::point("heir.journaled");
+             presence.go_on(&plugs.processors);
+             hotplug.go_on(plugs.up, plugs.down, plugs.events)?;
+             crate::lives::unserved(&buses);
+@@ -1262,6 +1265,7 @@ impl Built {
+                 interrupt.write(1)?;
+             }
+             gate.set(wanted);
++            crate::lives::point("heir.running");
+         }
+         steps.mark("started");
+         if how == How::Carried {
+@@ -1327,6 +1331,7 @@ impl Built {
+         }
+         steps.mark("told");
+         steps.log(how.said());
++        crate::lives::point("heir.done");
+         Ok(Vm {
+             _life: life,
+             paused_us: std::sync::atomic::AtomicU64::new(0),
+@@ -1395,7 +1400,9 @@ impl Prepared {
+             );
+         }
+         self.0.steps.mark("joined");
++        crate::lives::point("heir.joined");
+         self.0.set(state).map_err(NotRestored::Failed)?;
++        crate::lives::point("heir.set");
+         let wanted = match paused {
+             true => Wanted::Pause,
+             false => Wanted::Run,
+diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
+index cb7f8c4fc..f9198e28e 100644
+--- a/worker/vmm/src/vm/virtio/vhost_user.rs
++++ b/worker/vmm/src/vm/virtio/vhost_user.rs
+@@ -603,6 +603,7 @@ impl VhostUserBlock {
+         self.link = Some(link);
+         self.lease = Some(lease);
+         self.in_flight = None;
++        crate::lives::point("disk.joined");
+         Ok(())
+     }
+ 
+@@ -978,6 +979,7 @@ impl Backend for VhostUserBlock {
+         let (Some(before), Some(link)) = (self.before.take(), &self.link) else {
+             return false;
+         };
++        crate::lives::point("disk.started");
+         before.shown.capacity() != link.shown.capacity()
+     }
+ 

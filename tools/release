@@ -1,5 +1,5 @@
 # The release of virtax that the patches are for, and what it is built with.
-VIRTAX_RELEASE=0.1.22
-VIRTAX_COMMIT=16cf28c7007d8668b7bdfad0a0afa0014780e116
+VIRTAX_RELEASE=0.1.23
+VIRTAX_COMMIT=5e2917f343511869346a308d7e0c051f359caeeb
 ZIG=0.17.1
 ZIG_SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a

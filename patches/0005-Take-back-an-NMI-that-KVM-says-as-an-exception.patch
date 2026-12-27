@@ -1,17 +1,15 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 04:58:27 +0530
-Subject: [PATCH] Take back an NMI that KVM says as an exception
+Subject: [PATCH 05/11] Take back an NMI that KVM says as an exception
 
 And say which part of a processor's state a host refuses.
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/src/vm/arch/x86_64/state.rs | 66 ++++++++++++++++++++++----
  1 file changed, 56 insertions(+), 10 deletions(-)
 
 diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
-index 675c733f3..50d56d86e 100644
+index 3a6a1dbc3..42429d702 100644
 --- a/worker/vmm/src/vm/arch/x86_64/state.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/state.rs
 @@ -2,7 +2,7 @@ use anyhow::Context;
@@ -133,6 +131,3 @@ index 675c733f3..50d56d86e 100644
      #[test]
      fn a_feature_the_host_lacks_keeps_the_machine_from_carrying_on() {
          let host = CpuId::from_entries(&[entry(1, 0b0110, 0)]).expect("a CPUID fits");
--- 
-2.56.1
-

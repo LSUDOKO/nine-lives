@@ -1,0 +1,387 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 13:40:47 +0530
+Subject: [PATCH 08/11] End a monitor that crashes at once, and say where it
+ was
+
+The kernel lets nobody hear of a death before it has written the core dump,
+and the machine stood still for as long. None is written now; the signal,
+the instruction and the address are said in the log. A panic of a thread
+that serves the machine ended that thread alone and left a monitor that
+lived, with a processor that did not run. It ends the monitor now, whose
+keeper takes over.
+---
+ worker/vmm/src/lives/crash.rs  | 255 +++++++++++++++++++++++++++++++++
+ worker/vmm/src/lives/heir.rs   |  12 ++
+ worker/vmm/src/lives/keeper.rs |   1 +
+ worker/vmm/src/lives/mod.rs    |  12 +-
+ worker/vmm/src/orders.rs       |   3 +
+ 5 files changed, 281 insertions(+), 2 deletions(-)
+ create mode 100644 worker/vmm/src/lives/crash.rs
+
+diff --git a/worker/vmm/src/lives/crash.rs b/worker/vmm/src/lives/crash.rs
+new file mode 100644
+index 000000000..b998f66ae
+--- /dev/null
++++ b/worker/vmm/src/lives/crash.rs
+@@ -0,0 +1,255 @@
++//! A monitor that crashes is a monitor that dies: at once, and with a word of
++//! where. Two things would stand in the way.
++//!
++//! The kernel writes a core dump before it lets go of a process, and nobody
++//! hears of the death until the last byte of it: the machine would stand still
++//! for that long. So none is written, and what a dump would first be looked at
++//! for is said in the log.
++//!
++//! And a panic ends the thread it is in, no more. Of a processor's thread that
++//! leaves a machine that hangs, with a monitor that lives, so that its keeper
++//! sleeps on. A panic of a thread that serves the machine ends the monitor.
++
++use std::sync::atomic::{AtomicU64, Ordering};
++
++use super::{MACHINE, sys};
++
++/// The signals by which the kernel or the program itself says that it is broken.
++pub const SIGNALS: [libc::c_int; 5] = [
++    libc::SIGSEGV,
++    libc::SIGBUS,
++    libc::SIGILL,
++    libc::SIGFPE,
++    libc::SIGABRT,
++];
++
++static BEFORE: [AtomicU64; SIGNALS.len()] = [const { AtomicU64::new(0) }; SIGNALS.len()];
++
++unsafe extern "C" {
++    /// The first byte of the program as it is mapped, which the linker names.
++    static __ehdr_start: u8;
++    /// The first byte after it.
++    static _end: u8;
++}
++
++pub fn heed() -> std::io::Result<()> {
++    dump_nothing()?;
++    for (before, signal) in BEFORE.iter().zip(SIGNALS) {
++        // SAFETY: a zeroed sigaction is valid; both live through the calls, and the handler does only what one may.
++        unsafe {
++            let mut action: libc::sigaction = std::mem::zeroed();
++            if libc::sigaction(signal, std::ptr::null(), &raw mut action) < 0 {
++                return Err(std::io::Error::last_os_error());
++            }
++            before.store(action.sa_sigaction as u64, Ordering::Relaxed);
++            action.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
++            action.sa_sigaction = crashed as *const () as usize;
++            if libc::sigaction(signal, &raw const action, std::ptr::null_mut()) < 0 {
++                return Err(std::io::Error::last_os_error());
++            }
++        }
++    }
++    let before = std::panic::take_hook();
++    std::panic::set_hook(Box::new(move |panic| {
++        before(panic);
++        if ends_with_a_panic() {
++            sys::say("virtax-vmm: a thread that serves the machine panicked: the monitor ends\n");
++            std::process::abort();
++        }
++    }));
++    Ok(())
++}
++
++/// A limit of 1 is the one by which the kernel leaves a dump out altogether,
++/// also where it would hand it to a program.
++fn dump_nothing() -> std::io::Result<()> {
++    let mut limit = libc::rlimit {
++        rlim_cur: 0,
++        rlim_max: 0,
++    };
++    // SAFETY: both calls are given a whole limit.
++    unsafe {
++        if libc::getrlimit(libc::RLIMIT_CORE, &raw mut limit) < 0 {
++            return Err(std::io::Error::last_os_error());
++        }
++        // Who may not raise a limit of 0 keeps it: only a dump into a program is left then.
++        for most in [limit.rlim_max.max(1), limit.rlim_max] {
++            limit.rlim_cur = most.min(1);
++            limit.rlim_max = most;
++            if libc::setrlimit(libc::RLIMIT_CORE, &raw const limit) == 0 {
++                return Ok(());
++            }
++        }
++    }
++    Err(std::io::Error::last_os_error())
++}
++
++/// Whether the thread that panicked is one that the machine needs. An order is
++/// served on the runtime, which answers it with the failure and goes on. Not so
++/// the order by which the machine goes on: until that is done every panic ends
++/// the monitor, there and then, before anything that its keeper shares is closed.
++fn ends_with_a_panic() -> bool {
++    super::heir::unsettled()
++        || (!MACHINE.load(Ordering::Acquire).is_null()
++            && tokio::runtime::Handle::try_current().is_err())
++}
++
++/// Says where, and has the signal do what it did before: the instruction is
++/// made again. A signal that was sent does not come again by itself.
++extern "C" fn crashed(signal: libc::c_int, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
++    // SAFETY: the kernel gives a handler of three arguments both.
++    let (sent, address, at) = unsafe {
++        let info = &*info;
++        (
++            info.si_code <= 0,
++            info.si_addr().addr(),
++            instruction(context),
++        )
++    };
++    let program = (&raw const __ehdr_start).addr()..(&raw const _end).addr();
++    let mut line = Line::new();
++    line.text("virtax-vmm: the monitor crashes: signal ");
++    line.number(signal.unsigned_abs() as usize, 10);
++    if sent {
++        line.text(", which was sent");
++    } else {
++        if program.contains(&at) {
++            line.text(" at virtax-vmm+0x");
++            line.number(at - program.start, 16);
++        } else {
++            line.text(" in a library, at 0x");
++            line.number(at, 16);
++        }
++        line.text(", address 0x");
++        line.number(address, 16);
++    }
++    line.text("\n");
++    sys::say(line.said());
++    let before = SIGNALS
++        .iter()
++        .position(|one| *one == signal)
++        .map_or(libc::SIG_DFL, |at| {
++            BEFORE[at].load(Ordering::Relaxed) as usize
++        });
++    // SAFETY: a zeroed sigaction with a handler that was there before, or the default.
++    unsafe {
++        let mut action: libc::sigaction = std::mem::zeroed();
++        if before > 1 && !sent {
++            action.sa_sigaction = before;
++            action.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
++        }
++        libc::sigaction(signal, &raw const action, std::ptr::null_mut());
++        if sent {
++            // It is blocked until this handler returns.
++            libc::raise(signal);
++        }
++    }
++}
++
++/// Where the processor was.
++#[cfg(target_arch = "x86_64")]
++unsafe fn instruction(context: *mut libc::c_void) -> usize {
++    // SAFETY: the third argument of a handler is this.
++    let context = unsafe { &*context.cast::<libc::ucontext_t>() };
++    context.uc_mcontext.gregs[libc::REG_RIP as usize] as usize
++}
++
++#[cfg(not(target_arch = "x86_64"))]
++unsafe fn instruction(_: *mut libc::c_void) -> usize {
++    0
++}
++
++/// A line that is written without the allocator, which may be what is broken.
++struct Line {
++    bytes: [u8; 128],
++    length: usize,
++}
++
++impl Line {
++    fn new() -> Self {
++        Self {
++            bytes: [0; 128],
++            length: 0,
++        }
++    }
++
++    fn text(&mut self, text: &str) {
++        for byte in text.bytes() {
++            if let Some(at) = self.bytes.get_mut(self.length) {
++                *at = byte;
++                self.length += 1;
++            }
++        }
++    }
++
++    fn number(&mut self, number: usize, base: usize) {
++        if number >= base {
++            self.number(number / base, base);
++        }
++        let digit = b"0123456789abcdef"[number % base];
++        self.text(std::str::from_utf8(&[digit]).unwrap_or(""));
++    }
++
++    fn said(&self) -> &str {
++        std::str::from_utf8(&self.bytes[..self.length]).unwrap_or("")
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// Runs `crash` in a process of its own, and answers what it ended by and
++    /// what it said.
++    fn ends(crash: impl FnOnce()) -> (libc::c_int, String) {
++        use std::io::Read;
++        use std::os::fd::AsRawFd;
++        let (mut said, says) = std::io::pipe().unwrap();
++        // SAFETY: the child does what a crash does and is gone; it takes no lock that this process's other threads may hold but the standard error's, which a panic says through.
++        unsafe {
++            let child = libc::fork();
++            if child == 0 {
++                libc::dup2(says.as_raw_fd(), 2);
++                heed().unwrap();
++                crash();
++                libc::_exit(0);
++            }
++            drop(says);
++            let mut text = String::new();
++            said.read_to_string(&mut text).unwrap();
++            let mut status = 0;
++            libc::waitpid(child, &raw mut status, 0);
++            assert!(!libc::WCOREDUMP(status), "{text}");
++            (libc::WTERMSIG(status), text)
++        }
++    }
++
++    #[test]
++    fn a_crash_is_said_and_leaves_no_dump() {
++        // SAFETY: it is to fault.
++        let (signal, said) =
++            ends(|| unsafe { std::ptr::with_exposed_provenance_mut::<u8>(0x42).write_volatile(1) });
++        assert_eq!(signal, libc::SIGSEGV);
++        assert!(said.contains("signal 11 at virtax-vmm+0x"), "{said}");
++        assert!(said.contains("address 0x42\n"), "{said}");
++        let (signal, said) = ends(|| std::process::abort());
++        assert_eq!(signal, libc::SIGABRT);
++        assert!(said.contains("signal 6, which was sent"), "{said}");
++        // SAFETY: kill and getpid have no preconditions.
++        let (signal, said) = ends(|| unsafe {
++            libc::kill(libc::getpid(), libc::SIGSEGV);
++        });
++        assert_eq!(signal, libc::SIGSEGV, "sent once is enough: {said}");
++    }
++
++    #[test]
++    fn numbers_are_said_whole() {
++        let mut line = Line::new();
++        line.number(0, 16);
++        line.text(" ");
++        line.number(usize::MAX, 16);
++        line.text(" ");
++        line.number(1090, 10);
++        assert_eq!(line.said(), "0 ffffffffffffffff 1090");
++    }
++}
+diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
+index a2f12f51e..9f4837c0a 100644
+--- a/worker/vmm/src/lives/heir.rs
++++ b/worker/vmm/src/lives/heir.rs
+@@ -133,6 +133,8 @@ impl Will {
+ /// its own.
+ static HEAD_OF_WILL: AtomicPtr<Head> = AtomicPtr::new(std::ptr::null_mut());
+ static TAKING_ON: AtomicBool = AtomicBool::new(false);
++/// From the start of a new monitor until the machine goes on under it.
++static UNSETTLED: AtomicBool = AtomicBool::new(false);
+ pub static OWN: AtomicI32 = AtomicI32::new(0);
+ 
+ static TAPS: Mutex<BTreeMap<String, Vec<File>>> = Mutex::new(BTreeMap::new());
+@@ -153,6 +155,7 @@ pub fn inherit(descriptor: i32) -> anyhow::Result<proto::Heirloom> {
+     let will = Will::open(unsafe { OwnedFd::from_raw_fd(descriptor) })?;
+     let heirloom = will.read()?;
+     TAKING_ON.store(true, Ordering::Release);
++    UNSETTLED.store(true, Ordering::Release);
+     HEAD_OF_WILL.store(will.head.cast_mut(), Ordering::Release);
+     let mut taps: BTreeMap<String, Vec<File>> = BTreeMap::new();
+     sys::descriptors(|descriptor, target| {
+@@ -192,6 +195,15 @@ pub fn taking_on() -> bool {
+     TAKING_ON.load(Ordering::Acquire)
+ }
+ 
++pub fn unsettled() -> bool {
++    UNSETTLED.load(Ordering::Acquire)
++}
++
++/// All that it took to have the machine go on is done.
++pub fn settled() {
++    UNSETTLED.store(false, Ordering::Release);
++}
++
+ /// Whether the machine is this monitor's: until it takes it on, it is the
+ /// keeper's that started it.
+ pub fn is_ours() -> bool {
+diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
+index 226bfd3f0..efe798f9f 100644
+--- a/worker/vmm/src/lives/keeper.rs
++++ b/worker/vmm/src/lives/keeper.rs
+@@ -110,6 +110,7 @@ pub fn enable() -> anyhow::Result<()> {
+     );
+     MONITOR.store(i32::try_from(monitor)?, Ordering::Release);
+     ended_on_purpose()?;
++    super::crash::heed().context("cannot see to it that a crash is a death")?;
+     let _ = PROGRAM.set(program);
+     ON.store(true, Ordering::Release);
+     Ok(())
+diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
+index 51d738ff6..2c7782ca2 100644
+--- a/worker/vmm/src/lives/mod.rs
++++ b/worker/vmm/src/lives/mod.rs
+@@ -13,6 +13,7 @@
+ 
+ pub mod alloc;
+ mod book;
++mod crash;
+ mod heir;
+ mod keeper;
+ #[cfg(target_arch = "x86_64")]
+@@ -38,7 +39,7 @@ use crate::proto::saved;
+ use crate::vm::arch;
+ use crate::vm::vcpu::{Gate, Vcpu};
+ pub use book::Aside;
+-pub use heir::{inherit, plugs, region, remember, taking_on, taps, unserved};
++pub use heir::{inherit, plugs, region, remember, settled, taking_on, taps, unserved};
+ pub use keeper::enable;
+ 
+ /// What an exit is marked as once it is served: no reason KVM ever gives.
+@@ -129,12 +130,19 @@ pub fn begin(
+     keeper::wanted();
+     let before = MACHINE.swap(Box::into_raw(machine), Ordering::AcqRel);
+     debug_assert!(before.is_null(), "a monitor has one machine at a time");
++    let life = Life(());
+     heir::taken_on();
+-    Ok(Some(Life(())))
++    Ok(Some(life))
+ }
+ 
+ impl Drop for Life {
+     fn drop(&mut self) {
++        if heir::unsettled() && !OVER.load(Ordering::Acquire) {
++            // The order by which the machine was to go on failed after it was
++            // this monitor's: the machine is whole still, and another takes it.
++            sys::say("virtax-vmm: the machine cannot go on under this monitor: it ends\n");
++            std::process::abort();
++        }
+         ENDED_BY.store(0, Ordering::SeqCst);
+         let machine = MACHINE.swap(std::ptr::null_mut(), Ordering::AcqRel);
+         if !machine.is_null() {
+diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
+index 5a580bb00..13adcc775 100644
+--- a/worker/vmm/src/orders.rs
++++ b/worker/vmm/src/orders.rs
+@@ -1413,6 +1413,9 @@ impl vmm_server::Vmm for Orders {
+             };
+             let reply = busy(held);
+             shared.publish(&holding);
++            // While this holds the machine: one that ends itself by a write
++            // it had made before is ended, and not taken for one that failed.
++            crate::lives::settled();
+             tracing::info!(
+                 took_us = began.elapsed().as_micros(),
+                 paused,

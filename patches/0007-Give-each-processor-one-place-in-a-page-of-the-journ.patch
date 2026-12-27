@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 13:28:07 +0530
+Subject: [PATCH 07/11] Give each processor one place in a page of the journal
+
+An exit that wrote one part of the journal eight times, as a reset of a
+device does, took all eight places, and the exits of other processors that
+waited on the same part were forgotten. Had the monitor died then, the next
+one would have made those writes a second time. A page now names each
+processor's exit once, however many processors there are.
+---
+ worker/vmm/src/lives/book.rs | 74 +++++++++++++++++++++++++++++-------
+ 1 file changed, 60 insertions(+), 14 deletions(-)
+
+diff --git a/worker/vmm/src/lives/book.rs b/worker/vmm/src/lives/book.rs
+index ca8c80a98..4285e796d 100644
+--- a/worker/vmm/src/lives/book.rs
++++ b/worker/vmm/src/lives/book.rs
+@@ -31,7 +31,8 @@ pub const PARTS: usize = PROCESSORS_TOLD + 1;
+ struct Page {
+     /// The exits it was written for that are not served yet: a later write of
+     /// the part, by another thread, does not take back what this one says.
+-    by: [u64; 8],
++    /// Each processor has one at most, however often it writes the part.
++    by: Vec<u64>,
+     bytes: Vec<u8>,
+ }
+ 
+@@ -47,7 +48,7 @@ unsafe impl Sync for Part {}
+ impl Part {
+     pub const fn new() -> Self {
+         const EMPTY: Page = Page {
+-            by: [0; 8],
++            by: Vec::new(),
+             bytes: Vec::new(),
+         };
+         Self {
+@@ -67,19 +68,20 @@ impl Part {
+         } else {
+             1
+         };
++        let serving = SERVING.get();
+         // SAFETY: only this thread writes the part, as the caller answers for, and it is not at it.
+         let waiting = unsafe { self.read() }.0;
+         // SAFETY: this page is not in use, and the caller keeps every other writer away.
+         let page = unsafe { &mut *self.pages[usize::from(next - 1)].get() };
+-        page.by = [0; 8];
+-        for (slot, exit) in page.by.iter_mut().zip(
+-            [SERVING.get()]
+-                .into_iter()
+-                .chain(waiting)
++        page.by.clear();
++        page.by.extend(
++            waiting
++                .iter()
++                .copied()
++                .filter(|exit| *exit != serving)
++                .chain([serving])
+                 .filter(|exit| waits(*exit)),
+-        ) {
+-            *slot = exit;
+-        }
++        );
+         page.bytes.clear();
+         if let Some(message) = message {
+             message
+@@ -94,13 +96,13 @@ impl Part {
+     ///
+     /// # Safety
+     /// Nothing writes the part any more.
+-    pub unsafe fn read(&self) -> ([u64; 8], &[u8]) {
++    pub unsafe fn read(&self) -> (&[u64], &[u8]) {
+         match self.current.load(Ordering::Acquire) {
+-            0 => ([0; 8], &[]),
++            0 => (&[], &[]),
+             page => {
+                 // SAFETY: as the caller answers for.
+                 let page = unsafe { &*self.pages[usize::from(page - 1)].get() };
+-                (page.by, &page.bytes)
++                (&page.by, &page.bytes)
+             }
+         }
+     }
+@@ -264,7 +266,7 @@ mod tests {
+         let part = Part::new();
+         // SAFETY: only this test has the part.
+         unsafe {
+-            assert_eq!(part.read(), ([0; 8], &[][..]));
++            assert_eq!(part.read(), (&[][..], &[][..]));
+             part.write(Some(&bridge(7)));
+             assert_eq!(Bridge::decode(part.read().1).unwrap(), bridge(7));
+             (*part.pages[1].get()).bytes = bridge(8).encode_to_vec();
+@@ -307,6 +309,50 @@ mod tests {
+         }
+     }
+ 
++    /// One exit may write a part many times, as a reset of a device does. It
++    /// takes no place there of another processor's exit that waits as well.
++    #[test]
++    fn an_exit_that_writes_a_part_often_forgets_no_other() {
++        const FIRST: usize = 203;
++        const OFTEN: usize = 204;
++        let book: &'static [Part; 1] = Box::leak(Box::new([Part::new()]));
++        // SAFETY: the part is written by one thread at a time, as the first is joined.
++        unsafe {
++            std::thread::spawn(|| {
++                begin(FIRST);
++                book[0].write(Some(&bridge(1)));
++            })
++            .join()
++            .unwrap();
++            begin(OFTEN);
++            for address in 0..20 {
++                book[0].write(Some(&bridge(address)));
++            }
++            assert!(has(book, OFTEN));
++            assert!(has(book, FIRST), "its device has it still");
++            end(OFTEN);
++            end(FIRST);
++        }
++    }
++
++    #[test]
++    fn every_processor_has_a_place() {
++        let book: &'static [Part; 1] = Box::leak(Box::new([Part::new()]));
++        let all = 210..256;
++        for id in all.clone() {
++            // SAFETY: each is joined before the next.
++            std::thread::spawn(move || unsafe {
++                begin(id);
++                book[0].write(Some(&bridge(1)));
++            })
++            .join()
++            .unwrap();
++        }
++        // SAFETY: nothing writes the part any more.
++        assert!(all.clone().all(|id| unsafe { has(book, id) }));
++        all.for_each(end);
++    }
++
+     #[test]
+     fn an_exit_is_known_by_the_page_that_was_written_for_it() {
+         const ID: usize = 201;

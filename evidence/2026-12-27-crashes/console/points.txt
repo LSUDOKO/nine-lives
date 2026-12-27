@@ -1,0 +1,38 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/points
+│ Waiting for the disk dsk_e9e36c197cb3e7019730…
+│ Waiting for the disk dsk_59c63533f45ea2687564…
+│ Creating machine mch_8179b795b98a847533a2
+│ Creating machine mch_9fb22033d913b42abfb2
+237 deaths at 26 places in 78 s; 1937203 writes and as many reads, wrong: [[], [], [], []]; refused: {'refused': 1, 'wrong': [['write', 499506, -1]]}
+    8 deaths at exit.begun           passed 3085243 times
+    8 deaths at exit.answer          passed 1028017 times
+   22 deaths at exit.done            passed 3084926 times
+    8 deaths at exit.marked          passed 3084903 times
+    8 deaths at exit.over            passed 3084895 times
+    8 deaths at part.written         passed 12716756 times
+    8 deaths at part.in-use          passed 12716750 times
+   28 deaths at count.journaled      passed 1027720 times
+   14 deaths at ticket.journaled     passed 1027742 times
+    8 deaths at heir.started         passed 251 times
+    8 deaths at heir.inherited       passed 243 times
+    8 deaths at heir.built           passed 235 times
+    8 deaths at heir.joined          passed 227 times
+    8 deaths at heir.set             passed 214 times
+    8 deaths at heir.journaled       passed 204 times
+    3 deaths at heir.makes-a-write   passed 116 times
+    2 deaths at heir.made-a-write    passed 113 times
+    8 deaths at heir.kept            passed 189 times
+    8 deaths at heir.published       passed 181 times
+    8 deaths at heir.remembered      passed 173 times
+    8 deaths at heir.has-it          passed 165 times
+    8 deaths at heir.said            passed 168 times
+    8 deaths at heir.running         passed 157 times
+    8 deaths at heir.done            passed 149 times
+    8 deaths at disk.joined          passed 195 times
+    8 deaths at disk.started         passed 186 times
+ ok  the machine came back from every death
+ ok  a monitor died at every place
+ ok  every write and read of every processor was made once
+ ok  of a write that crashes its monitor no more than that write is lost
+ ok  the same boot
+ ok  every block of its disk read back as written

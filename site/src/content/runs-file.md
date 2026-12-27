@@ -12,7 +12,7 @@
       "kind": "stock or nine",
       "workload": "",
       "kills": [
-        { "t_ms": 0, "target": "monitor, keeper, heir, young or both", "pid": 0, "standstill_ms": null, "survived": false }
+        { "t_ms": 0, "target": "monitor, keeper, heir, young, crash, storage or both", "pid": 0, "standstill_ms": null, "survived": false }
       ],
       "client": [{ "t_ms": 0, "ok": true, "ms": 0 }],
       "summary": {

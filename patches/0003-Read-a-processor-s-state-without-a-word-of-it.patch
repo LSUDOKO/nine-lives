@@ -1,9 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 02:31:20 +0530
-Subject: [PATCH] Read a processor's state without a word of it
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Subject: [PATCH 03/11] Read a processor's state without a word of it
 ---
  worker/vmm/src/vm/arch/aarch64/mod.rs  |  3 +++
  worker/vmm/src/vm/arch/x86_64/mod.rs   |  7 +++++--
@@ -50,7 +48,7 @@ index 12e679849..018e03674 100644
  /// ever on x86-64, which has no interrupt controller to choose.
  #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
-index 4c61ff938..675c733f3 100644
+index 3483a4a4b..3a6a1dbc3 100644
 --- a/worker/vmm/src/vm/arch/x86_64/state.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/state.rs
 @@ -123,10 +123,25 @@ fn read_msrs(vcpu: &VcpuFd, indices: &[u32]) -> anyhow::Result<Vec<kvm_msr_entry
@@ -93,6 +91,3 @@ index 4c61ff938..675c733f3 100644
      Ok(saved::Processor {
          cpuid: cpuid.as_slice().iter().map(bytes).collect(),
          mp_state: bytes(&mp_state),
--- 
-2.56.1
-

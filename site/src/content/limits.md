@@ -5,4 +5,4 @@
 - **You tell it to stop.** SIGTERM ends a monitor and its machine, as before.
 - **The machine is just being made, or restarts itself.** It does not run at that moment, so there is nothing to carry on.
 
-Open streams over vsock, such as a running `vx machine exec`, end with the monitor. So does console output it had not passed on yet. The machine goes on without them.
+Open streams over vsock, such as a running `vx machine exec`, end with the monitor. So does console output it had not passed on yet. The machine goes on without them. A command that was started with `tools/exec` is joined again: virtax's own init keeps it, and no byte is lost.

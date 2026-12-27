@@ -45,6 +45,9 @@ question: a processor stopped at a write to a device. Did the device have it?
   so the machine reads again. A few registers change when they are read, such as the one that a
   typed character comes from. Their answer is kept beside the journal, and the machine gets that.
 
+Processors may write the same part at the same time, one after the other under its lock. So a
+page names the exits of every processor that still waits, and each processor has one place in it.
+
 Two devices change something on threads of their own: the memory that is plugged, and the
 queue pairs of a net. They have parts of their own, written before the guest has its answer.
 
@@ -61,12 +64,39 @@ queue pairs of a net. They have parts of their own, written before the guest has
 4. One compare-and-swap in that file says whose the machine is. Until then it is the keeper's,
    which tries another monitor if this one fails. After it, the new monitor has a keeper itself.
    Only then do the processors run.
+5. The machine's disks follow. The storage server may still have requests of the dead monitor's
+   session in hand, and the next session begins once that one is over. Only the disk waits for it:
+   the machine's new requests stay in the queue, which is in the machine's own memory. A disk
+   that is not joined yet says what the machine knew of it.
+
+A machine that is paused stands still anyway, and waits for its disks before it is said to be there.
+And its state is not taken while a disk is still to come: what the old session had in hand would be
+missing from it.
 
 A new monitor may fail for a reason that passes, such as a storage server that is being started
 again. The keeper goes on trying for 40 seconds, half a second apart at most, and the machine
 stands still meanwhile.
 
 The worker connects to the same socket and finds the same machine.
+
+## A monitor that crashes
+
+A SIGKILL from outside is the mildest of deaths. Three things are different when the monitor
+breaks by itself.
+
+- **The core dump.** The kernel tells nobody of a death before the dump is written, and the machine
+  would stand still for as long. A program of 256 MB took 1.3 s on a laptop. So a monitor writes
+  none. It writes the signal, the instruction and the address to its log, which it does without
+  the allocator, for that may be what is broken.
+- **A panic** ends one thread. If that was a processor's, the monitor would live on with a machine
+  that hangs, and the keeper would sleep. So a panic of a thread that serves the machine ends the
+  monitor. An order of the worker's is served on the runtime, which answers it with the failure, as
+  virtax has it. The one order that has a machine go on is another matter: if it fails after the
+  machine changed hands, by a panic or an error, the monitor ends and the next one takes over.
+- **The cause may come again.** If the monitor broke at a write of the machine's, that write was not
+  taken, and the next monitor would make it and break as well. Each monitor notes which of these
+  writes it is at. If the thread that makes it *crashes* there, the keeper leaves the write out for the
+  next monitor. A kill, or the crash of another thread, says nothing of the write.
 
 ## Which build takes over
 
@@ -123,8 +153,10 @@ resumed. It may already run elsewhere.
   has not taken the machine on yet.
 - A death while the machine is being made or restarts itself: it does not run then.
 
-What does not survive a death: streams over vsock, such as an open `vx machine exec`, and console
-output that the monitor had not passed on yet.
+What does not survive a death: connections over vsock, and console output that the monitor had not
+passed on yet. `vx machine exec` is such a connection and ends. The command need not: virtax's init
+keeps one that was given a name, and says how much of each direction it has. `tools/exec` starts a
+command that way and joins it again after each death, so that no byte is lost or comes twice.
 
 Two things to know. An order that the worker gives in the milliseconds of a takeover can fail, and
 is to be given again. And a guest that has found a way to crash its monitor gets a new one each

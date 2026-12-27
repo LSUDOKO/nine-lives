@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Has the monitor of a machine that works die at each place named in patches/0011.
+
+    sudo -E prove/points [--rounds N] [--seconds N] [--out FILE]
+
+It takes a virtax-vmm that was built with the feature points. A place is where
+two stores of the monitor's could be torn apart: before a processor's exit is
+marked as served, after a part of the journal is written and before it is in use,
+before a new monitor says that the machine is its own. At each the monitor dies
+in four ways, by SIGKILL, a bad address, abort and a panic, while every processor
+of the machine writes to and reads from a device that counts how often.
+"""
+import argparse, json, mmap, os, random, signal, struct, sys, time
+from pathlib import Path
+
+from lab import all_of, here, lives, pair, vx
+
+FILE, NAMES_AT = "/run/virtax/nine-lives.points", 1024
+KILL, FAULT, ABORT, PANIC = range(4)
+WAYS = ["SIGKILL", "a bad address", "abort", "a panic"]
+CPUS = 4
+
+
+class Points:
+    """The file that every monitor has mapped: see worker/vmm/src/lives/points.rs."""
+
+    def __init__(self):
+        with open(FILE, "r+b") as file:
+            self.map = mmap.mmap(file.fileno(), 0)
+        self.names = self.map[NAMES_AT:].split(b"\0", 1)[0].decode().split("\n")
+
+    def put(self, at, value):
+        self.map[at * 4:at * 4 + 4] = struct.pack("I", value)
+
+    @property
+    def died(self):
+        return struct.unpack_from("I", self.map, 20)[0]
+
+    def passed(self):
+        return dict(zip(self.names, struct.unpack_from(f"{len(self.names)}Q", self.map, 24)))
+
+    def arm(self, name, pid=0, after=1, how=KILL, wait_us=0):
+        self.put(1, 0)
+        for at, value in ((0, pid), (2, after), (3, how), (4, wait_us)):
+            self.put(at, value)
+        self.put(1, self.names.index(name) + 1)
+
+    def disarm(self):
+        self.put(1, 0)
+
+
+def comes_back(machine, past, patience=20):
+    """The machine's next life after the life `past`, once its disk goes on as well."""
+    until = time.monotonic() + patience
+    while time.monotonic() < until:
+        now = lives(machine)
+        if now and now["life"] > past and now["deaths"] and now["deaths"][-1]["disks_us"]:
+            return now
+        time.sleep(0.002)
+    return None
+
+
+def main():
+    ask = argparse.ArgumentParser()
+    ask.add_argument("--rounds", type=int, default=2)
+    ask.add_argument("--seconds", type=int, default=600)
+    ask.add_argument("--seed", type=int, default=9)
+    ask.add_argument("--out", type=Path, default=Path("points.json"))
+    given = ask.parse_args()
+    random.seed(given.seed)
+    until = time.monotonic() + given.seconds
+
+    machine, _, asks, at, _ = pair(f"points-{os.getpid()}", "--most-cpus", str(CPUS))
+    vx("machine", "resize", machine, "--cpus", str(CPUS))
+    time.sleep(3)
+    before = all_of(asks, at)
+    vx("machine", "exec", machine, "--", "python3", "-c", (here / "guest/count.py").read_text(), str(CPUS))
+    points = Points()
+    of_an_exit = [name for name in points.names if not name.startswith(("heir.", "disk."))]
+    of_an_heir = [name for name in points.names if name.startswith(("heir.", "disk."))]
+    deaths, gone = [], None
+
+    def die(name, how, after=1, wait_us=0):
+        """Has a monitor die at `name`, and says whether the machine is still there."""
+        nonlocal gone
+        # Nine monitors in a row that lived shorter than 0.25 s are the end of a machine.
+        time.sleep(0.28)
+        said, died = lives(machine), points.died
+        heir = name in of_an_heir
+        points.arm(name, 0 if heir else said["monitor"], after, how, wait_us)
+        if heir:
+            try:
+                os.kill(said["monitor"], signal.SIGKILL)
+            except ProcessLookupError:
+                pass  # It is an heir itself, and came by there.
+        else:
+            end = time.monotonic() + 3
+            while points.died == died and time.monotonic() < end:
+                time.sleep(0.0005)
+        reached = True
+        if points.died == died and not heir:
+            points.disarm()
+            reached = points.died != died
+        now = comes_back(machine, said["life"]) if heir or reached else said
+        if heir:
+            # Where it is passed only sometimes, it may not have been.
+            points.disarm()
+            reached = points.died != died
+            if now and reached and now["life"] == said["life"] + 1 and not now["deaths"][-1]["failed"]:
+                # It had the machine already, and died right after.
+                now = comes_back(machine, now["life"])
+        deaths.append(dict(point=name, how=WAYS[how], after=after, wait_us=wait_us, reached=reached, survived=bool(now),
+                           refused=now["deaths"][-1]["refused"] if now and reached else 0,
+                           standstill_ms=now["deaths"][-1]["standstill_us"] / 1000 if now and reached else None))
+        if not now:
+            gone = dict(point=name, how=WAYS[how])
+            print(f"the machine did not come back from {WAYS[how]} at {name}", flush=True)
+        return bool(now)
+
+    def try_all():
+        for turn in range(given.rounds):
+            for name in points.names:
+                # A write at which a monitor crashes is given to no other: see below.
+                for how in [KILL] if name in ("heir.makes-a-write", "heir.made-a-write") else range(4):
+                    for _ in range(12):
+                        if not die(name, how, 1 if name in of_an_heir else random.randint(1, 400)):
+                            return
+                        if deaths[-1]["reached"] or time.monotonic() > until:
+                            break
+        # One processor waits with its exit in the journal, while others write the
+        # same part of it some hundred times.
+        for turn in range(20 * given.rounds):
+            if not die(random.choice(["count.journaled", "ticket.journaled", "exit.done"]), random.randrange(4), random.randint(1, 400), random.choice([500, 2000, 5000])):
+                return
+
+    began = time.monotonic()
+    try_all()
+    counted = lambda: [json.loads(vx("machine", "exec", machine, "--", "cat", f"/tmp/counts.{one}")) for one in range(CPUS)]
+    counts, refused = [], None
+    if not gone:
+        time.sleep(1)
+        counts = counted()
+        # A write that crashes whoever makes it: once is enough for the keeper.
+        for _ in range(40):
+            if not die("heir.makes-a-write", FAULT) or deaths[-1]["reached"]:
+                break
+        time.sleep(1)
+        if not gone:
+            last, wrong = counted(), []
+            for one, now in zip(counts, last):
+                wrong += now["wrong"][len(one["wrong"]):]
+            refused = dict(refused=deaths[-1]["refused"], wrong=wrong)
+    after = None if gone else all_of(asks, at)
+    took = round(time.monotonic() - began)
+
+    table = {name: dict(passed=passed, deaths=sum(one["point"] == name and one["reached"] for one in deaths)) for name, passed in points.passed().items()}
+    survived = [one for one in deaths if one["reached"]]
+    checks = {
+        "the machine came back from every death": gone is None,
+        "a monitor died at every place": all(one["deaths"] for one in table.values()),
+        "every write and read of every processor was made once": bool(counts) and all(one["did"] > 1000 and not one["wrong"] for one in counts),
+        "of a write that crashes its monitor no more than that write is lost": bool(refused) and refused["refused"] == 1
+        and refused["wrong"] in ([], [["write", refused["wrong"][0][1], -1]] if refused["wrong"] else []),
+        "the same boot": bool(after) and after["boot"] == before["boot"],
+        "every block of its disk read back as written": bool(after) and after["wrong"] == 0 and not after["errors"],
+    }
+    given.out.write_text(json.dumps(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), took_s=took, points=table, deaths=deaths,
+                                         counts=counts, refused=refused, disk=after and {key: after[key] for key in ("writes", "reads", "wrong")}, checks=checks)))
+    print(f"{len(survived)} deaths at {sum(bool(one['deaths']) for one in table.values())} places in {took} s; "
+          f"{sum(one['did'] for one in counts)} writes and as many reads, wrong: {[one['wrong'][:5] for one in counts]}; refused: {refused}")
+    for name, one in table.items():
+        print(f"{one['deaths']:5} deaths at {name:20} passed {one['passed']} times")
+    for what, so in checks.items():
+        print(" ok " if so else "FAIL", what)
+    sys.exit(not all(checks.values()))
+
+
+main()

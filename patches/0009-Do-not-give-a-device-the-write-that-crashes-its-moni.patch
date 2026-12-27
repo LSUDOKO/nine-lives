@@ -1,0 +1,258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 13:40:47 +0530
+Subject: [PATCH 09/11] Do not give a device the write that crashes its monitor
+
+A write that no device had taken is made by the next monitor. If it was the
+write that the one before died of, the next one dies of it too, and so does
+each after that, until the keeper gives up. A monitor now says which write
+it is making. If it crashes at it, and was not killed by another, the
+machine goes on without the write, as if its device had not heeded it.
+---
+ worker/vmm/proto/virtax/vmm/lives.proto |  3 ++
+ worker/vmm/src/lives/crash.rs           | 10 ++++-
+ worker/vmm/src/lives/heir.rs            | 52 +++++++++++++++++++++++--
+ worker/vmm/src/lives/keeper.rs          | 45 +++++++++++++++++++--
+ 4 files changed, 102 insertions(+), 8 deletions(-)
+
+diff --git a/worker/vmm/proto/virtax/vmm/lives.proto b/worker/vmm/proto/virtax/vmm/lives.proto
+index d8e5903d4..1ed4a97fb 100644
+--- a/worker/vmm/proto/virtax/vmm/lives.proto
++++ b/worker/vmm/proto/virtax/vmm/lives.proto
+@@ -65,6 +65,9 @@ message Death {
+   bool renewed = 4;
+   // Monitors that were started for it and failed, before one took over.
+   uint32 failed = 5;
++  // Writes of the machine's that no device was given, for the monitor that
++  // was at it crashed.
++  uint32 refused = 6;
+ }
+ 
+ // All a new monitor is handed.
+diff --git a/worker/vmm/src/lives/crash.rs b/worker/vmm/src/lives/crash.rs
+index b998f66ae..6a2d35c82 100644
+--- a/worker/vmm/src/lives/crash.rs
++++ b/worker/vmm/src/lives/crash.rs
+@@ -98,14 +98,20 @@ fn ends_with_a_panic() -> bool {
+ /// made again. A signal that was sent does not come again by itself.
+ extern "C" fn crashed(signal: libc::c_int, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
+     // SAFETY: the kernel gives a handler of three arguments both.
+-    let (sent, address, at) = unsafe {
++    let (sent, own, address, at) = unsafe {
+         let info = &*info;
++        let sent = info.si_code <= 0;
+         (
+-            info.si_code <= 0,
++            sent,
++            // An abort is sent too: by the thread to itself.
++            !sent || info.si_pid() == libc::getpid(),
+             info.si_addr().addr(),
+             instruction(context),
+         )
+     };
++    if own {
++        super::heir::crashes();
++    }
+     let program = (&raw const __ehdr_start).addr()..(&raw const _end).addr();
+     let mut line = Line::new();
+     line.text("virtax-vmm: the monitor crashes: signal ");
+diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
+index 9f4837c0a..551d6c681 100644
+--- a/worker/vmm/src/lives/heir.rs
++++ b/worker/vmm/src/lives/heir.rs
+@@ -20,6 +20,10 @@ use crate::vm::vcpu::Buses;
+ struct Head {
+     owner: AtomicU64,
+     length: AtomicU64,
++    /// Which of the machine's writes the monitor is making, counted from 1.
++    making: AtomicU64,
++    /// Whether it crashed at that write.
++    crashed: AtomicU64,
+ }
+ const HEAD: usize = 4096;
+ const OPEN: u64 = 0;
+@@ -102,6 +106,16 @@ impl Will {
+         self.head().owner.load(Ordering::SeqCst) == ENDED
+     }
+ 
++    /// Which of the writes left to it the monitor crashed at, if it did.
++    pub fn crashed_at(&self) -> Option<usize> {
++        if self.head().crashed.load(Ordering::SeqCst) == 0 {
++            return None;
++        }
++        usize::try_from(self.head().making.load(Ordering::SeqCst))
++            .ok()?
++            .checked_sub(1)
++    }
++
+     /// The monitor may not take the machine any more.
+     pub fn revoke(&self) {
+         let _ =
+@@ -135,6 +149,8 @@ static HEAD_OF_WILL: AtomicPtr<Head> = AtomicPtr::new(std::ptr::null_mut());
+ static TAKING_ON: AtomicBool = AtomicBool::new(false);
+ /// From the start of a new monitor until the machine goes on under it.
+ static UNSETTLED: AtomicBool = AtomicBool::new(false);
++/// The thread that makes the machine's writes, while it does.
++static MAKER: AtomicI32 = AtomicI32::new(0);
+ pub static OWN: AtomicI32 = AtomicI32::new(0);
+ 
+ static TAPS: Mutex<BTreeMap<String, Vec<File>>> = Mutex::new(BTreeMap::new());
+@@ -204,6 +220,23 @@ pub fn settled() {
+     UNSETTLED.store(false, Ordering::Release);
+ }
+ 
++/// This thread crashes: if it is at one of the machine's writes, the keeper is
++/// told so. Another thread's crash, or a kill, says nothing of the write.
++pub fn crashes() {
++    // SAFETY: gettid has no preconditions, and the page stays mapped for the life of this memory.
++    let (thread, head) = unsafe {
++        (
++            libc::gettid(),
++            HEAD_OF_WILL.load(Ordering::Acquire).as_ref(),
++        )
++    };
++    if let Some(head) = head
++        && MAKER.load(Ordering::SeqCst) == thread
++    {
++        head.crashed.store(1, Ordering::SeqCst);
++    }
++}
++
+ /// Whether the machine is this monitor's: until it takes it on, it is the
+ /// keeper's that started it.
+ pub fn is_ours() -> bool {
+@@ -248,7 +281,17 @@ pub fn region(block: &str) -> Option<proto::Region> {
+ /// Makes the writes that the machine had made and no device had taken.
+ pub fn unserved(buses: &Buses) {
+     let writes = std::mem::take(&mut *lock(&UNSERVED));
+-    for write in writes {
++    // SAFETY: the page stays mapped for the life of this memory.
++    let head = unsafe { HEAD_OF_WILL.load(Ordering::Acquire).as_ref() };
++    let making = |number: u64| {
++        if let Some(head) = head {
++            head.making.store(number, Ordering::SeqCst);
++        }
++    };
++    // SAFETY: gettid has no preconditions.
++    MAKER.store(unsafe { libc::gettid() }, Ordering::SeqCst);
++    for (number, write) in (1..).zip(writes) {
++        making(number);
+         let bus = if write.port {
+             &buses.ports
+         } else {
+@@ -256,6 +299,8 @@ pub fn unserved(buses: &Buses) {
+         };
+         bus.write(write.address, &write.data);
+     }
++    MAKER.store(0, Ordering::SeqCst);
++    making(0);
+ }
+ 
+ /// From this instant the machine is this monitor's, and its keeper's.
+@@ -327,12 +372,13 @@ pub fn say_lives(envelope: Option<&proto::Envelope>) {
+         .iter()
+         .map(|death| {
+             format!(
+-                r#"{{"pid":{},"at_ns":{},"standstill_us":{},"renewed":{},"failed":{}}}"#,
++                r#"{{"pid":{},"at_ns":{},"standstill_us":{},"renewed":{},"failed":{},"refused":{}}}"#,
+                 death.pid,
+                 death.at,
+                 death.standstill / 1000,
+                 death.renewed,
+-                death.failed
++                death.failed,
++                death.refused
+             )
+         })
+         .collect();
+diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
+index efe798f9f..d0bc0c633 100644
+--- a/worker/vmm/src/lives/keeper.rs
++++ b/worker/vmm/src/lives/keeper.rs
+@@ -351,7 +351,7 @@ fn take_over(machine: &Machine, died: u64) -> anyhow::Result<()> {
+         at: died,
+         standstill: 0,
+         renewed,
+-        failed: 0,
++        ..Default::default()
+     });
+     let forgotten = deaths.len().saturating_sub(REMEMBERED);
+     deaths.drain(..forgotten);
+@@ -406,7 +406,7 @@ fn take_over(machine: &Machine, died: u64) -> anyhow::Result<()> {
+             },
+             false => program.own,
+         };
+-        match hand_over(program, file, &heirloom, &handed) {
++        match hand_over(program, file, &mut heirloom, &handed) {
+             Ok(None) => anyhow::bail!("its new monitor was told to end"),
+             Ok(Some(successor)) => {
+                 sys::say(&format!(
+@@ -447,6 +447,22 @@ fn short_lives(deaths: &[proto::Death], died: u64) -> usize {
+     short
+ }
+ 
++/// Leaves out a write that crashes who makes it. The monitor before may have
++/// died of it, and so would each one that is started: the machine goes on as if
++/// its device had not heeded the write.
++fn refuse(heirloom: &mut proto::Heirloom, write: usize) {
++    let write = heirloom.unserved.remove(write);
++    sys::say(&format!(
++        "virtax-keeper: a monitor crashed at the machine's write of {:02x?} to {} {:#x}: no device is given it\n",
++        write.data,
++        if write.port { "port" } else { "address" },
++        write.address
++    ));
++    if let Some(death) = heirloom.deaths.last_mut() {
++        death.refused += 1;
++    }
++}
++
+ struct Start {
+     file: i32,
+     arguments: Vec<*const libc::c_char>,
+@@ -474,7 +490,7 @@ extern "C" fn start(start: *mut libc::c_void) -> libc::c_int {
+ fn hand_over(
+     program: &Program,
+     file: i32,
+-    heirloom: &proto::Heirloom,
++    heirloom: &mut proto::Heirloom,
+     handed: &[i32],
+ ) -> anyhow::Result<Option<i32>> {
+     let will = super::heir::Will::write(heirloom)?;
+@@ -520,6 +536,12 @@ fn hand_over(
+             if will.ended() {
+                 return Ok(None);
+             }
++            if let Some(write) = will
++                .crashed_at()
++                .filter(|write| *write < heirloom.unserved.len())
++            {
++                refuse(heirloom, write);
++            }
+             anyhow::bail!("monitor {child} ended before it had the machine");
+         }
+         if sys::now() - started > PATIENCE {
+@@ -565,6 +587,23 @@ mod tests {
+         assert_eq!(pause_after(u32::MAX), 500_000_000);
+     }
+ 
++    #[test]
++    fn only_the_write_that_crashed_its_monitor_is_left_out() {
++        let write = |address| proto::Write {
++            port: true,
++            address,
++            data: vec![1],
++        };
++        let mut heirloom = proto::Heirloom {
++            unserved: vec![write(1), write(2), write(3)],
++            deaths: vec![death(1)],
++            ..Default::default()
++        };
++        refuse(&mut heirloom, 1);
++        assert_eq!(heirloom.unserved, [write(1), write(3)]);
++        assert_eq!(heirloom.deaths[0].refused, 1);
++    }
++
+     /// As when the monitor died while a disk was let go of and a processor came.
+     #[test]
+     fn the_envelope_says_what_the_machine_has_now() {

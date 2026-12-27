@@ -1,0 +1,753 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 13:40:47 +0530
+Subject: [PATCH 10/11] Let a machine run before its disks are joined
+
+The storage server finishes what it has in hand of a dead monitor's session
+before the next one may begin, and the machine stood still for that long:
+in the slowest kills nearly all of the time went there. The machine now
+runs at once. Its disk is what it knew it to be, takes requests into its
+queue, and goes on when the session before is over. A machine that is
+paused still waits, and so does the taking of a state.
+---
+ worker/vmm/proto/virtax/vmm/lives.proto     |   5 +
+ worker/vmm/src/lives/heir.rs                |  75 ++++++++--
+ worker/vmm/src/lives/keeper.rs              |  18 ++-
+ worker/vmm/src/lives/mod.rs                 |   5 +-
+ worker/vmm/src/storage.rs                   |  42 ++++--
+ worker/vmm/src/vm/mod.rs                    |   3 +
+ worker/vmm/src/vm/virtio/mod.rs             |  36 ++++-
+ worker/vmm/src/vm/virtio/transport_tests.rs |  51 ++++++-
+ worker/vmm/src/vm/virtio/vhost_user.rs      | 144 +++++++++++++++++++-
+ 9 files changed, 347 insertions(+), 32 deletions(-)
+
+diff --git a/worker/vmm/proto/virtax/vmm/lives.proto b/worker/vmm/proto/virtax/vmm/lives.proto
+index 1ed4a97fb..64ba20f3e 100644
+--- a/worker/vmm/proto/virtax/vmm/lives.proto
++++ b/worker/vmm/proto/virtax/vmm/lives.proto
+@@ -31,6 +31,8 @@ message Region {
+   uint64 offset = 4;
+   uint32 queues = 5;
+   uint32 queue_size = 6;
++  // What the storage server offered the disk's driver.
++  uint64 features = 7;
+ }
+ 
+ message Bridge {
+@@ -68,6 +70,9 @@ message Death {
+   // Writes of the machine's that no device was given, for the monitor that
+   // was at it crashed.
+   uint32 refused = 6;
++  // From the death until the last of its disks went on: 0 while one has not,
++  // and for a machine whose disks did not come later than it.
++  uint64 disks = 7;
+ }
+ 
+ // All a new monitor is handed.
+diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
+index 551d6c681..5c0bff5af 100644
+--- a/worker/vmm/src/lives/heir.rs
++++ b/worker/vmm/src/lives/heir.rs
+@@ -278,6 +278,47 @@ pub fn region(block: &str) -> Option<proto::Region> {
+     Some(regions.swap_remove(at))
+ }
+ 
++/// Whether the machine runs before `block` does: the storage server may have
++/// a request of it in hand still, which only the block has to wait for.
++pub fn comes_late(block: &str) -> bool {
++    lock(&REGIONS)
++        .iter()
++        .any(|region| region.block == block && region.features != 0)
++}
++
++/// A machine that stands still anyway waits for its blocks.
++pub fn none_comes_late() {
++    for region in lock(&REGIONS).iter_mut() {
++        region.features = 0;
++    }
++}
++
++/// Whether this monitor took a machine on from another.
++pub fn took_over() -> bool {
++    !HEAD_OF_WILL.load(Ordering::Acquire).is_null()
++}
++
++/// A block that is joined off the thread that sets the machine going, until
++/// this is let go of: it goes on, or is no longer in the machine.
++pub struct Late(());
++
++impl Late {
++    pub fn begins() -> Self {
++        keeper::LATE.fetch_add(1, Ordering::AcqRel);
++        Self(())
++    }
++}
++
++impl Drop for Late {
++    fn drop(&mut self) {
++        keeper::DISKS_AT.fetch_max(sys::now(), Ordering::AcqRel);
++        keeper::LATE.fetch_sub(1, Ordering::AcqRel);
++        if let Some(machine) = lock(&SAID).as_deref() {
++            say(machine);
++        }
++    }
++}
++
+ /// Makes the writes that the machine had made and no device had taken.
+ pub fn unserved(buses: &Buses) {
+     let writes = std::mem::take(&mut *lock(&UNSERVED));
+@@ -355,36 +396,50 @@ pub fn remember(heirloom: Option<&proto::Heirloom>, orders: &std::path::Path) {
+     let _ = SAID_IN.set(orders.with_extension("lives"));
+ }
+ 
++/// The machine whose lives are said.
++static SAID: Mutex<Option<String>> = Mutex::new(None);
++
+ /// Says the machine's lives in a file beside the monitor's socket.
+ pub fn say_lives(envelope: Option<&proto::Envelope>) {
+-    let Some(path) = SAID_IN.get() else {
+-        return;
+-    };
+-    let Some(machine) = envelope
++    let machine = envelope
+         .and_then(|envelope| envelope.busy.as_ref())
+         .and_then(|busy| busy.holding.as_ref())
+-    else {
+-        let _ = std::fs::remove_file(path);
++        .map(|machine| machine.id.clone());
++    let mut said = lock(&SAID);
++    match &machine {
++        Some(machine) => say(machine),
++        None => {
++            if let Some(path) = SAID_IN.get() {
++                let _ = std::fs::remove_file(path);
++            }
++        }
++    }
++    *said = machine;
++}
++
++fn say(machine: &str) {
++    let Some(path) = SAID_IN.get() else {
+         return;
+     };
+-    let deaths = keeper::DEATHS.get().map_or(&[][..], Vec::as_slice);
++    let deaths = keeper::deaths();
+     let said: Vec<String> = deaths
+         .iter()
+         .map(|death| {
+             format!(
+-                r#"{{"pid":{},"at_ns":{},"standstill_us":{},"renewed":{},"failed":{},"refused":{}}}"#,
++                r#"{{"pid":{},"at_ns":{},"standstill_us":{},"renewed":{},"failed":{},"refused":{},"disks_us":{}}}"#,
+                 death.pid,
+                 death.at,
+                 death.standstill / 1000,
+                 death.renewed,
+                 death.failed,
+-                death.refused
++                death.refused,
++                death.disks / 1000
+             )
+         })
+         .collect();
+     let text = format!(
+         "{{\"machine\":\"{}\",\"monitor\":{},\"keeper\":{},\"life\":{},\"deaths\":[{}]}}\n",
+-        machine.id.replace(['"', '\\', '\n'], ""),
++        machine.replace(['"', '\\', '\n'], ""),
+         std::process::id(),
+         keeper::now(),
+         keeper::FORGOTTEN.load(Ordering::Relaxed) + deaths.len() as u64 + 1,
+diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
+index d0bc0c633..6521e21e3 100644
+--- a/worker/vmm/src/lives/keeper.rs
++++ b/worker/vmm/src/lives/keeper.rs
+@@ -17,7 +17,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
+ use std::path::PathBuf;
+ use std::ptr::null_mut;
+ use std::sync::OnceLock;
+-use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
++use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+ 
+ use anyhow::Context;
+ use prost::Message;
+@@ -64,6 +64,9 @@ static LENDER: AtomicI32 = AtomicI32::new(-1);
+ static KEEPER: AtomicI32 = AtomicI32::new(0);
+ /// The deaths before this monitor's own, for the keeper to add it to.
+ pub static DEATHS: OnceLock<Vec<proto::Death>> = OnceLock::new();
++/// When the last of the disks that came late went on, and how many are yet to.
++pub static DISKS_AT: AtomicU64 = AtomicU64::new(0);
++pub static LATE: AtomicU32 = AtomicU32::new(0);
+ /// Those that are no longer among [`DEATHS`].
+ pub static FORGOTTEN: AtomicU64 = AtomicU64::new(0);
+ 
+@@ -267,6 +270,17 @@ fn pid() -> u32 {
+     u32::try_from(super::heir::OWN.load(Ordering::Relaxed)).unwrap_or(0)
+ }
+ 
++/// The deaths before this monitor's own, with what came to be known since.
++pub fn deaths() -> Vec<proto::Death> {
++    let mut deaths = DEATHS.get().cloned().unwrap_or_default();
++    if let Some(last) = deaths.last_mut()
++        && LATE.load(Ordering::Acquire) == 0
++    {
++        last.disks = DISKS_AT.load(Ordering::Acquire).saturating_sub(last.at);
++    }
++    deaths
++}
++
+ /// The keeper's pid, or 0 while there is none.
+ pub fn now() -> i32 {
+     KEEPER.load(Ordering::Relaxed).max(0)
+@@ -326,7 +340,7 @@ fn pause_after(failed: u32) -> i64 {
+ 
+ fn take_over(machine: &Machine, died: u64) -> anyhow::Result<()> {
+     let renewed = RENEWING.load(Ordering::SeqCst);
+-    let mut deaths = DEATHS.get().cloned().unwrap_or_default();
++    let mut deaths = deaths();
+     anyhow::ensure!(
+         renewed || short_lives(&deaths, died) < LIVES,
+         "{LIVES} monitors of it in a row died within {} ms",
+diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
+index 2c7782ca2..d8ea629d2 100644
+--- a/worker/vmm/src/lives/mod.rs
++++ b/worker/vmm/src/lives/mod.rs
+@@ -39,7 +39,10 @@ use crate::proto::saved;
+ use crate::vm::arch;
+ use crate::vm::vcpu::{Gate, Vcpu};
+ pub use book::Aside;
+-pub use heir::{inherit, plugs, region, remember, settled, taking_on, taps, unserved};
++pub use heir::{
++    Late, comes_late, inherit, none_comes_late, plugs, region, remember, settled, taking_on, taps,
++    took_over, unserved,
++};
+ pub use keeper::enable;
+ 
+ /// What an exit is marked as once it is served: no reason KVM ever gives.
+diff --git a/worker/vmm/src/storage.rs b/worker/vmm/src/storage.rs
+index b9aa53775..d4b361975 100644
+--- a/worker/vmm/src/storage.rs
++++ b/worker/vmm/src/storage.rs
+@@ -22,12 +22,14 @@ pub const DETACH_BOUND: Duration = Duration::from_secs(10);
+ pub const ATTACH_BOUND: Duration = Duration::from_secs(10);
+ 
+ /// The longest a vmm that takes a machine on waits for the session of the one
+-/// before: as long as the storage server itself waits for one to end.
+-const SERVED: Duration = Duration::from_secs(5);
++/// before: while the machine stands still for it, and once only its disk does.
++/// The first is well within what a keeper gives a new monitor.
++const SERVED: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(30)];
+ 
+ #[derive(Clone)]
+ pub struct Storage {
+     client: StorageClient<GrpcClientService<Channel>>,
++    blocks: PathBuf,
+     vhost: PathBuf,
+     runtime: Handle,
+     detach_bound: Duration,
+@@ -114,6 +116,7 @@ impl Storage {
+         };
+         Self {
+             client,
++            blocks: blocks.to_owned(),
+             vhost,
+             runtime,
+             detach_bound: DETACH_BOUND,
+@@ -146,15 +149,19 @@ impl Storage {
+     }
+ 
+     /// Waits until the storage server is done with the session that a vmm now
+-    /// dead had of `volume`: until then a write of that vmm's may still land,
+-    /// and the thread that served it deletes its socket by a name that the
+-    /// next session's has too. The thread does so once nothing is in flight.
++    /// dead had of `volume`: the thread that served it deletes its socket by a
++    /// name that the next session's has too. The thread does so once nothing is in flight.
+     /// What it does not end in time is left to end by itself, as the storage
+-    /// server leaves it.
++    /// server leaves it. A socket older than the storage server's own is of a
++    /// server that was killed, and of a session that ended with it.
+     pub fn ended(&self, volume: &VolumeName) {
++        let made = |path: &Path| std::fs::metadata(path)?.modified();
+         let (path, started) = (socket(&self.vhost, volume), Instant::now());
+-        while path.exists() {
+-            if started.elapsed() > SERVED {
++        while let Ok(session) = made(&path) {
++            if made(&self.blocks).is_ok_and(|server| server > session) {
++                return;
++            }
++            if started.elapsed() > SERVED[usize::from(!crate::lives::taking_on())] {
+                 tracing::warn!(%volume, "the vmm before still has requests in flight");
+                 return;
+             }
+@@ -327,6 +334,25 @@ mod tests {
+         assert!(!path.exists());
+     }
+ 
++    /// A storage server that is killed leaves the sockets of its sessions.
++    #[test]
++    fn a_session_of_a_storage_server_now_dead_is_not_waited_for() {
++        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
++        let directory = tempfile::tempdir().expect("a directory");
++        let blocks = directory.path().join("blocks.sock");
++        let storage = Storage::new(&blocks, runtime.handle().clone());
++        let volume = VolumeName::from("v");
++        let path = socket(&storage.vhost, &volume);
++        std::fs::create_dir_all(&storage.vhost).expect("made");
++        std::fs::write(&path, "").expect("written");
++        std::thread::sleep(Duration::from_millis(20));
++        std::fs::write(&blocks, "").expect("written");
++        let started = Instant::now();
++        storage.ended(&volume);
++        assert!(started.elapsed() < Duration::from_secs(1));
++        assert!(path.exists(), "it is the next server's to take away");
++    }
++
+     #[test]
+     fn a_lease_lets_go_of_the_attachment_it_was_answered_and_takes_superseded_as_done() {
+         let runtime = tokio::runtime::Builder::new_multi_thread()
+diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
+index bf54ffbdc..daedac5d4 100644
+--- a/worker/vmm/src/vm/mod.rs
++++ b/worker/vmm/src/vm/mod.rs
+@@ -1382,6 +1382,9 @@ impl Prepared {
+         }
+         fits_here(state, self.0.shape.room.cpus).map_err(NotRestored::Failed)?;
+         self.0.giver.seal().map_err(NotRestored::Failed)?;
++        if paused {
++            crate::lives::none_comes_late();
++        }
+         let joined = lock(&self.0.root).join();
+         if let Err(error) = joined {
+             return Err(
+diff --git a/worker/vmm/src/vm/virtio/mod.rs b/worker/vmm/src/vm/virtio/mod.rs
+index 06aef4caa..81593e6fc 100644
+--- a/worker/vmm/src/vm/virtio/mod.rs
++++ b/worker/vmm/src/vm/virtio/mod.rs
+@@ -202,6 +202,17 @@ pub trait Backend: Send {
+     fn rejoiner(&self) -> Option<Rejoin> {
+         None
+     }
++    /// Whether the machine runs, and the device's backend is yet to be joined.
++    fn late(&self) -> bool {
++        false
++    }
++    /// Has a late backend joined, off this thread.
++    fn come(&mut self) {}
++    /// A late backend is joined: whether it has another configuration than
++    /// the machine was shown meanwhile.
++    fn came(&mut self) -> bool {
++        false
++    }
+     /// Joins a device made before its backend could be had to that backend.
+     fn join(&mut self) -> anyhow::Result<()> {
+         Ok(())
+@@ -689,7 +700,11 @@ impl Transport {
+                 features: self.driver_features,
+                 queues,
+             })
+-            .map_err(Unstarted::Backend)
++            .map_err(Unstarted::Backend)?;
++        if self.backend.came() {
++            self.config_changed();
++        }
++        Ok(())
+     }
+ 
+     fn queues_from(
+@@ -804,6 +819,16 @@ impl Transport {
+     }
+ 
+     pub fn quiesce(&mut self) -> anyhow::Result<()> {
++        // What the session before had in hand is not in the state that is
++        // taken now: it is had back first.
++        if self.backend.late() {
++            self.repair();
++            anyhow::ensure!(
++                !self.running() || !self.backend.late(),
++                "the block {} is not joined to the storage server yet: the machine's state is taken once it is",
++                self.label.name
++            );
++        }
+         if self.held.is_none() && self.running() {
+             match self.backend.quiesce() {
+                 Ok(positions) => self.held = Some(positions),
+@@ -861,10 +886,15 @@ impl Transport {
+             }
+             return;
+         }
++        let late = self.backend.late();
+         match self.start(Activated::AfterPause, &[]) {
+             Ok(()) => {
+                 self.lost = false;
+                 self.announce();
++                if late {
++                    tracing::info!(device = %self.label.name, "a block goes on, later than its machine");
++                    return;
++                }
+                 tracing::info!(device = %self.label.name, "a device whose link broke goes on");
+             }
+             Err(Unstarted::Queues(error)) => self.needs_reset(&error),
+@@ -1080,6 +1110,10 @@ impl Transport {
+         }
+         self.unusable = self.status & (DRIVER_OK | NEEDS_RESET) == DRIVER_OK | NEEDS_RESET
+             && self.queues_from(Activated::FromState, &positions).is_err();
++        if self.running() && self.backend.late() {
++            self.backend.come();
++            return Ok(());
++        }
+         if self.running() {
+             match self.start(Activated::FromState, &positions) {
+                 Ok(()) => {}
+diff --git a/worker/vmm/src/vm/virtio/transport_tests.rs b/worker/vmm/src/vm/virtio/transport_tests.rs
+index 04680bd73..5e75a153c 100644
+--- a/worker/vmm/src/vm/virtio/transport_tests.rs
++++ b/worker/vmm/src/vm/virtio/transport_tests.rs
+@@ -62,9 +62,14 @@ struct Taking {
+     failing: Arc<AtomicBool>,
+     /// How many times a mend of it was asked for.
+     mends: Arc<AtomicUsize>,
++    /// Whether it is one that comes later than its machine, as soon as it can.
++    late: bool,
+ }
+ 
+ impl Backend for Taking {
++    fn late(&self) -> bool {
++        self.late && self.failing.load(Ordering::SeqCst)
++    }
+     fn id(&self) -> u16 {
+         2
+     }
+@@ -145,15 +150,24 @@ fn transport_mended(
+     mends: &Arc<AtomicUsize>,
+     memory: GuestMemoryMmap,
+ ) -> Transport {
+-    let vm = crate::vm::arch::machine_for_tests();
+-    let routes = Arc::new(Routes::new(Arc::new(vm), Default::default()).expect("routes"));
+-    Transport::new(
++    transport_with(
+         label,
+-        Box::new(Taking {
++        Taking {
+             activated: Arc::clone(activated),
+             failing: Arc::clone(failing),
+             mends: Arc::clone(mends),
+-        }),
++            late: false,
++        },
++        memory,
++    )
++}
++
++fn transport_with(label: Label, backend: Taking, memory: GuestMemoryMmap) -> Transport {
++    let vm = crate::vm::arch::machine_for_tests();
++    let routes = Arc::new(Routes::new(Arc::new(vm), Default::default()).expect("routes"));
++    Transport::new(
++        label,
++        Box::new(backend),
+         routes,
+         Arc::new(Windows(Vec::new())),
+         memory,
+@@ -778,6 +792,7 @@ fn a_driver_s_start_over_a_running_device_starts_nothing_and_ends_it_with_the_ro
+             activated,
+             failing: Arc::new(AtomicBool::new(false)),
+             mends: Arc::default(),
++            late: false,
+         }),
+         other,
+     );
+@@ -1254,3 +1269,29 @@ fn a_block_started_in_vain_at_a_resume_asks_for_its_mend_again() {
+         "the backend back, the mend's turn starts it"
+     );
+ }
++
++/// The requests that the session before had in hand are in no state that is
++/// taken without the block.
++#[test]
++#[ignore = "needs /dev/kvm"]
++fn no_state_is_taken_while_a_block_is_yet_to_come_after_its_machine() {
++    let away = Arc::new(AtomicBool::new(false));
++    let mut device = transport_with(
++        Label {
++            kind: saved::Kind::Block,
++            name: String::from("root"),
++        },
++        Taking {
++            activated: Arc::default(),
++            failing: Arc::clone(&away),
++            mends: Arc::default(),
++            late: true,
++        },
++        memory(),
++    );
++    started(&mut device, 0x1000);
++    away.store(true, Ordering::SeqCst);
++    assert!(device.save().is_err(), "its storage server is away");
++    away.store(false, Ordering::SeqCst);
++    device.save().expect("it came");
++}
+diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
+index d863810c5..cb7f8c4fc 100644
+--- a/worker/vmm/src/vm/virtio/vhost_user.rs
++++ b/worker/vmm/src/vm/virtio/vhost_user.rs
+@@ -405,7 +405,7 @@ impl Join {
+     /// Asks the storage server for the volume and opens a new link to it,
+     /// served with the queues the block was made with.
+     fn open(&self) -> anyhow::Result<(Link, Lease)> {
+-        if crate::lives::taking_on() {
++        if crate::lives::took_over() {
+             self.storage.ended(&self.volume);
+         }
+         let lease = self.storage.attach(&self.volume, &self.block)?;
+@@ -427,6 +427,11 @@ impl Join {
+ /// waiting for the block to start on it.
+ type Ready = Arc<Mutex<Option<(Link, Lease)>>>;
+ 
++/// Held by whoever joins the block, so that no two do at once: the storage
++/// server serves one of them, and the other would wait for ever. It has the
++/// stream of the link that the block goes by, for as long as there is one.
++type Joining = Arc<Mutex<Option<UnixStream>>>;
++
+ /// How long a stopped ring's requests still in flight are waited for.
+ const IN_FLIGHT: Duration = if cfg!(test) {
+     Duration::from_secs(1)
+@@ -495,6 +500,17 @@ pub struct VhostUserBlock {
+     volume: VolumeName,
+     changes: Option<Changes>,
+     ready: Ready,
++    joining: Joining,
++    /// What the monitor before this one was offered and showed the machine:
++    /// what the machine is shown until this one has a link of its own.
++    before: Option<Before>,
++}
++
++struct Before {
++    features: u64,
++    shown: Shown,
++    /// While the machine runs and waits for the block.
++    late: Option<crate::lives::Late>,
+ }
+ 
+ impl VhostUserBlock {
+@@ -518,6 +534,8 @@ impl VhostUserBlock {
+             lease: Some(lease),
+             changes: None,
+             ready: Ready::default(),
++            joining: Joining::default(),
++            before: None,
+         })
+     }
+ 
+@@ -547,6 +565,8 @@ impl VhostUserBlock {
+             },
+             changes: None,
+             ready: Ready::default(),
++            joining: Joining::default(),
++            before: None,
+         }
+     }
+ 
+@@ -558,6 +578,8 @@ impl VhostUserBlock {
+     /// detach of the earlier one would let it go: it is not taken.
+     fn connect(&mut self) -> anyhow::Result<()> {
+         self.started.clear();
++        let joining = self.joining.clone();
++        let mut joining = joining.lock().unwrap_or_else(PoisonError::into_inner);
+         let ready = self
+             .ready
+             .lock()
+@@ -577,6 +599,7 @@ impl VhostUserBlock {
+             tracing::warn!(volume = %self.volume, error = format!("{error:#}"), "cannot listen for the block's changes");
+         }
+         tracing::info!(volume = %self.join.volume, took_us = started.elapsed().as_micros(), "a block is joined to the storage server");
++        *joining = link.watched.try_clone().ok();
+         self.link = Some(link);
+         self.lease = Some(lease);
+         self.in_flight = None;
+@@ -829,11 +852,19 @@ impl Backend for VhostUserBlock {
+             offset: region.description.mmap_offset,
+             queues: u32::from(region.description.num_queues),
+             queue_size: u32::from(region.description.queue_size),
++            features: self.features(),
+         })
+     }
+ 
+     fn restore_more(&mut self, device: &crate::proto::saved::Device) -> anyhow::Result<()> {
+         if let Some(region) = crate::lives::region(&device.name) {
++            if self.link.is_none() {
++                self.before = Some(Before {
++                    features: region.features,
++                    shown: Shown::new(&device.device_config, self.join.queues),
++                    late: None,
++                });
++            }
+             self.region = Some(Region {
+                 description: VhostUserInflight::new(
+                     region.size,
+@@ -867,7 +898,11 @@ impl Backend for VhostUserBlock {
+     }
+ 
+     fn features(&self) -> u64 {
+-        self.link.as_ref().map_or(0, |link| link.features)
++        match (&self.link, &self.before) {
++            (Some(link), _) => link.features,
++            (None, Some(before)) => before.features,
++            (None, None) => 0,
++        }
+     }
+ 
+     fn queues(&self) -> u16 {
+@@ -881,14 +916,18 @@ impl Backend for VhostUserBlock {
+     }
+ 
+     fn read_config(&self, offset: u64, data: &mut [u8]) {
+-        match &self.link {
+-            Some(link) => link.shown.read(offset, data),
+-            None => data.fill(0),
++        match (&self.link, &self.before) {
++            (Some(link), _) => link.shown.read(offset, data),
++            (None, Some(before)) => before.shown.read(offset, data),
++            (None, None) => data.fill(0),
+         }
+     }
+ 
+     fn activate(&mut self, activation: Activation) -> anyhow::Result<()> {
+         self.taken_up();
++        if self.late() {
++            self.connect()?;
++        }
+         let Err(first) = self.start(&activation) else {
+             return Ok(());
+         };
+@@ -908,9 +947,40 @@ impl Backend for VhostUserBlock {
+         if let Some(in_flight) = &self.in_flight {
+             return Err(in_flight.clone().into());
+         }
++        anyhow::ensure!(
++            !self.late(),
++            "the block {} is not joined to the storage server yet",
++            self.volume
++        );
+         self.stop()
+     }
+ 
++    /// Until it has started with its storage server, not only been joined to it.
++    fn late(&self) -> bool {
++        self.before.is_some()
++    }
++
++    fn come(&mut self) {
++        if let Some(before) = &mut self.before {
++            before.late = Some(crate::lives::Late::begins());
++        }
++        if let Some(changes) = self.changes.clone() {
++            let spawned = std::thread::Builder::new()
++                .name("virtax-late".to_owned())
++                .spawn(move || changes.broken());
++            if let Err(error) = spawned {
++                tracing::error!(%error, "cannot start joining a block that came late");
++            }
++        }
++    }
++
++    fn came(&mut self) -> bool {
++        let (Some(before), Some(link)) = (self.before.take(), &self.link) else {
++            return false;
++        };
++        before.shown.capacity() != link.shown.capacity()
++    }
++
+     fn mend_later(&self) {
+         // Off the PCI root's lock, which the driver's start holds and the
+         // mend takes.
+@@ -970,12 +1040,22 @@ impl Backend for VhostUserBlock {
+             }
+         }
+         self.region = None;
++        if let Some(before) = &mut self.before {
++            before.late = None;
++        }
++        if self.link.is_none() && self.before.is_some() {
++            // What the session before has in hand may still be written into
++            // the machine's memory, which the machine takes back with a reset.
++            let join = self.join.clone();
++            ending.then(move || join.storage.ended(&join.volume));
++        }
+         ending
+     }
+ 
+     fn join(&mut self) -> anyhow::Result<()> {
+         match self.link {
+             Some(_) => Ok(()),
++            None if crate::lives::comes_late(self.join.block.as_str()) => Ok(()),
+             None => self.connect(),
+         }
+     }
+@@ -984,8 +1064,14 @@ impl Backend for VhostUserBlock {
+     /// takes to come back, unless one is ready already.
+     fn rejoiner(&self) -> Option<super::Rejoin> {
+         let (join, ready) = (self.join.clone(), Arc::downgrade(&self.ready));
++        let joining = self.joining.clone();
+         Some(Arc::new(move |keep: &super::Keep<'_>| {
+             let ready = ready.upgrade().ok_or(super::Unjoined::Gone)?;
++            let joining = joining.lock().unwrap_or_else(PoisonError::into_inner);
++            if joining.as_ref().is_some_and(|stream| !gone(stream)) {
++                // Its driver's start joined it meanwhile.
++                return Ok(());
++            }
+             if ready
+                 .lock()
+                 .unwrap_or_else(PoisonError::into_inner)
+@@ -1106,6 +1192,54 @@ mod tests {
+         }
+     }
+ 
++    /// As right after a monitor's death, while the storage server has a request
++    /// of the session before in hand.
++    #[test]
++    fn a_late_block_is_what_the_machine_knew_until_it_is_joined() {
++        let runtime = tokio::runtime::Runtime::new().unwrap();
++        let storage = crate::storage::Storage::new(
++            Path::new("/nowhere/blocks.sock"),
++            runtime.handle().clone(),
++        );
++        let volume = VolumeName::from("late");
++        let mut block =
++            VhostUserBlock::pending(storage, volume.clone(), "root".to_owned().into(), 2, 1);
++        assert!(!block.late(), "a new one was never known");
++        let known = [2048u64.to_le_bytes().as_slice(), &[0; CONFIG_SIZE - 8]].concat();
++        block.before = Some(Before {
++            features: VERSION_1,
++            shown: Shown::new(&known, 1),
++            late: None,
++        });
++        let sectors = |block: &VhostUserBlock| {
++            let mut bytes = [0; 8];
++            block.read_config(0, &mut bytes);
++            u64::from_le_bytes(bytes)
++        };
++        assert!(block.late());
++        assert_eq!((block.features(), sectors(&block)), (VERSION_1, 2048));
++        assert!(block.quiesce().is_err(), "no state is taken without it");
++        drop(block.reset());
++        assert!(block.late(), "its driver may ask what it is again");
++        assert_eq!((block.features(), sectors(&block)), (VERSION_1, 2048));
++
++        let (ours, theirs) = UnixStream::pair().unwrap();
++        let (giving, _given) = mpsc::channel();
++        let grown = Arc::new(AtomicU64::new(4096));
++        let serving = std::thread::spawn(move || serve(theirs, grown, giving));
++        block.link = Some(Link::open(ours, volume, 1).unwrap());
++        assert!(block.late(), "joined, and not started yet");
++        assert!(block.quiesce().is_err(), "nor is a state taken yet");
++        assert_eq!(sectors(&block), 4096);
++        assert!(
++            block.came(),
++            "it grew meanwhile, and the machine is to know"
++        );
++        assert!(!block.came());
++        drop(block);
++        serving.join().unwrap();
++    }
++
+     #[test]
+     fn a_block_the_storage_server_says_has_changed_reads_its_new_size_and_raises_the_change() {
+         let sectors = Arc::new(AtomicU64::new(2048));

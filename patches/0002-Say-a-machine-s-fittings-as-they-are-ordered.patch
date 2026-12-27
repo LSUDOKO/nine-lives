@@ -1,9 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 02:31:20 +0530
-Subject: [PATCH] Say a machine's fittings as they are ordered
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Subject: [PATCH 02/11] Say a machine's fittings as they are ordered
 ---
  worker/vmm/src/fitting.rs | 56 +++++++++++++++++++++++++++++++++++++++
  1 file changed, 56 insertions(+)
@@ -75,6 +73,3 @@ index a7e2a60d4..1c4876f78 100644
  impl TryFrom<proto::Fittings> for Fittings {
      type Error = Unreadable;
  
--- 
-2.56.1
-

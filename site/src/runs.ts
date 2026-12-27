@@ -16,6 +16,8 @@ const KILLED: Record<Target, string> = {
   keeper: "keeper",
   heir: "monitor, then the new one at work,",
   young: "monitor, then the new one just after,",
+  crash: "monitor, by a signal as for a fault of its own,",
+  storage: "monitor and storage server at once,",
   both: "monitor and keeper at once,",
 };
 

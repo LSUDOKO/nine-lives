@@ -1,9 +1,10 @@
 #!/bin/bash
 # Installs virtax on this server, as a cluster of one, by virtax's own
 # installer. For an empty Ubuntu 26.04 server on which sudo asks for no
-# password, such as a runner of GitHub's.
+# password, such as a runner of GitHub's. Another release may be named.
 set -euo pipefail
 . "$(dirname "$0")/release"
+VIRTAX_RELEASE=${1:-$VIRTAX_RELEASE}
 from=https://storage.googleapis.com/virtax-releases
 lab=$HOME/virtax
 mkdir -p "$lab" ~/.ssh
