@@ -4,7 +4,7 @@
 import hashlib, json, mmap, os, random, socket, threading, time, zlib
 
 BLOCK, BLOCKS = 256 << 10, 192
-state = dict(steps=0, chain=b"nine lives".hex(), writes=0, reads=0, wrong=0, errors=[], gaps=[])
+state = dict(steps=0, chain=b"nine lives".hex(), writes=0, reads=0, wrong=0, errors=[])
 born = time.monotonic()
 
 
@@ -56,18 +56,7 @@ def serve(connection):
         connection.sendall(answer.encode() + b"\n")
 
 
-def clock():
-    # What a thread that does nothing but look at the clock sees of a standstill.
-    before = time.monotonic()
-    while True:
-        time.sleep(0.0005)
-        now = time.monotonic()
-        if now - before > 0.005:
-            state["gaps"].append([round((now - born) * 1000, 1), round((now - before) * 1000, 2)])
-        before = now
-
-
-for work in (count, disk, clock):
+for work in (count, disk):
     threading.Thread(target=work, daemon=True).start()
 listener = socket.create_server(("0.0.0.0", 7000))
 while True:

@@ -25,6 +25,11 @@ def end(**more):
 before, asked, slow, buckets = json.loads(ask("all")), 1, [], {}
 began, broken = time.time(), None
 print(json.dumps({"began": began}), flush=True)
+# The two servers' clocks differ. By how much is told by these: the one that
+# was the least time on its way says it best.
+for _ in range(20):
+    print(json.dumps({"now": time.time()}), flush=True)
+    time.sleep(0.01)
 try:
     while (now := time.time()) - began < seconds:
         asked += 1

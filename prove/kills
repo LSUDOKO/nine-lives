@@ -74,6 +74,12 @@ def end(machine, said, target, pid):
     return None
 
 
+def spread(sorted_ms):
+    if not sorted_ms:
+        return None
+    return dict(p50=sorted_ms[len(sorted_ms) // 2], p99=sorted_ms[min(len(sorted_ms) - 1, len(sorted_ms) * 99 // 100)], max=sorted_ms[-1])
+
+
 def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("--kills", type=int, default=100)
@@ -98,6 +104,7 @@ def main():
     if not first:
         sys.exit("the asking machine did not reach the other")
     began = json.loads(first)["began"]
+    began += min(time.time() - json.loads(client.stdout.readline())["now"] for _ in range(20))
     killed, lost = [], None
     time.sleep(1)
     for number in range(given.kills):
@@ -112,7 +119,7 @@ def main():
             death = now["deaths"][-1]
             entry.update(standstill_ms=death["standstill_us"] / 1000, failed=death["failed"], life=now["life"])
             if target == "monitor":
-                # The keeper's clock starts when it wakes, and that is after the kill.
+                # How long after the kill the keeper's clock started.
                 entry["noticed_ms"] = round((death["at_ns"] - killed_ns) / 1e6, 3)
         if now:
             entry.update(held(now["monitor"]))
@@ -130,7 +137,17 @@ def main():
         client_said = {"broken": "it hung"}
     phase = json.loads(vx("machine", "get", machine, "--json")).get("phase")
 
+    # What the other machine noticed of each kill: its slowest answer of those it
+    # waited for at some time between the kill and 100 ms after the standstill.
+    slow, waited = client_said.get("slow") or [], []
+    for one, following in zip(killed, [*killed[1:], None]):
+        if one["survived"] and one["target"] != "keeper":
+            until = min(one["t_ms"] + one["standstill_ms"] + 100, following["t_ms"] if following else float("inf"))
+            one["waited_ms"] = max((took for at, took in slow if at < until and at + took > one["t_ms"]), default=0)
+            waited.append(one["waited_ms"])
+    waited.sort()
     still = sorted(one["standstill_ms"] for one in killed if "standstill_ms" in one)
+    noticed = sorted(one["noticed_ms"] for one in killed if "noticed_ms" in one)
     after, earlier = client_said.get("after") or {}, client_said.get("before") or {}
     some = [one for one in killed if "descriptors" in one]
     checks = {
@@ -138,6 +155,7 @@ def main():
         "every kill was survived": lost is None and len(killed) == given.kills,
         "no monitor hung": all(one.get("standstill_ms", 0) < 5000 for one in killed),
         "the TCP connection held, no answer lost, repeated or out of order": not client_said["broken"],
+        "the standstill is counted from the kill": not noticed or noticed[len(noticed) // 2] < 1,
         "the same boot": bool(after) and after.get("boot") == earlier.get("boot"),
         "the count in its memory is right": client_said.get("counted") is True,
         "every block of its disk read back as written": bool(after) and after["wrong"] == 0 and not after["errors"],
@@ -147,10 +165,9 @@ def main():
         client=[dict(t_ms=int(slot) * 100, ms=round(took, 2)) for slot, took in client_said.get("buckets", {}).items()],
         slow=client_said.get("slow"), broken=client_said["broken"], asked=client_said.get("asked"),
         steps=client_said.get("steps"), disk={key: after.get(key) for key in ("writes", "reads", "wrong", "errors")},
-        phase=phase, checks=checks, gaps=after.get("gaps"),
+        phase=phase, checks=checks,
         summary=dict(kills=len(killed), survived=sum(one["survived"] for one in killed),
-                     standstill_ms=dict(p50=still[len(still) // 2], p99=still[min(len(still) - 1, len(still) * 99 // 100)],
-                                        max=still[-1]) if still else None),
+                     standstill_ms=spread(still), waited_ms=spread(waited)),
     )
     given.out.write_text(json.dumps(result))
     print(json.dumps(result["summary"]))
