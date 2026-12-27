@@ -31,12 +31,14 @@ name=nine-$$
 disk=$(vx disk from-image docker.io/library/python:3.13-alpine --name "$name" --json | jq -r .id)
 vx disk wait "$disk" > /dev/null
 machine=$(vx machine create "$disk" --name "$name" --cpus 1 --memory 256M --wait --json -- \
-    python3 -c 'import time
-for n in range(10**9): open("/tmp/n", "w").write(str(n)); time.sleep(0.001)' | jq -r .id)
+    python3 -c 'import os, time
+for n in range(1, 10**9): open("/tmp/n.new", "w").write(str(n)); os.replace("/tmp/n.new", "/tmp/n"); time.sleep(0.001)' | jq -r .id)
 
 said() { vx machine exec "$machine" -- sh -c 'echo "  up $(cut -d" " -f1 /proc/uptime) s, boot $(cut -c1-8 /proc/sys/kernel/random/boot_id), counted to $(cat /tmp/n)"'; }
+sleep 2 # It starts to count.
 said
 for _ in 1 2 3; do
+    sleep 1
     sudo ./ninelives kill "$machine"
     said
 done
