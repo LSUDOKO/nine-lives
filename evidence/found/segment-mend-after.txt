@@ -1,0 +1,17 @@
+# The same with the mend
+$ cargo test -p virtax-storage --test engine _logs_
+
+running 4 tests
+test restarted::a_disk_whose_logs_file_ends_below_its_checkpoint_is_refused_and_gives_no_zeros ... ok
+test restarted::a_disk_opens_after_a_kill_left_its_logs_next_file_empty ... ok
+test restarted::a_disk_opens_after_a_kill_left_its_logs_last_file_cut_at_the_logs_end ... ok
+test restarted::a_disk_opens_when_its_logs_last_file_ends_inside_a_batch ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 397 filtered out; finished in 4.14s
+
+$ cargo test -p virtax-storage --lib short_local_file
+
+running 1 test
+test engine::store::tests::a_read_past_the_end_of_a_short_local_file_fails_and_gives_no_zeros ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 122 filtered out; finished in 0.02s
