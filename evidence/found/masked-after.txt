@@ -1,0 +1,7 @@
+# with the vector raised once when it gets a route again
+$ cargo test -p virtax-vmm --lib -- --ignored an_interrupt_raised_by_the_event_alone_while_masked
+
+running 1 test
+test vm::interrupts::gsi_tests::an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 316 filtered out; finished in 0.05s
