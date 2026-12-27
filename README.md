@@ -33,8 +33,8 @@
 It is a patch to virtax 0.1.23 of eleven commits, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax has confirmed three of them ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)), has merged its fix for one and is fixing the others.
 
 <p align="center">
-  <img src="docs/media/kill.gif" alt="Terminal recording: a client gets thousands of answers over one connection while ninelives kill ends the machine's monitor twice. The machine stands still for 16.1 and 22.7 ms, and the count of answers goes on." width="100%">
-  <br><sub><b>A real terminal, in real time.</b> One client, one TCP connection. The monitor is killed twice, the machine stands still for 16.1 ms and 22.7 ms, and the answers go on in order.</sub>
+  <img src="docs/media/kill.gif" alt="Terminal recording: a client gets thousands of answers over one connection while ninelives kill ends the machine's monitor twice. The machine stands still for 17.7 and 19.1 ms, and the count of answers goes on." width="100%">
+  <br><sub><b>A real terminal, in real time.</b> One client, one TCP connection. The monitor is killed twice, the machine stands still for 17.7 ms and 19.1 ms, and the answers go on in order.</sub>
 </p>
 
 ## Contents
@@ -72,7 +72,7 @@ It is a patch to virtax 0.1.23 of eleven commits, two small tools, and the proof
 The same kill on virtax's own monitor. The next answer never comes, and the machine is `stopped`:
 
 <p align="center">
-  <img src="docs/media/stock.gif" alt="Terminal recording on stock virtax: kill -9 of the monitor. Answer 1801 never came, timed out. vx machine get says Phase: stopped." width="100%">
+  <img src="docs/media/stock.gif" alt="Terminal recording on stock virtax: kill -9 of the monitor. Answer 1701 never came, timed out. vx machine get says Phase: stopped." width="100%">
 </p>
 
 | | virtax 0.1.23 | With Nine Lives |
@@ -194,7 +194,7 @@ sudo ./ninelives undo                 # Puts virtax's own monitor back.
 ### A new build of the monitor, with no draining
 
 <p align="center">
-  <img src="docs/media/renew.gif" alt="Terminal recording: ninelives install, then ninelives renew. Five machines go on under the new build after 26.9, 157.6, 56.5, 73.3 and 50.6 ms, while a client keeps getting answers." width="100%">
+  <img src="docs/media/renew.gif" alt="Terminal recording: ninelives install, then ninelives renew. Five machines go on under the new build after 21.8, 28.7, 21.1, 21.7 and 37.6 ms, while a client keeps getting answers." width="100%">
   <br><sub>Five running machines get a new build. The client's connection to the first of them holds.</sub>
 </p>
 
@@ -253,7 +253,7 @@ When a monitor dies, most of its machine is still there. Guest memory has a name
 <table>
 <tr>
 <td width="50%"><img src="docs/media/film-keeper.gif" alt="From the film: the keeper, a small lamp, next to the monitor, a large one, with clone(CLONE_VM | CLONE_FILES) above"><br><sub><b>The keeper.</b> A second process in the same memory. From the film.</sub></td>
-<td width="50%"><img src="docs/media/film-kill.gif" alt="From the film: the monitor goes out and another comes on, slowed 215 times, standing still for 16.1 ms while its client waited 33.1 ms"><br><sub><b>One kill, slowed 215 times.</b> The times are those of the recording above.</sub></td>
+<td width="50%"><img src="docs/media/film-kill.gif" alt="From the film: the monitor goes out and another comes on, slowed 195 times, standing still for 17.7 ms while its client waited 37.3 ms"><br><sub><b>One kill, slowed 195 times.</b> The times are those of the recording above.</sub></td>
 </tr>
 </table>
 
@@ -270,6 +270,11 @@ SIGKILL is the mildest way to die. A monitor that breaks by itself brings three 
 | **The same write again** | The write that broke the monitor is made by the next one, and breaks it as well | The keeper sees at which write a new monitor crashed and leaves it out for the next. `ninelives history` and the log say so |
 
 The third is for a machine that has found a write which crashes its monitor. It loses that one write and lives.
+
+<p align="center">
+  <img src="docs/media/film-crash.gif" alt="From the film: a monitor breaks into pieces, its keeper lights the next one, the write that broke it is left out, and the machine runs before its disk is joined again. Above it: death at 26 places, 237 deaths, nothing made twice" width="720">
+  <br><sub><b>A crash, from the film.</b> The monitor breaks, the write that broke it is left out, and the disk follows the machine.</sub>
+</p>
 
 ## Everything that was tested
 
