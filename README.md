@@ -30,7 +30,7 @@
 
 **With Nine Lives the machine goes on.** Same memory, same boot, same TCP connections, every disk block as it was written. It stands still for some tens of milliseconds, and a new monitor has it. The same way puts a new build of the monitor under running machines, with no draining and no second server.
 
-It is a patch to virtax 0.1.23 of eleven commits, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax has confirmed two of them ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2422](https://github.com/boxd-sh/virtax/issues/2422)) and is fixing both for its next release.
+It is a patch to virtax 0.1.23 of eleven commits, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax has confirmed three of them ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)), has merged its fix for one and is fixing the others.
 
 <p align="center">
   <img src="docs/media/kill.gif" alt="Terminal recording: a client gets thousands of answers over one connection while ninelives kill ends the machine's monitor twice. The machine stands still for 16.1 and 22.7 ms, and the count of answers goes on." width="100%">
@@ -404,14 +404,14 @@ Single runs on a shared server differ by far more than these means, so a cost of
 
 ## Faults found in virtax
 
-The proofs met four faults that are in virtax itself. All are reported, and virtax has confirmed two so far. [docs/found.md](docs/found.md) has the lines of code and the runs, and [evidence/found](evidence/found) what a terminal showed of each.
+The proofs met four faults that are in virtax itself. All are reported, and virtax has confirmed three so far. [docs/found.md](docs/found.md) has the lines of code and the runs, and [evidence/found](evidence/found) what a terminal showed of each.
 
 | Fault | When it shows | What was done here | Reported |
 | --- | --- | --- | --- |
 | **An interrupt raised by an eventfd while its vector is masked is lost.** The device can then stay silent | When a guest moves interrupts, as it does when a processor is taken away. It needs no death | Patch [0004](patches/0004-Raise-an-interrupt-that-came-while-its-vector-was-ma.patch), with a unit test that fails without it. It needs `/dev/kvm`, so it is run by hand and not in CI | [#2419](https://github.com/boxd-sh/virtax/issues/2419): **confirmed by virtax**, for the net's data queues and every disk, on x86-64 and arm64. Its fix comes in the next release |
-| **An NMI that KVM says as an exception cannot be set again**: `EINVAL` | On Intel under Hyper-V, when a processor's state is read at an NMI that was cut short | Patch [0005](patches/0005-Take-back-an-NMI-that-KVM-says-as-an-exception.patch), with a unit test | [#2422](https://github.com/boxd-sh/virtax/issues/2422): **confirmed by virtax** against KVM's own code. A hibernation saved at such a moment could not be carried on either. Its fix comes in the next release |
+| **An NMI that KVM says as an exception cannot be set again**: `EINVAL` | On Intel under Hyper-V, when a processor's state is read at an NMI that was cut short | Patch [0005](patches/0005-Take-back-an-NMI-that-KVM-says-as-an-exception.patch), with a unit test | [#2422](https://github.com/boxd-sh/virtax/issues/2422): **confirmed by virtax** against KVM's own code. A hibernation saved at such a moment could not be carried on either. Its fix is merged and comes in the next release |
 | **A dead monitor's storage session can delete the socket of the next one** | When a machine starts again within milliseconds of its monitor's death | A new monitor waits until the old socket is gone. The mend in the storage server is written down | [#2421](https://github.com/boxd-sh/virtax/issues/2421): virtax is checking it |
-| **A storage server that is killed while it makes a file of a log leaves a volume that is never served again** | When the storage server dies between two calls. It needs no monitor to die | Nothing here builds the storage server. [`upstream/`](upstream) has a mend for it with tests, and the proof gives such a file its length by hand | [#2448](https://github.com/boxd-sh/virtax/issues/2448): reported |
+| **A storage server that is killed while it makes a file of a log leaves a volume that is never served again** | When the storage server dies between two calls. It needs no monitor to die | Nothing here builds the storage server. [`upstream/`](upstream) has a mend for it with tests, and the proof gives such a file its length by hand | [#2448](https://github.com/boxd-sh/virtax/issues/2448): **confirmed by virtax** with a test of its own. It is fixing it so that a log cut short reads as its end, and is going through the engine's other steps for windows of the same kind |
 
 <details>
 <summary><b>What a terminal showed of each</b></summary>

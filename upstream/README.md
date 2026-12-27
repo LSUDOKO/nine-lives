@@ -1,6 +1,6 @@
 # A mend offered to virtax
 
-Nine Lives does not build what is in this folder. It is a patch for virtax's storage server, which is a program of its own and is taken as virtax ships it. The patch is here because the proofs found the fault, and virtax takes reports and not pull requests from outside ([CONTRIBUTING.md](https://github.com/boxd-sh/virtax/blob/main/CONTRIBUTING.md): "Issues, not pull requests"). The report is [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448), and it points here.
+Nine Lives does not build what is in this folder. It is a patch for virtax's storage server, which is a program of its own and is taken as virtax ships it. The patch is here because the proofs found the fault, and virtax takes reports and not pull requests from outside ([CONTRIBUTING.md](https://github.com/boxd-sh/virtax/blob/main/CONTRIBUTING.md): "Issues, not pull requests"). The report is [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448), and it points here. virtax confirmed the fault with a test of its own and is writing its own fix, on the same line: a log that was cut short reads as its end, and a machine's own read of a short file stays an error.
 
 ## The fault
 
