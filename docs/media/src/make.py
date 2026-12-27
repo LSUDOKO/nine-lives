@@ -305,7 +305,7 @@ STILLS = {
     "proof-shapes": ("shapes", r"python3|^ ok", "prove/shapes: 15 of 15"),
     "proof-renew": ("renew", r"^\$|^mch|^It is|^The rest|^MACHINE|^ ok", "prove/renew: a new build, then a broken one"),
     "proof-try": ("try", None, "./try on an empty server"),
-    "proof-tests": ("unit-tests", r"^running|test lives|an_nmi_said|^test result", "tools/build test"),
+    "proof-tests": ("unit-tests", r"^running|test lives|an_nmi_said|dead_vmm_is_waited|carried_out_is_known|by_the_event_alone|^test result", "tools/build test"),
 }
 DRAWN = {"chart-kills": kills, "chart-stages": stages, "chart-cost": cost, "architecture": architecture, "takeover": takeover,
          "banner": lambda: banner(1600, 640), "social": lambda: banner(1280, 640)}

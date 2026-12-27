@@ -61,7 +61,7 @@ It is a patch to virtax 0.1.22 of six commits, one tool for the operator, and th
 - A processor may have stopped at a write to a device. Whether the device had it must be known, or the write is lost or made twice.
 - The new monitor can be killed too, in the middle of its work or right after it.
 
-**How it was built.** Each claim here has a proof that anyone can run, and CI runs all of them for each change to the patch. Runs that failed are [listed](#runs-that-failed-and-what-they-mended) and their data is kept.
+**How it was built.** Each claim here has a proof that anyone can run. For each change to the patch CI runs the kills (100 of each kind), the shapes, the renewal, the cost and the unit tests. The runs of 1,000 are started by hand. Runs that failed are [listed](#runs-that-failed-and-what-they-mended) and their data is kept.
 
 ## The problem
 
@@ -83,7 +83,7 @@ The same kill on virtax's own monitor. The next answer never comes, and the mach
 
 > **Read the times as those of this server.** All runs are on GitHub's runners: KVM is nested and the server is shared. On hardware of your own they will differ.
 
-All of this is from [one run](https://github.com/LSUDOKO/nine-lives/actions/runs/52034982968) of 27 December 2026, on the build that is released. Each row is one machine that lived through all of its 1,000 kills.
+All of this is from [one run](https://github.com/LSUDOKO/nine-lives/actions/runs/52034982968) of 27 December 2026, with the patches that are released as v0.1.1. Each row is one machine that lived through all of its 1,000 kills.
 
 | What was killed | Survived | Standstill: half within | 99 of 100 within | Longest | Client's wait: half within | 99 of 100 within | Longest |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -233,7 +233,7 @@ When a monitor dies, most of its machine is still there. Guest memory has a name
 
 ## Everything that was tested
 
-| Proof | What it does | Result of the last full run |
+| Proof | What it does | Result |
 | --- | --- | --- |
 | [`prove/kills`](prove/kills) | Kills the monitor, the keeper or the new monitor of a machine that counts, writes its disk and answers | 3,000 of 3,000 survived, 9 checks each |
 | [`prove/shapes`](prove/shapes) | Kills after, and in the middle of, what is done to a machine | 15 of 15 |
@@ -310,16 +310,16 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 
 | What | Tests | Run by |
 | --- | --- | --- |
-| The patched monitor | 237 pass. 65 more need `/dev/kvm` and are left out in CI, as virtax marks them. The patches add 15 | `tools/build test` |
+| The patched monitor | 237 pass in CI. 65 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 15: 14 run in CI, and one, for the masked interrupt, is run by hand | `tools/build test` |
 | `ninelives`, the tool | 8 pass | `python3 tests/test_ninelives.py` |
 | The website and its data | 37 pass | `cd site && bun run check` |
 
 <details>
-<summary><b>The tests of the patch, as CI printed them</b></summary>
+<summary><b>The 15 tests of the patches, as CI printed them</b></summary>
 <br>
 <p align="center">
-  <img src="docs/media/proof-tests.png" alt="Console output of the unit tests of the patch, all ok: 237 passed, 0 failed, 65 ignored" width="100%">
-  <br><sub><a href="evidence/2026-12-27-clock/console/unit-tests.txt">All 302 lines</a></sub>
+  <img src="docs/media/proof-tests.png" alt="Console output of the unit tests of the patches: 14 ok and one ignored, for it needs /dev/kvm. In all 237 passed, 0 failed, 65 ignored" width="100%">
+  <br><sub><a href="evidence/2026-12-27-clock/console/unit-tests.txt">All 302 tests</a></sub>
 </p>
 </details>
 
@@ -339,7 +339,7 @@ A machine that nobody kills pays 0.2 MiB more memory for its monitor, in every r
 | Compute | −0.5% | −8.8% | +8.1% |
 | Time until ready | +0.8% | −17.9% | +22.5% |
 
-Single runs on a shared server differ by far more than these means, so a cost of a few percent could hide there. Every run is in [evidence/all-runs](evidence/all-runs).
+Single runs on a shared server differ by far more than these means, so a cost of a few percent could hide there. The 18 runs are of successive builds of the patches. Every run is in [evidence/all-runs](evidence/all-runs).
 
 ## Faults found in virtax
 
@@ -347,7 +347,7 @@ The proofs met three faults that are in virtax 0.1.22 itself. [docs/found.md](do
 
 | Fault | When it shows | What was done |
 | --- | --- | --- |
-| **An interrupt raised by an eventfd while its vector is masked is lost.** The device can then stay silent | When a guest moves interrupts, as it does when a processor is taken away. It needs no death | Patch [0004](patches/0004-Raise-an-interrupt-that-came-while-its-vector-was-ma.patch), with a unit test that fails without it |
+| **An interrupt raised by an eventfd while its vector is masked is lost.** The device can then stay silent | When a guest moves interrupts, as it does when a processor is taken away. It needs no death | Patch [0004](patches/0004-Raise-an-interrupt-that-came-while-its-vector-was-ma.patch), with a unit test that fails without it. It needs `/dev/kvm`, so it is run by hand and not in CI |
 | **An NMI that KVM says as an exception cannot be set again**: `EINVAL` | On Intel under Hyper-V, when a processor's state is read at an NMI that was cut short | Patch [0005](patches/0005-Take-back-an-NMI-that-KVM-says-as-an-exception.patch), with a unit test |
 | **A dead monitor's storage session can delete the socket of the next one** | When a machine starts again within milliseconds of its monitor's death | A new monitor waits until the old socket is gone. The mend in the storage server is written down |
 
@@ -454,7 +454,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 | Release | What is in it |
 | --- | --- |
-| [**v0.1.1**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.1.1), the latest | The build that all results above are from. The list of deaths is safe from a kill right after the takeover, and the standstill is counted from the kill |
+| [**v0.1.1**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.1.1), the latest | The patches that the 3,000 kills, the shapes and the renewal above were run with. The list of deaths is safe from a kill right after the takeover, and the standstill is counted from the kill |
 | [v0.1.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.1.0) | The first one |
 
 Each has `virtax-vmm` for x86-64 Linux, the tool, `SHA256SUMS` and the licences. CI builds them from the tag.
