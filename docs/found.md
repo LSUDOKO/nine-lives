@@ -33,8 +33,8 @@ It was first seen with kills, in the shapes of [run 52021989330](https://github.
 
 | Monitor | Rounds of resizing | What fell silent |
 | --- | --- | --- |
-| virtax's own | 534, in five tries | The machine's net: no answer for 15 seconds, when the proof gives up, in round 24 of [one of them](https://github.com/LSUDOKO/nine-lives/actions/runs/52025064753) |
-| With the mend | 570, in five tries | Nothing |
+| virtax's own | 1,194, in 16 tries | The machine's net: no answer for 15 seconds, when the proof gives up, in round 24 of [one of them](https://github.com/LSUDOKO/nine-lives/actions/runs/52025064753) |
+| With the mend | 1,230, in 16 tries | Nothing |
 
 One against none is too few to show the mend by itself, and that the one is this fault is my reading of it: when nothing answers, the proof cannot see whether the count and the disk go on. The test `an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked` does: with KVM's own interrupt controller it fails without the mend and passes with it. It needs `/dev/kvm`, so it is run by hand, as virtax's other tests of that file are.
 

@@ -66,7 +66,7 @@ Each row is one machine. Through its 1,000 kills it kept one boot and one TCP co
 
 The standstill is counted from the kill to the moment the next monitor has the machine. A client waits longer for the answer that the kill held up, so its wait is in the table too. In the third row two monitors die each time, shortly after one another: the standstill is that of the second death, and the wait is for both.
 
-What it costs a machine that nobody kills: 0.2 MiB more memory for its monitor. Nothing else shows. Over eight runs of `prove/cost`, disk reads, synced disk writes, network round trips and compute differ from those on virtax's own monitor by less than 2% on average, and in a single run by up to 11%, to either side.
+What it costs a machine that nobody kills: 0.2 MiB more memory for its monitor, in every run. For the rest, no cost shows. Over all 18 runs of `prove/cost`, disk reads, synced disk writes, network round trips and compute are on average within 1% of those on virtax's own monitor. Single runs differ by far more, to either side: synced writes were lower in 10 runs and higher in 8, from 15% less to 12% more. So a cost of a few percent could hide there. Every run is in [evidence/all-runs](evidence/all-runs).
 
 Each run is on a GitHub runner, so KVM is nested and the server is shared. Read the times as those of such a server and not of yours. The results are in [evidence/](evidence), with the ones that found faults. Anyone can run them again: the [prove workflow](.github/workflows/prove.yml) takes the number of kills.
 
@@ -75,7 +75,7 @@ Each run is on a GitHub runner, so KVM is nested and the server is shared. Read 
 | `prove/kills` | Kills the monitor of a machine that counts, writes its disk and answers over one TCP connection. `--target` also takes `keeper`, `heir` (the new monitor in the middle of its work), `young` (the new monitor within 3 ms of having the machine), `mixed` and `both`. |
 | `prove/shapes` | Kills the monitor after, and in the middle of, what is done to a machine: a pause, a resize, a plug, a hibernation, a restart of the storage server, a power-off |
 | `prove/renew` | Replaces the build of the monitor under machines that work, and then tries one that is broken |
-| `prove/shrink` | Gives a machine that works processors and takes them back, and kills nothing. It shows a fault of virtax that the patch mends |
+| `prove/shrink` | Gives a machine that works processors and takes them back, and kills nothing. It goes with a fault of virtax that the patch mends, which a unit test shows directly: with virtax's own monitor one try of 16 failed, with the patch none of 16 |
 | `prove/cost` | Measures a machine that nobody kills on both monitors, in turns |
 
 ## What ends a machine still
