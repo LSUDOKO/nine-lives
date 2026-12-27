@@ -58,8 +58,7 @@ A userspace virtual machine monitor is a single point of failure for the guest i
 updated, the guest dies with it. Nine Lives is a patch to the monitor of virtax, eleven commits and 4,142 added lines, after which a running
 KVM guest survives the death of its own monitor at any instruction. A \emph{keeper}, a second process made with
 \code{clone(CLONE\_VM | CLONE\_FILES)}, shares the monitor's address space and descriptors, so KVM still answers it when the monitor is gone.
-A double-buffered \emph{journal} records what the virtio devices were told, and names the VM exit that each page was written for. That
-settles, exactly once, whether a device had the write that a processor was stopped at. After a death the keeper hands the guest to a new
+A double-buffered \emph{journal} records what the virtio devices were told, and names the VM exit that each page was written for. That settles whether a device had the write that a processor was stopped at, so that it is made exactly once. After a death the keeper hands the guest to a new
 monitor in the format in which virtax moves machines between servers. In 4,000 induced deaths of four kinds every guest survived, standing
 still for 14.2 to 18.3\ms{} in the median and 62.3\ms{} at the longest on nested, shared hardware; 795,521 answers over TCP and 831,530 disk
 blocks were checked, and none was lost, repeated or wrong. Deaths forced at 26 named places between steps that are not atomic added 237 more,
@@ -158,7 +157,7 @@ just after it. The storage server may die in the same instant. We ask for the fo
 \item The guest goes on with the same memory, the same boot, its open TCP connections, and every disk block as it was written.
 \item No write to a device is lost, and none is made twice.
 \item The guest stands still for tens of milliseconds, not seconds.
-\item A guest that nobody kills pays nothing that can be measured.
+\item A guest that nobody kills pays little.
 \end{itemize}
 
 Out of scope are the loss of the host's kernel, the kernel's out-of-memory killer, which kills all that share a memory, and the monitor and
@@ -384,13 +383,13 @@ The monitor, by the signal of a fault of its own & 1,000 of 1,000 & 18.3 & 34.7 
 \begin{figure*}[t]
 \centering\includegraphics[width=\textwidth]{cdf.pdf}
 \caption{Cumulative shares of the standstill (a) and of the client's wait (b) for the four kinds of death of Table~\ref{tab:kills}. In the
-second kind 224 kills hit the keeper alone, for which the machine does not stand still; its curve is of the other 776.}\label{fig:cdf}
+second kind 224 kills hit the keeper alone, for which the machine does not stand still; both of its curves are of the other 776.}\label{fig:cdf}
 \end{figure*}
 
 \subsection{Survival and standstill}\label{sec:kills}
 
 Table~\ref{tab:kills} and Figure~\ref{fig:cdf} give the result. Each of four machines lived through all of its 1,000 deaths. In the median
-a machine stood still for 14.2 to 18.3\ms, and no standstill of the 4,000 was longer than 62.3\ms. On virtax's own monitor the first kill
+a machine stood still for 14.2 to 18.3\ms, and no standstill was longer than 62.3\ms. On virtax's own monitor the first kill
 ends the machine, as does killing monitor and keeper in the same instant, which is the limit of the design.
 
 The second row draws one of four victims each time. The 224 kills that hit the keeper alone cost the machine nothing. In the third row two
@@ -479,15 +478,18 @@ the first death.
 
 \begin{figure}[t]
 \centering\includegraphics[width=0.97\linewidth]{cost.pdf}
-\caption{The patched monitor against virtax's own for a machine that nobody kills: a dot for each of 18 runs, a bar for their mean.}\label{fig:cost}
+\caption{The patched monitor against virtax's own for a machine that nobody kills: a dot for each of the nine CI runs that finished with the released patches, a bar for their mean.}\label{fig:cost}
 \end{figure}
 
 \subsection{What it costs}
 
-For a machine that nobody kills, \code{prove/cost} measures both monitors in turns. The monitor's own memory grows by 0.2\,MiB (169 to
-277\,KiB over the runs). For the rest no cost shows (Figure~\ref{fig:cost}): over 18 runs the mean differences are 0.0\% for disk reads,
-$-0.5$\% for synced writes, $-0.6$\% for network round trips, $-0.5$\% for compute and $+0.8$\% for the time until a machine is ready.
-Single runs on a shared server differ by far more than these means, from $-18$\% to $+23$\%, so a cost of a few percent could hide there.
+For a machine that nobody kills, \code{prove/cost} measures both monitors in turns. The monitor's own memory grows by 0.2\,MiB (182 to
+249\,KiB over the runs). Figure~\ref{fig:cost} shows the rest, for all nine CI runs that finished with the patches as released, each with four
+machines of either kind. The mean differences are $+1.2$\% for disk reads, $+1.2$\% for synced writes, $-2.0$\% for network round trips,
+$-0.9$\% for compute and $+3.3$\% for the time until a machine is ready, where less is better. No steady cost shows, for the 95\% interval of
+each mean includes zero. But the runs are few and the servers shared: synced writes were 22.7\% slower in the very run that the rest of this
+section reports, and 18.2\% faster in another. The intervals reach from $-8$ to $+11$\% for synced writes and from $-5$ to $+11$\% for the time
+until ready, so a cost of some percent could hide there.
 
 \subsection{Other hosts, and unit tests}
 
@@ -528,7 +530,7 @@ merged; two more windows of the kind were mended\\
 \end{table*}
 
 virtax takes reports and not pull requests from outside, so the two mends for its storage server are offered as patch files with tests that
-fail on virtax 0.1.23 and pass with the patch. Both were tested on a laptop only: the first was not tried on a server that runs, the second not with a monitor that dies with a write in flight. An independent reading of the first found it right for a killed server but pointed out that after a power loss it can turn a refusal into a truncation.
+fail on virtax 0.1.23 and pass with the patch. Both were tested on a laptop only: the first was not tried on a server that runs, the second not with a monitor that dies with a write in flight. A second reading of the first found it right for a killed server but pointed out that after a power loss it can turn a refusal into a truncation.
 These limits are written beside the patches.
 
 The first fault deserves a note on evidence. \code{prove/shrink} resized machines and killed nothing: with virtax's own monitor one machine

@@ -88,7 +88,7 @@ begin("Opening");
   const s = slide("4,000 deaths, and nothing lost", "One run on GitHub's shared runners with nested KVM, 27 December 2026. Four machines, a thousand deaths each. The times are those of that server.");
   const stats = [
     ["4,000", "of 4,000 induced deaths survived", "killed, killed at random among four victims, killed young, crashed"],
-    ["16.3 ms", "median standstill when the monitor is killed", "the longest of all 4,000 was 62.3 ms"],
+    ["16.3 ms", "median standstill when the monitor is killed", "the longest of any kind was 62.3 ms"],
     ["0", "answers or disk blocks lost, repeated or wrong", "795,521 answers and 831,530 blocks were checked"],
     ["237", "deaths forced at 26 named places", "by SIGKILL, a bad address, abort and a panic"],
   ];
@@ -164,7 +164,7 @@ begin("Proof");
   ], Object.assign({}, chartText, { x: 0.6, y: 1.55, w: 8.3, h: 5.25, barDir: "col", barGrouping: "clustered", barGapWidthPct: 60,
     chartColors: [T.accent1, T.accent2, T.accent5], showLegend: true, legendPos: "b", legendColor: T.lt1, legendFontFace: "+mn-lt", legendFontSize: 12,
     title: "How long the machine stood still, in milliseconds", valAxisMaxVal: 70, valAxisMajorUnit: 10 }));
-  const notes = [["1,000 of 1,000", "survived, in each of the four kinds"], ["62.3 ms", "the longest standstill of all 4,000"], ["0 of 1", "on virtax's own monitor: the first kill ends the machine"]];
+  const notes = [["1,000 of 1,000", "survived, in each of the four kinds"], ["62.3 ms", "the longest standstill of any kind"], ["0 of 1", "on virtax's own monitor: the first kill ends the machine"]];
   notes.forEach(([big, what], n) => {
     const y = 1.75 + n * 1.65;
     card(s, 9.2, y, 3.53, 1.45, "Note " + (n + 1));
@@ -221,16 +221,16 @@ begin("Proof");
   });
 }
 {
-  const s = slide("What it costs a machine that nobody kills", "The patched monitor against virtax's own over 18 runs. Single runs on a shared server differ by far more than the means.");
-  pic(s, "cost", 0.6, 1.7, 7.0, 232 / 400, "Dot chart: the patched monitor against stock over 18 runs in five measures. The means are 0.0, minus 0.5, minus 0.6, minus 0.5 and plus 0.8 percent.");
-  const stats = [["+0.2 MiB", "of memory for the monitor, in every run"], ["Within 1%", "mean difference over 18 runs, in each of five measures"]];
+  const s = slide("What it costs a machine that nobody kills", "The patched monitor against virtax's own, over all nine CI runs that finished with the released patches. The run behind the other numbers had synced writes 23% slower, another had them 18% faster. The 95% interval of each mean includes zero.");
+  pic(s, "cost", 0.6, 1.7, 7.0, 232 / 400, "Dot chart: the patched monitor against stock over nine runs in five measures. The means are plus 1.2, plus 1.2, minus 2.0, minus 0.9 and plus 3.3 percent.");
+  const stats = [["+0.2 MiB", "of memory for the monitor, in every run"], ["No steady cost", "in speed: the means of nine runs are within 3.3% of stock"]];
   stats.forEach(([big, what], n) => {
     const y = 1.7 + n * 1.75;
     card(s, 8.0, y, 4.73, 1.55, "Cost " + (n + 1));
     txt(s, big, { x: 8.25, y: y + 0.15, w: 4.25, h: 0.6, fontSize: 30, bold: true, color: EMBER, valign: "middle" });
     txt(s, what, { x: 8.25, y: y + 0.82, w: 4.25, h: 0.6, fontSize: 14 });
   });
-  txt(s, "Single runs on a shared server differ from \u221218% to +23%, so a cost of a few percent could hide there.", { x: 8.0, y: 5.3, w: 4.73, h: 1.0, fontSize: 14, color: ASH });
+  txt(s, "Single runs on a shared server differ from \u221223% to +19%, so a cost of some percent could hide there.", { x: 8.0, y: 5.3, w: 4.73, h: 1.0, fontSize: 14, color: ASH });
 }
 
 // --- Outcome -------------------------------------------------------------------------------------

@@ -179,8 +179,8 @@ def stages():
 
 
 def cost():
-    runs = [json.loads(p.read_text())["seen"] for p in sorted((root / "evidence/all-runs").glob("*-cost.json"))]
-    assert len(runs) == 18
+    runs = [json.loads(p.read_text())["seen"] for p in sorted((root / "evidence/cost-v0.2.0").glob("*-cost.json"))]
+    assert len(runs) == 9
     mean = lambda one, key: statistics.mean(x[key] for x in one)
     body, left, right = "", 330, 1040
     across = lambda v: left + (v + 25) * (right - left) / 50
@@ -193,7 +193,7 @@ def cost():
         body += "".join(f'<circle cx="{across(d):.1f}" cy="{y}" r="5" fill="{EMBER}" fill-opacity=".6" stroke="#130b09"/>' for d in diffs)
         m = statistics.mean(diffs)
         body += f'<path d="M{across(m):.1f} {y - 16}V{y + 16}" stroke="{BONE}" stroke-width="3"/>' + text(right + 24, y + 5, f"mean {m:+.1f}%".replace("+0.0", "0.0").replace("-0.0", "0.0"), 15, BONE)
-    return chart(1220, 480, "What it costs a machine that nobody kills", "Patched monitor against virtax's own: a dot for each of 18 runs, a bar for their mean", body)
+    return chart(1220, 480, "What it costs a machine that nobody kills", "Patched monitor against virtax's own: a dot for each of nine runs of v0.2.0, a bar for their mean", body)
 
 
 # --- Diagrams ------------------------------------------------------------------------------------

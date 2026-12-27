@@ -263,7 +263,7 @@ def places():
 
 
 def cost():
-    runs = [json.loads(p.read_text())["seen"] for p in sorted((ROOT / "evidence/all-runs").glob("*-cost.json"))]
+    runs = [json.loads(p.read_text())["seen"] for p in sorted((ROOT / "evidence/cost-v0.2.0").glob("*-cost.json"))]
     mean = lambda one, key: statistics.mean(v[key] for v in one)
     left, right = 150, 384
     x = lambda v: left + (v + 25) * (right - left) / 50
@@ -278,7 +278,7 @@ def cost():
         b += "".join(f'<circle cx="{x(d):.1f}" cy="{y + 3}" r="3.6" fill="{P["accent"]}" fill-opacity=".5" stroke="{P["paper"]}" stroke-width=".8"/>' for d in diffs)
         b += f'<path d="M{x(m):.1f} {y - 9}V{y + 15}" stroke="{P["ink"]}" stroke-width="2.2"/>'
     return svg("cost", 400, 232, "What the patch costs a machine that nobody kills",
-               f"The patched monitor against stock over {len(runs)} runs: a dot for each run and a bar for their mean, for five measures. All means are within one percent.", b)
+               f"The patched monitor against stock over {len(runs)} runs of the released patches: a dot for each run and a bar for their mean, for five measures.", b)
 
 
 FIGURES = dict(architecture=architecture, journal=journal, middle=middle, lifecycle=lifecycle, stages=stages, cdf=cdf, places=places, cost=cost)

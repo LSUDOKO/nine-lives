@@ -290,7 +290,7 @@ The third is for a machine that has found a write which crashes its monitor. It 
 | [`prove/renew`](prove/renew) | Puts a new build under machines that work, then a broken one | All went on; the broken build was given up at the first |
 | [`prove/renew --back`](prove/renew) | From v0.1.1 on virtax 0.1.22 to this build, back, and on again | All went on |
 | [`prove/shrink`](prove/shrink) | Gives a machine processors and takes them back. Kills nothing | Stock: 1 of 16 tries failed. Patched: 0 of 16 |
-| [`prove/cost`](prove/cost) | Measures a machine that nobody kills, on both monitors in turns | [Within 1% on average](#what-it-costs) |
+| [`prove/cost`](prove/cost) | Measures a machine that nobody kills, on both monitors in turns | [No steady cost in speed, 0.2 MiB of memory](#what-it-costs) |
 | [`prove/probes`](prove/probes) | Asks the kernel alone, with no virtax: does a KVM machine outlive a kill of any of its holders? | Passes |
 | [`./try`](try) | The whole way on an empty server | Passes on the released build |
 | [Unit tests](#unit-tests) | The monitor, the tool, the website | 254, 9 and 37 pass |
@@ -393,21 +393,21 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 
 ## What it costs
 
-A machine that nobody kills pays 0.2 MiB more memory for its monitor, in every run (169 to 277 KiB). For the rest no cost shows:
+A machine that nobody kills pays 0.2 MiB more memory for its monitor, in every run (182 to 249 KiB). For speed no steady cost shows, but the runs are noisy:
 
 <p align="center">
-  <img src="docs/media/chart-cost.png" alt="The patched monitor against stock over 18 runs. Mean differences: disk reads 0.0%, synced writes -0.5%, network round trips -0.6%, compute -0.5%, time until ready +0.8%. Single runs spread from -18% to +23%." width="100%">
+  <img src="docs/media/chart-cost.png" alt="The patched monitor against stock over nine runs of the released patches. Mean differences: disk reads +1.2%, synced writes +1.2%, network round trips -2.0%, compute -0.9%, time until ready +3.3%. Single runs spread from -23% to +19%." width="100%">
 </p>
 
-| Over 18 runs | Mean difference | Lowest | Highest |
+| Over nine runs | Mean difference | Lowest | Highest |
 | --- | ---: | ---: | ---: |
-| Disk reads per second | 0.0% | −5.3% | +5.0% |
-| Synced disk writes per second | −0.5% | −15.0% | +11.9% |
-| Network round trips per second | −0.6% | −11.3% | +22.6% |
-| Compute | −0.5% | −8.8% | +8.1% |
-| Time until ready | +0.8% | −17.9% | +22.5% |
+| Disk reads per second | +1.2% | −0.3% | +4.9% |
+| Synced disk writes per second | +1.2% | −22.7% | +18.2% |
+| Network round trips per second | −2.0% | −6.7% | +1.3% |
+| Compute | −0.9% | −8.2% | +3.2% |
+| Time until ready (less is better) | +3.3% | −18.2% | +19.1% |
 
-Single runs on a shared server differ by far more than these means, so a cost of a few percent could hide there. The 18 runs are of successive builds of the patches. Every run is in [evidence/all-runs](evidence/all-runs).
+These are all nine CI runs that finished with the patches as released, each with four machines of either kind in turns. The lowest number for synced writes is from the very run that the results above are from; another run has them 18% faster. So a cost of some percent could hide there, most likely in the time until a machine is ready. The data is in [evidence/cost-v0.2.0](evidence/cost-v0.2.0). An earlier version of this page gave the means of 18 runs of older builds, which are in [evidence/all-runs](evidence/all-runs).
 
 ## Faults found in virtax
 

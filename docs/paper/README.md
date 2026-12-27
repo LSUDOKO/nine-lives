@@ -9,7 +9,7 @@
 
 Every number in both is from the [README](../../README.md) and the committed runs. The charts are drawn from the data in
 [`evidence/`](../../evidence): the standstill and wait of each of the 4,000 deaths, the stages of 1,000 takeovers, the deaths at the 26
-places, and the cost over 18 runs.
+places, and the cost over the nine runs of the released patches.
 
 ## To build them again
 
