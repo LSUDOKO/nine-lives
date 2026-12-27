@@ -1,0 +1,6 @@
+$ sudo -E python3 prove/kills --kills 100 --target mixed
+machine mch_b1425aa728e8fa934f76 at 10.64.0.2, monitor 7203, lives {'machine': 'mch_b1425aa728e8fa934f76', 'monitor': 7203, 'keeper': 7280, 'life': 1, 'deaths': []}
+the machine did not come back from kill 43, of its heir
+$ sudo tail /run/virtax/vmm/*.log
+2026-12-26T22:38:33.888521Z ERROR virtax_vmm: the machine cannot go on: code: 'The service is currently unavailable', message: "the machine cannot be built on this worker: processor 0: Invalid argument (os error 22)"
+virtax-keeper: monitor 10743 ended before it had the machine
