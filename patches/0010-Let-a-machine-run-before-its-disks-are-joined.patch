@@ -13,15 +13,15 @@ paused still waits, and so does the taking of a state.
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/proto/virtax/vmm/lives.proto     |   5 +
- worker/vmm/src/lives/heir.rs                |  75 +++++++++--
+ worker/vmm/src/lives/heir.rs                |  75 ++++++++--
  worker/vmm/src/lives/keeper.rs              |  18 ++-
  worker/vmm/src/lives/mod.rs                 |   5 +-
  worker/vmm/src/storage.rs                   |  42 ++++--
  worker/vmm/src/vm/mod.rs                    |   3 +
  worker/vmm/src/vm/virtio/mod.rs             |  36 ++++-
  worker/vmm/src/vm/virtio/transport_tests.rs |  51 ++++++-
- worker/vmm/src/vm/virtio/vhost_user.rs      | 139 +++++++++++++++++++-
- 9 files changed, 342 insertions(+), 32 deletions(-)
+ worker/vmm/src/vm/virtio/vhost_user.rs      | 144 +++++++++++++++++++-
+ 9 files changed, 347 insertions(+), 32 deletions(-)
 
 diff --git a/worker/vmm/proto/virtax/vmm/lives.proto b/worker/vmm/proto/virtax/vmm/lives.proto
 index 1ed4a97fb..64ba20f3e 100644
@@ -487,7 +487,7 @@ index 04680bd73..5e75a153c 100644
 +    device.save().expect("it came");
 +}
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index d863810c5..4c8b1cfb3 100644
+index d863810c5..cb7f8c4fc 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
 @@ -405,7 +405,7 @@ impl Join {
@@ -619,7 +619,7 @@ index d863810c5..4c8b1cfb3 100644
          let Err(first) = self.start(&activation) else {
              return Ok(());
          };
-@@ -908,9 +947,39 @@ impl Backend for VhostUserBlock {
+@@ -908,9 +947,40 @@ impl Backend for VhostUserBlock {
          if let Some(in_flight) = &self.in_flight {
              return Err(in_flight.clone().into());
          }
@@ -631,8 +631,9 @@ index d863810c5..4c8b1cfb3 100644
          self.stop()
      }
  
++    /// Until it has started with its storage server, not only been joined to it.
 +    fn late(&self) -> bool {
-+        self.link.is_none() && self.before.is_some()
++        self.before.is_some()
 +    }
 +
 +    fn come(&mut self) {
@@ -659,11 +660,14 @@ index d863810c5..4c8b1cfb3 100644
      fn mend_later(&self) {
          // Off the PCI root's lock, which the driver's start holds and the
          // mend takes.
-@@ -970,12 +1039,19 @@ impl Backend for VhostUserBlock {
+@@ -970,12 +1040,22 @@ impl Backend for VhostUserBlock {
              }
          }
          self.region = None;
-+        if self.late() {
++        if let Some(before) = &mut self.before {
++            before.late = None;
++        }
++        if self.link.is_none() && self.before.is_some() {
 +            // What the session before has in hand may still be written into
 +            // the machine's memory, which the machine takes back with a reset.
 +            let join = self.join.clone();
@@ -679,7 +683,7 @@ index d863810c5..4c8b1cfb3 100644
              None => self.connect(),
          }
      }
-@@ -984,8 +1060,14 @@ impl Backend for VhostUserBlock {
+@@ -984,8 +1064,14 @@ impl Backend for VhostUserBlock {
      /// takes to come back, unless one is ready already.
      fn rejoiner(&self) -> Option<super::Rejoin> {
          let (join, ready) = (self.join.clone(), Arc::downgrade(&self.ready));
@@ -694,7 +698,7 @@ index d863810c5..4c8b1cfb3 100644
              if ready
                  .lock()
                  .unwrap_or_else(PoisonError::into_inner)
-@@ -1106,6 +1188,53 @@ mod tests {
+@@ -1106,6 +1192,54 @@ mod tests {
          }
      }
  
@@ -734,7 +738,8 @@ index d863810c5..4c8b1cfb3 100644
 +        let grown = Arc::new(AtomicU64::new(4096));
 +        let serving = std::thread::spawn(move || serve(theirs, grown, giving));
 +        block.link = Some(Link::open(ours, volume, 1).unwrap());
-+        assert!(!block.late());
++        assert!(block.late(), "joined, and not started yet");
++        assert!(block.quiesce().is_err(), "nor is a state taken yet");
 +        assert_eq!(sectors(&block), 4096);
 +        assert!(
 +            block.came(),

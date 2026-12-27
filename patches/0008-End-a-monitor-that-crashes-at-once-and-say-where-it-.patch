@@ -13,20 +13,20 @@ keeper takes over.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- worker/vmm/src/lives/crash.rs  | 253 +++++++++++++++++++++++++++++++++
+ worker/vmm/src/lives/crash.rs  | 255 +++++++++++++++++++++++++++++++++
  worker/vmm/src/lives/heir.rs   |  12 ++
  worker/vmm/src/lives/keeper.rs |   1 +
  worker/vmm/src/lives/mod.rs    |  12 +-
- worker/vmm/src/orders.rs       |   1 +
- 5 files changed, 277 insertions(+), 2 deletions(-)
+ worker/vmm/src/orders.rs       |   3 +
+ 5 files changed, 281 insertions(+), 2 deletions(-)
  create mode 100644 worker/vmm/src/lives/crash.rs
 
 diff --git a/worker/vmm/src/lives/crash.rs b/worker/vmm/src/lives/crash.rs
 new file mode 100644
-index 000000000..313ba5bfc
+index 000000000..b998f66ae
 --- /dev/null
 +++ b/worker/vmm/src/lives/crash.rs
-@@ -0,0 +1,253 @@
+@@ -0,0 +1,255 @@
 +//! A monitor that crashes is a monitor that dies: at once, and with a word of
 +//! where. Two things would stand in the way.
 +//!
@@ -114,9 +114,11 @@ index 000000000..313ba5bfc
 +}
 +
 +/// Whether the thread that panicked is one that the machine needs. An order is
-+/// served on the runtime, which answers it with the failure and goes on.
++/// served on the runtime, which answers it with the failure and goes on. Not so
++/// the order by which the machine goes on: until that is done every panic ends
++/// the monitor, there and then, before anything that its keeper shares is closed.
 +fn ends_with_a_panic() -> bool {
-+    super::taking_on()
++    super::heir::unsettled()
 +        || (!MACHINE.load(Ordering::Acquire).is_null()
 +            && tokio::runtime::Handle::try_current().is_err())
 +}
@@ -372,14 +374,16 @@ index 51d738ff6..2c7782ca2 100644
          let machine = MACHINE.swap(std::ptr::null_mut(), Ordering::AcqRel);
          if !machine.is_null() {
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index 5a580bb00..983136709 100644
+index 5a580bb00..13adcc775 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
-@@ -724,6 +724,7 @@ impl Orders {
-         }))
-         .await
-         .context("the machine cannot go on")?;
-+        crate::lives::settled();
-         Ok(())
-     }
- 
+@@ -1413,6 +1413,9 @@ impl vmm_server::Vmm for Orders {
+             };
+             let reply = busy(held);
+             shared.publish(&holding);
++            // While this holds the machine: one that ends itself by a write
++            // it had made before is ended, and not taken for one that failed.
++            crate::lives::settled();
+             tracing::info!(
+                 took_us = began.elapsed().as_micros(),
+                 paused,

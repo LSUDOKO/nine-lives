@@ -469,7 +469,7 @@ index ab522bf60..d2eb0e8c1 100644
          && !unserved.contains(&end)
      {
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index 983136709..27e8f7101 100644
+index 13adcc775..a947cfa4a 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
 @@ -715,6 +715,7 @@ impl Orders {
@@ -538,7 +538,7 @@ index daedac5d4..6f19125a4 100644
              true => Wanted::Pause,
              false => Wanted::Run,
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index 4c8b1cfb3..e93d7d166 100644
+index cb7f8c4fc..f9198e28e 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
 @@ -603,6 +603,7 @@ impl VhostUserBlock {
@@ -549,7 +549,7 @@ index 4c8b1cfb3..e93d7d166 100644
          Ok(())
      }
  
-@@ -977,6 +978,7 @@ impl Backend for VhostUserBlock {
+@@ -978,6 +979,7 @@ impl Backend for VhostUserBlock {
          let (Some(before), Some(link)) = (self.before.take(), &self.link) else {
              return false;
          };
