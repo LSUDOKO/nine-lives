@@ -40,7 +40,7 @@ On virtax 0.1.23 as it is, the first three fail with the words of the report. Wi
   <br><sub>The tests without the mend and with it, on a laptop. <a href="../evidence/found/segment-mend-before.txt">Before</a>, <a href="../evidence/found/segment-mend-after.txt">after</a></sub>
 </p>
 
-The rest of the storage engine's tests with the mend, on the same laptop: the 46 unit tests of the engine pass, and `cargo clippy --all-targets` says nothing. Of the 384 wider tests that ran, 368 passed in one run while the laptop was busy with other work. The 16 that failed all ran out of time ("too slow to tell", "not on the disk within 5 s"). Run again two at a time, 15 passed. The last, `bound::a_volume_rewritten_over_and_over_at_full_speed_holds_its_bound_in_the_pool_at_every_instant`, fails on this laptop on virtax 0.1.23 without the mend as well. virtax's own CI is the place to run them properly.
+The rest of the storage engine's tests with the mend, on the same laptop: the 46 unit tests of the engine pass, and `cargo clippy --all-targets` says nothing. Of the 384 wider tests that ran, 368 passed in one run while the laptop was busy with other work. Of the 16 that failed, 15 ran out of time ("too slow to tell", "not on the disk within 5 s") and passed when run again two at a time. The last, `bound::a_volume_rewritten_over_and_over_at_full_speed_holds_its_bound_in_the_pool_at_every_instant`, holds the pool to a bound at full speed, and fails on this laptop on virtax 0.1.23 without the mend as well. virtax's own CI is the place to run them properly.
 
 ## What is not known, and what a second reader found
 
