@@ -113,12 +113,16 @@ def history(one):
     if not one["deaths"]:
         return f"{one['machine']} is in its first life."
     earlier = one["life"] - 1 - len(one["deaths"])
-    rows = [("LIFE", "MONITOR", "ENDED", "BY", "STOOD STILL", "TRIED IN VAIN")]
+    rows = [("LIFE", "MONITOR", "ENDED", "BY", "STOOD STILL", "DISK AFTER", "TRIED IN VAIN")]
     for number, death in enumerate(one["deaths"], earlier + 1):
-        rows.append((number, death["pid"], ago(death["at_ns"]), "renewal" if death["renewed"] else "a death", span(death["standstill_us"]), death["failed"]))
+        rows.append((number, death["pid"], ago(death["at_ns"]), "renewal" if death["renewed"] else "a death", span(death["standstill_us"]),
+                     # A monitor of the release before says neither this nor what was refused.
+                     span(death["disks_us"]) if death.get("disks_us") else "-", death["failed"]))
+    refused = sum(death.get("refused", 0) for death in one["deaths"])
     still = sorted(death["standstill_us"] for death in one["deaths"])
     return (table(rows) + f"\nIt is in life {one['life']}. Of the last {len(still)}, half stood still for {span(still[len(still) // 2])} at most, the longest {span(still[-1])}."
-            + (f" {earlier} earlier are not listed." if earlier else ""))
+            + (f" {earlier} earlier are not listed." if earlier else "")
+            + (f"\n{refused} of its writes crashed the monitor and were given to no device: the log says which." if refused else ""))
 
 
 def end(one, by):

@@ -57,6 +57,12 @@ class Tool(unittest.TestCase):
         self.assertIn("66 earlier", said)
         self.assertIn("half stood still for 2.0 ms at most, the longest 3.0 ms", said)
 
+    def test_history_says_the_disk_s_wait_and_what_was_refused(self):
+        self.say("mch_a1", life=3, deaths=[self.death(), dict(self.death(), disks_us=21400, refused=1)])
+        said = tool.history(tool.machine("a1"))
+        self.assertIn("21.4 ms", said)
+        self.assertIn("1 of its writes crashed the monitor", said)
+
     def test_a_kill_waits_for_the_next_life(self):
         before = self.say("mch_a1")
         threading.Timer(0.2, lambda: self.say("mch_a1", life=2, deaths=[self.death()], keeper=before["keeper"])).start()
