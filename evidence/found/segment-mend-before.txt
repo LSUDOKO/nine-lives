@@ -1,0 +1,24 @@
+# virtax 0.1.23 as it is, with only the tests added
+$ cargo test -p virtax-storage --test engine _logs_
+
+running 4 tests
+test restarted::a_disk_opens_after_a_kill_left_its_logs_last_file_cut_at_the_logs_end ... FAILED
+test restarted::a_disk_opens_when_its_logs_last_file_ends_inside_a_batch ... FAILED
+test restarted::a_disk_opens_after_a_kill_left_its_logs_next_file_empty ... FAILED
+test restarted::a_disk_whose_logs_file_ends_below_its_checkpoint_is_refused_and_gives_no_zeros ... ok
+
+failures:
+
+---- restarted::a_disk_opens_after_a_kill_left_its_logs_last_file_cut_at_the_logs_end stdout ----
+
+thread 'restarted::a_disk_opens_after_a_kill_left_its_logs_last_file_cut_at_the_logs_end' (1545146) panicked at worker/storage/tests/engine/restarted.rs:1698:10:
+the disk is had again after the kill: Io { what: "reading layer v-0 locally", source: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    restarted::a_disk_opens_after_a_kill_left_its_logs_last_file_cut_at_the_logs_end
+    restarted::a_disk_opens_after_a_kill_left_its_logs_next_file_empty
+    restarted::a_disk_opens_when_its_logs_last_file_ends_inside_a_batch
+
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 397 filtered out; finished in 2.09s
