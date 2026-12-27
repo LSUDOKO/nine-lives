@@ -48,6 +48,7 @@ export function sampleRun(kind: Run["kind"], opts: { id: string; title: string; 
       connections_reset: kind === "nine" ? 0 : 1,
       checksum_ok: kind === "nine" ? true : null,
       standstill_ms: { p50: quantile(still, 0.5), p99: quantile(still, 0.99), max: still.at(-1) ?? null },
+      waited_ms: { p50: quantile(still, 0.5), p99: quantile(still, 0.99), max: still.at(-1) ?? null },
     },
   };
 }
