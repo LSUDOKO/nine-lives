@@ -258,7 +258,7 @@ function showResults(file: RunsFile, runs: Run[]) {
   const cell = (f: (r: Run) => string) => runs.map(f);
   const results = $<HTMLTableElement>("[data-results]");
   results.classList.toggle("on-sample", file.sample);
-  table(results, [file.sample ? "Sample data" : "", ...cell((r) => (r.kind === "nine" ? "Nine Lives" : "Stock virtax"))], [
+  table(results, [file.sample ? "Sample data" : "", ...cell((r) => r.title)], [
     ["Kills", ...cell((r) => String(r.summary.kills))],
     ["Kills the machine survived", ...cell((r) => String(r.summary.survived))],
     ["Connections reset", ...cell((r) => String(r.summary.connections_reset))],
@@ -270,7 +270,7 @@ function showResults(file: RunsFile, runs: Run[]) {
   table(
     $<HTMLTableElement>("[data-kills]"),
     ["Machine", "Time", "Killed", "Process", "Machine survived", "Stood still for"],
-    runs.flatMap((r) => r.kills.map((k) => [r.kind === "nine" ? "Nine Lives" : "Stock virtax", seconds(k.t_ms), KILLED[k.target].replace(/,$/, ""), String(k.pid), k.survived ? "yes" : "no", millis(k.standstill_ms)])),
+    runs.flatMap((r) => r.kills.map((k) => [r.title, seconds(k.t_ms), KILLED[k.target].replace(/,$/, ""), String(k.pid), k.survived ? "yes" : "no", millis(k.standstill_ms)])),
     false,
   );
   const source = $(".source");
@@ -296,7 +296,7 @@ function startReplay(file: RunsFile) {
   let lanes: Lane[] = [];
   let t = 0;
   let end = 1;
-  let near = false;
+  let near = true;
   let playing = false;
   let last = 0;
 

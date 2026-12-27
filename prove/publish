@@ -26,7 +26,7 @@ for one in given.results:
         client.append(dict(t_ms=(client[-1]["t_ms"] if client else 0) + 100, ok=False, ms=None))
     disk = said["disk"]
     runs.append(dict(
-        id=Path(file).stem, title=title, kind="stock" if stock else "nine", workload="A counter, a disk and one TCP connection",
+        id=Path(file).stem, title=title, kind="stock" if stock else "nine", workload="Only monitors killed" if said["target"] == "monitor" else "Keepers and new monitors too",
         kills=[dict(t_ms=kill["t_ms"], target=kill["target"], pid=kill["pid"], survived=kill["survived"],
                     standstill_ms=kill.get("standstill_ms", 0 if kill["survived"] else None)) for kill in said["kills"]],
         client=client,

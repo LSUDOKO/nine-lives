@@ -9,16 +9,16 @@
     <!-- part nav -->
     <main id="main" class="runs wrap">
       <h1 class="chrome">Watch it die</h1>
-      <p class="lead">A client sends requests to a machine while the machine's monitor is killed. Stock virtax is on top, Nine Lives below it. Both carry the same load.</p>
+      <p class="lead">A client sends requests to a machine while the machine's monitor is killed. The first run is on stock virtax, and one kill ends it. The ones on Nine Lives carry the same load through 1,000 kills each.</p>
 
       <section class="replay" aria-label="Replay" hidden>
         <p class="sample" hidden>Sample data, not a measurement</p>
         <div class="replay-top">
-          <fieldset class="chips" data-workloads><legend class="sr-only">Workload</legend></fieldset>
+          <fieldset class="chips" data-workloads><legend class="sr-only">What was killed</legend></fieldset>
           <fieldset class="chips" data-zoom>
             <legend class="sr-only">Time shown</legend>
-            <label><input type="radio" name="zoom" value="all" checked /><span>Whole run</span></label>
-            <label><input type="radio" name="zoom" value="near" /><span>10 seconds</span></label>
+            <label><input type="radio" name="zoom" value="all" /><span>Whole run</span></label>
+            <label><input type="radio" name="zoom" value="near" checked /><span>10 seconds</span></label>
           </fieldset>
         </div>
         <div class="lanes"></div>
@@ -30,8 +30,8 @@
           <output class="time" for="scrub"></output>
           <label class="speed">Speed
             <select data-speed>
-              <option value="1">1x</option>
-              <option value="4" selected>4x</option>
+              <option value="1" selected>1x</option>
+              <option value="4">4x</option>
               <option value="20">20x</option>
               <option value="100">100x</option>
             </select>
