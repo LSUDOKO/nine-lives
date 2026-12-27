@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kills the monitor of a machine that works, again and again, with SIGKILL.
 
-    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|heir|young|both|mixed] [--out FILE]
+    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|heir|young|crash|storage|both|mixed] [--out FILE]
 
 Two machines are made: one counts, writes its disk and answers; the other asks it
 over one TCP connection. Only what holds the first one is killed. It says what
@@ -12,6 +12,8 @@ the machine lost, which is to be nothing, and exits with 1 if it was more.
     heir     the monitor, and then at some instant of its work the new monitor
     mixed    one of these three each time
     young    the monitor, and then the new monitor within 3 ms of having the machine
+    crash    the monitor, by a signal that a program gets for a fault of its own
+    storage  the monitor and the storage server at once, with writes of the disk in flight
     both     keeper and monitor at once, which is to end the machine
 """
 import argparse, json, os, random, signal, subprocess, sys, threading, time
@@ -41,8 +43,10 @@ def end(machine, said, target, pid):
         return None
     if target in ("keeper", "both"):
         os.kill(said["keeper"], signal.SIGKILL)
+    if target == "storage":
+        os.kill(int(subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", "virtax-storage"], check=True, text=True, stdout=subprocess.PIPE).stdout), signal.SIGKILL)
     if target != "keeper":
-        os.kill(said["monitor"], signal.SIGKILL)
+        os.kill(said["monitor"], random.choice([signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGABRT]) if target == "crash" else signal.SIGKILL)
     dead = {said["monitor"]}
     if target == "heir":
         children = Path(f"/proc/{said['keeper']}/task/{said['keeper']}/children")
@@ -74,6 +78,12 @@ def end(machine, said, target, pid):
     return None
 
 
+def disks(killed, said):
+    """Notes how long after the last kill the disk went on, if it did: later than its machine."""
+    if killed and said and said["deaths"] and killed[-1].get("life") == said["life"] and said["deaths"][-1]["disks_us"]:
+        killed[-1]["disk_ms"] = said["deaths"][-1]["disks_us"] / 1000
+
+
 def spread(sorted_ms):
     if not sorted_ms:
         return None
@@ -84,7 +94,7 @@ def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("--kills", type=int, default=100)
     ask.add_argument("--every", type=float, default=0.4)
-    ask.add_argument("--target", choices=["monitor", "keeper", "heir", "young", "both", "mixed"], default="monitor")
+    ask.add_argument("--target", choices=["monitor", "keeper", "heir", "young", "crash", "storage", "both", "mixed"], default="monitor")
     ask.add_argument("--out", type=Path, default=Path("kills.json"))
     ask.add_argument("--seed", type=int, default=9)
     given = ask.parse_args()
@@ -111,6 +121,7 @@ def main():
     time.sleep(1)
     for number in range(given.kills):
         said = lives(machine)
+        disks(killed, said)
         target = random.choice(["monitor", "keeper", "heir", "young"]) if given.target == "mixed" else given.target
         at = time.time()
         entry = dict(t_ms=round((at - began) * 1000, 1), target=target, pid=said["monitor"] if said else pid)
@@ -120,7 +131,7 @@ def main():
         if now and target != "keeper":
             death = now["deaths"][-1]
             entry.update(standstill_ms=death["standstill_us"] / 1000, failed=death["failed"], life=now["life"])
-            if target == "monitor":
+            if target in ("monitor", "crash"):
                 # How long after the kill the keeper's clock started.
                 entry["noticed_ms"] = round((death["at_ns"] - killed_ns) / 1e6, 3)
         if now:
@@ -133,6 +144,10 @@ def main():
         time.sleep(least + random.uniform(0, 2 * given.every))
     # The client asks until the last kill is over, and a second longer.
     time.sleep(1)
+    until = time.monotonic() + 20
+    while killed and "life" in killed[-1] and "disk_ms" not in killed[-1] and time.monotonic() < until:
+        disks(killed, lives(machine))
+        time.sleep(0.05)
     vx("machine", "exec", asks, "--", "touch", "/tmp/enough")
     drift = None
     hung = threading.Timer(120, client.kill)
@@ -156,6 +171,7 @@ def main():
             waited.append(one["waited_ms"])
     waited.sort()
     still = sorted(one["standstill_ms"] for one in killed if "standstill_ms" in one)
+    disk = sorted(one["disk_ms"] for one in killed if "disk_ms" in one)
     noticed = sorted(one["noticed_ms"] for one in killed if "noticed_ms" in one)
     after, earlier = client_said.get("after") or {}, client_said.get("before") or {}
     some = [one for one in killed if "descriptors" in one]
@@ -166,6 +182,7 @@ def main():
         "the TCP connection held, no answer lost, repeated or out of order": not client_said["broken"],
         "the standstill is counted from the kill": not noticed or noticed[len(noticed) // 2] < 1,
         "the other machine noticed every kill": all(waited),
+        "its disk went on after the last kill": not disk or "life" not in killed[-1] or "disk_ms" in killed[-1],
         "the same boot": bool(after) and after.get("boot") == earlier.get("boot"),
         "the count in its memory is right": client_said.get("counted") is True,
         "every block of its disk read back as written": bool(after) and after["wrong"] == 0 and not after["errors"],
@@ -178,7 +195,7 @@ def main():
         phase=phase, checks=checks,
         drift=drift,
         summary=dict(kills=len(killed), survived=sum(one["survived"] for one in killed),
-                     standstill_ms=spread(still), waited_ms=spread(waited)),
+                     standstill_ms=spread(still), waited_ms=spread(waited), disk_ms=spread(disk)),
     )
     given.out.write_text(json.dumps(result))
     print(json.dumps(result["summary"]))

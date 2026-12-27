@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Replaces the build of the monitor under machines that work.
 
-    sudo -E prove/renew NEW [--machines N] [--out FILE]
+    sudo -E prove/renew NEW [--back OLD] [--machines N] [--out FILE]
 
 NEW is another build of the patched virtax-vmm. Every machine is to go on under it.
 Then a build that cannot take a machine on is installed: the first machine is to go
-on under the build that it had, and the others are to be left alone.
+on under the build that it had, and the others are to be left alone. With --back they
+run under OLD, which may be of another release of virtax, before NEW, and again after.
 """
 import argparse, json, os, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -29,11 +30,12 @@ def tool(*words):
 def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("new", type=Path)
+    ask.add_argument("--back", type=Path)
     ask.add_argument("--machines", type=int, default=6)
     ask.add_argument("--out", type=Path, default=Path("renew.json"))
     given = ask.parse_args()
     name = f"renew-{os.getpid()}"
-    first, _, asks, at, network = pair(name)
+    first, _, asks, at, network = pair(name, "--most-cpus", "4")
     machines = {first: at}
     for number in range(1, given.machines):
         disk = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", f"{name}-{number}")
@@ -47,6 +49,20 @@ def main():
     renewed = tool("renew")
     after = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
     tool("status")
+
+    back = {}
+    if given.back:
+        tool("install", given.back)
+        went_back = tool("renew")
+        back = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
+        tool("install", given.new)
+        tool("renew")
+    # What is asked of a machine under its new monitor.
+    vx("machine", "resize", first, "--cpus", "4")
+    until = time.monotonic() + 20
+    while (has := vx("machine", "exec", first, "--", "grep", "-c", "^processor", "/proc/cpuinfo").strip()) != "4" and time.monotonic() < until:
+        time.sleep(0.2)
+    settled = {one: lives(one) for one in machines}
 
     with tempfile.TemporaryDirectory() as folder:
         broken = Path(folder) / "virtax-vmm"
@@ -62,11 +78,16 @@ def main():
     checks = {
         "every machine went on under the new build": installed.returncode == renewed.returncode == 0
         and all(after[one][0]["life"] == before[one][0]["life"] + 1 and after[one][0]["deaths"][-1]["renewed"] for one in machines),
+        "a machine takes processors under its new monitor": has == "4",
         "none was started again": all(after[one][1]["boot"] == before[one][1]["boot"] and last[one][1]["up"] > before[one][1]["up"] for one in machines),
         "none lost a block of its disk": all(not said["wrong"] and not said["errors"] for _, said in last.values()),
         "a build that fails is given up at the first machine": refused.returncode == 1 and sum(count > 0 for count in failed) == 1
-        and sum(last[one][0]["life"] - after[one][0]["life"] for one in machines) <= 2,
+        and sum(last[one][0]["life"] - settled[one]["life"] for one in machines) <= 2,
     }
+    if given.back:
+        checks["every machine went back to the build before, and on to the new one again"] = went_back.returncode == 0 and all(
+            back[one][0]["life"] == before[one][0]["life"] + 2 and settled[one]["life"] == before[one][0]["life"] + 3
+            and back[one][1]["boot"] == before[one][1]["boot"] for one in machines)
     given.out.write_text(json.dumps(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), machines=len(machines), standstill_ms=still, checks=checks)))
     for what, so in checks.items():
         print(" ok " if so else "FAIL", what)
