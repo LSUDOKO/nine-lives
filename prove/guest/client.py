@@ -1,6 +1,7 @@
 # Runs in another machine: one TCP connection for the whole run, a question
-# every 2 ms, and each answer has to be the next one.
-import hashlib, json, socket, sys, time
+# every 2 ms, and each answer has to be the next one. It ends when /tmp/enough is
+# there, or else after the seconds given.
+import hashlib, json, os, socket, sys, time
 
 server, seconds = sys.argv[1], float(sys.argv[2])
 connection = socket.create_connection((server, 7000), 10)
@@ -31,7 +32,7 @@ for _ in range(20):
     print(json.dumps({"now": time.time()}), flush=True)
     time.sleep(0.01)
 try:
-    while (now := time.time()) - began < seconds:
+    while (now := time.time()) - began < seconds and not os.path.exists("/tmp/enough"):
         asked += 1
         answer = ask(str(asked))
         took = (time.time() - now) * 1000
