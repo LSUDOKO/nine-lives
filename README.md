@@ -4,6 +4,8 @@ A running [virtax](https://virtax.dev) machine that survives `kill -9` of its ow
 
 virtax runs each machine in one process, `virtax-vmm`. If that process dies, by a bug, a signal or an update, the machine dies with it. With Nine Lives the machine goes on: same memory, same boot, same TCP connections, every block of its disk as written. It stands still for some tens of milliseconds in between.
 
+**[nine-lives.adoranto737.workers.dev](https://nine-lives.adoranto737.workers.dev)** shows how it works, and [replays all 3,000 kills](https://nine-lives.adoranto737.workers.dev/runs) that were measured.
+
 It is a patch to virtax v0.1.22 of six commits, a tool for the operator, and the proofs below. It was made from nothing for the virtax holiday hackathon, from 27 December 2026 on.
 
 ## Try it

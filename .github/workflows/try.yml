@@ -1,0 +1,15 @@
+# What a stranger does: an empty server, this repository, and the monitor from the latest release.
+name: try
+on:
+  workflow_dispatch:
+  workflow_run: { workflows: [release], types: [completed] }
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./try
+      - run: sudo ./ninelives status && sudo ./ninelives undo
