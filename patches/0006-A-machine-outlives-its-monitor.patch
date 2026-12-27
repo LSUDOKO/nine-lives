@@ -15,7 +15,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/lib.rs                   |   5 +
  worker/vmm/src/lives/alloc.rs           | 106 ++++
  worker/vmm/src/lives/book.rs            | 328 +++++++++++++
- worker/vmm/src/lives/heir.rs            | 343 +++++++++++++
+ worker/vmm/src/lives/heir.rs            | 340 +++++++++++++
  worker/vmm/src/lives/keeper.rs          | 618 ++++++++++++++++++++++++
  worker/vmm/src/lives/mod.rs             | 260 ++++++++++
  worker/vmm/src/lives/snapshot.rs        | 212 ++++++++
@@ -36,7 +36,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/vm/virtio/tap.rs         |  35 ++
  worker/vmm/src/vm/virtio/vhost_user.rs  |  33 ++
  worker/vmm/src/vm/virtio/vsock/mod.rs   |   9 +-
- 27 files changed, 2917 insertions(+), 73 deletions(-)
+ 27 files changed, 2914 insertions(+), 73 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -639,10 +639,10 @@ index 000000000..ca8c80a98
 +}
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
 new file mode 100644
-index 000000000..1e421dacd
+index 000000000..a2f12f51e
 --- /dev/null
 +++ b/worker/vmm/src/lives/heir.rs
-@@ -0,0 +1,343 @@
+@@ -0,0 +1,340 @@
 +//! The new monitor's side: what it is handed, and the moment from which the
 +//! machine is its own.
 +
@@ -897,6 +897,14 @@ index 000000000..1e421dacd
 +    if head.is_null() || !taking_on() {
 +        return;
 +    }
++    // The deaths are remembered before the machine is this monitor's: killed
++    // between the two, it would leave its keeper none, and a lower count of lives.
++    let last = lock(&DEATH).take().map(|mut death| {
++        death.standstill = sys::now().saturating_sub(death.at);
++        let earlier = EARLIER.get().cloned().unwrap_or_default();
++        let _ = keeper::DEATHS.set(earlier.into_iter().chain([death]).collect());
++        death
++    });
 +    // SAFETY: the page stays mapped for the life of this memory.
 +    let taken =
 +        unsafe { &*head }
@@ -908,24 +916,13 @@ index 000000000..1e421dacd
 +    }
 +    TAKING_ON.store(false, Ordering::Release);
 +    lock(&TAPS).clear();
-+    let death = lock(&DEATH).take();
-+    if let Some(mut death) = death {
-+        death.standstill = sys::now().saturating_sub(death.at);
++    if let Some(death) = last {
 +        tracing::info!(
 +            before = death.pid,
 +            renewed = death.renewed,
 +            failed = death.failed,
 +            standstill_us = death.standstill / 1000,
 +            "the machine lives on"
-+        );
-+        let _ = keeper::DEATHS.set(
-+            EARLIER
-+                .get()
-+                .cloned()
-+                .unwrap_or_default()
-+                .into_iter()
-+                .chain([death])
-+                .collect(),
 +        );
 +    }
 +}
