@@ -4,6 +4,7 @@ name: probes
 on:
   workflow_dispatch:
   push:
+    branches: ['**']
     paths: ['prove/probes/**', '.github/workflows/probes.yml']
 permissions:
   contents: read
@@ -22,5 +23,6 @@ jobs:
           gcc -O2 -Wall -pthread -o /tmp/kill9 prove/probes/kill9.c
           gcc -O2 -Wall -pthread -o /tmp/vhost prove/probes/vhost.c
       - run: sudo timeout 120 /tmp/kill9 | tail -40
+      # A queue ends with the process that owns it, so each new monitor makes its own.
       - if: always()
-        run: sudo timeout 60 /tmp/vhost
+        run: (sudo timeout 60 /tmp/vhost || true) | tee /dev/stderr | grep -q 'after the kill of the owner 0 of 100'
