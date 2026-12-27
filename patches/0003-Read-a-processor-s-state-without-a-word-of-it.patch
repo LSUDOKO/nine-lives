@@ -2,8 +2,6 @@ From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 02:31:20 +0530
 Subject: [PATCH 03/11] Read a processor's state without a word of it
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/src/vm/arch/aarch64/mod.rs  |  3 +++
  worker/vmm/src/vm/arch/x86_64/mod.rs   |  7 +++++--

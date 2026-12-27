@@ -8,8 +8,6 @@ proof names one of 26 places between two stores, how often it is to be
 passed first, how long the others go on meanwhile, and the kind of death.
 The machine gets a device that counts, by which it finds out whether each
 thing it did to a device was done once.
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/Cargo.toml                   |   2 +
  worker/vmm/proto/virtax/vmm/lives.proto |   2 +

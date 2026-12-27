@@ -8,8 +8,6 @@ write that the one before died of, the next one dies of it too, and so does
 each after that, until the keeper gives up. A monitor now says which write
 it is making. If it crashes at it, and was not killed by another, the
 machine goes on without the write, as if its device had not heeded it.
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/proto/virtax/vmm/lives.proto |  3 ++
  worker/vmm/src/lives/crash.rs           | 10 ++++-

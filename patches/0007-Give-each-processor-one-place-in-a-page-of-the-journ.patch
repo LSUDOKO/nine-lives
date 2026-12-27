@@ -8,8 +8,6 @@ device does, took all eight places, and the exits of other processors that
 waited on the same part were forgotten. Had the monitor died then, the next
 one would have made those writes a second time. A page now names each
 processor's exit once, however many processors there are.
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/src/lives/book.rs | 74 +++++++++++++++++++++++++++++-------
  1 file changed, 60 insertions(+), 14 deletions(-)

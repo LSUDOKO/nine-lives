@@ -9,8 +9,6 @@ in the slowest kills nearly all of the time went there. The machine now
 runs at once. Its disk is what it knew it to be, takes requests into its
 queue, and goes on when the session before is over. A machine that is
 paused still waits, and so does the taking of a state.
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/proto/virtax/vmm/lives.proto     |   5 +
  worker/vmm/src/lives/heir.rs                |  75 ++++++++--

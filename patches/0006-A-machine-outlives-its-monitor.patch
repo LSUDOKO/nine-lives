@@ -6,8 +6,6 @@ Subject: [PATCH 06/11] A machine outlives its monitor
 A keeper, which shares the monitor's memory and descriptors and is a process of
 its own, waits for the monitor's death. It reads the machine from KVM and from a
 journal of what its devices were told, and starts a monitor that restores it.
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/build.rs                     |   6 +-
  worker/vmm/proto/virtax/vmm/lives.proto |  81 ++++

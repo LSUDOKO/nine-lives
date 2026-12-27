@@ -9,8 +9,6 @@ KVM has no route for a masked vector, so what they raised meanwhile was lost,
 and the device was silent from then on: its driver waits for an interrupt, and
 vhost for the driver. A guest masks a vector whenever it moves it to another
 processor, as it does with all of those of a processor that goes.
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/src/vm/interrupts.rs | 38 +++++++++++++++++++++++++++++++++
  1 file changed, 38 insertions(+)
