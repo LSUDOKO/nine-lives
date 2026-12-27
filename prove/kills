@@ -32,6 +32,8 @@ def held(pid):
 
 
 SEGMENT, LAYERS, MENDED = 64 << 20, [], []
+# How long a command of this proof is waited for. One that hangs fails the proof, and the job still keeps its logs.
+WAITED = 120
 
 
 def mend_segments():
@@ -43,7 +45,7 @@ def mend_segments():
     """
     if not LAYERS:
         roots = [root for root in ("/home", "/root", "/var/lib", "/mnt", "/srv", "/data", "/run", "/tmp") if os.path.isdir(root)]
-        found = subprocess.run(["find", *roots, "-type", "d", "-name", "lyr_*", "-not", "-path", "*/proc/*"], text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.split()
+        found = subprocess.run(["find", *roots, "-type", "d", "-name", "lyr_*", "-not", "-path", "*/proc/*"], text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=WAITED).stdout.split()
         LAYERS.extend(sorted({os.path.dirname(layer) for layer in found}) or [None])
     for layers in filter(None, LAYERS):
         for layer in os.scandir(layers):
@@ -56,7 +58,7 @@ def mend_segments():
 
 def storage():
     """The pid of the storage server, started if it is down: by itself systemd waits longer after each kill, up to a minute."""
-    of = lambda *words: subprocess.run(["systemctl", *words, "virtax-storage"], check=True, text=True, stdout=subprocess.PIPE).stdout
+    of = lambda *words: subprocess.run(["systemctl", *words, "virtax-storage"], check=True, text=True, stdout=subprocess.PIPE, timeout=WAITED).stdout
     if of("show", "-p", "MainPID", "--value").strip() == "0":
         mend_segments()
     of("reset-failed")

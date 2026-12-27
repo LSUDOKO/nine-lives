@@ -67,6 +67,8 @@ jobs:
       - if: matrix.monitor == 'nine'
         run: sudo ./ninelives install out/virtax-vmm && sleep 3
       - id: kills
+        # Short of the job's own limit, so that a proof that hangs still leaves its logs.
+        timeout-minutes: 25
         run: |
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/kills --kills '${{ matrix.kills }}' --target '${{ matrix.target }}' --every '${{ matrix.every || 0.4 }}' --out kills.json
