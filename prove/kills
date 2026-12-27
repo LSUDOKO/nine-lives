@@ -32,10 +32,11 @@ def held(pid):
 
 
 def storage():
-    """The storage server, once systemd has started it: 2 s after the last kill. Until then its pid is said to be 0."""
-    while not (pid := int(subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", "virtax-storage"], check=True, text=True, stdout=subprocess.PIPE).stdout)):
-        time.sleep(0.05)
-    return pid
+    """The pid of the storage server, started if it is down: by itself systemd waits longer after each kill, up to a minute."""
+    of = lambda *words: subprocess.run(["systemctl", *words, "virtax-storage"], check=True, text=True, stdout=subprocess.PIPE).stdout
+    of("reset-failed")
+    of("start")
+    return int(of("show", "-p", "MainPID", "--value"))
 
 
 def end(machine, said, target, pid, server):
@@ -135,6 +136,8 @@ def main():
         entry = dict(t_ms=round((at - began) * 1000, 1), target=target, pid=said["monitor"] if said else pid)
         killed_ns = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
         now = end(machine, said, target, pid, server)
+        if server:
+            storage()
         entry["survived"] = bool(now)
         if now and target != "keeper":
             death = now["deaths"][-1]

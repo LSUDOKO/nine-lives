@@ -21,7 +21,7 @@ for line in sys.stdin.buffer:
     number, rest = line.split()
     print(int(number), hashlib.sha256(rest).hexdigest(), flush=True)
 print("ended", os.getpid(), all_of_it.hexdigest(), flush=True)
-sys.exit(7)
+sys.exit(23)
 """
 
 
@@ -101,8 +101,8 @@ def main():
         "every monitor was killed and the machine came back": done == given.kills and bool(lives(machine)),
         "the command that began is the one that ended": same_process,
         "every line typed was answered once and in order": without_pid == lasting.answers(),
-        "its exit code came through": code == 7,
-        "the same through vx machine exec broke": own.process.returncode != 7,
+        "its exit code came through": code == 23,
+        "the same through vx machine exec broke": own.process.returncode != 23 and broke_after == 1,
     }
     joins = [int(line.split()[3]) for line in errors.splitlines() if line.startswith("exec: joined again")]
     result = dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), kills=done, joins=joins[0] if joins else None, lines=len(lasting.typed),

@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
-Date: Sun, 27 Dec 2026 13:44:13 +0530
+Date: Sun, 27 Dec 2026 14:38:11 +0530
 Subject: [PATCH 11/11] Have a monitor die at a place that a proof names
 
 Built with the feature points, which no build that runs machines has. A
@@ -22,9 +22,8 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/orders.rs                |   1 +
  worker/vmm/src/vm/arch/x86_64/mod.rs    |   6 +
  worker/vmm/src/vm/mod.rs                |   7 +
- worker/vmm/src/vm/virtio/mod.rs         |   1 +
- worker/vmm/src/vm/virtio/vhost_user.rs  |   1 +
- 13 files changed, 285 insertions(+), 1 deletion(-)
+ worker/vmm/src/vm/virtio/vhost_user.rs  |   2 +
+ 12 files changed, 285 insertions(+), 1 deletion(-)
  create mode 100644 worker/vmm/src/lives/points.rs
 
 diff --git a/worker/vmm/Cargo.toml b/worker/vmm/Cargo.toml
@@ -80,10 +79,10 @@ index 4285e796d..8c9b34ffa 100644
  
      /// What was last journaled, and for which exits; nothing where there is
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
-index 0c6752257..f2ebcc062 100644
+index 5c0bff5af..8ae9e1fd9 100644
 --- a/worker/vmm/src/lives/heir.rs
 +++ b/worker/vmm/src/lives/heir.rs
-@@ -152,6 +152,7 @@ static PLUGS: Mutex<proto::Plugs> = Mutex::new(proto::Plugs {
+@@ -161,6 +161,7 @@ static PLUGS: Mutex<proto::Plugs> = Mutex::new(proto::Plugs {
      down: 0,
      events: 0,
      processors: Vec::new(),
@@ -91,15 +90,15 @@ index 0c6752257..f2ebcc062 100644
  });
  static DEATH: Mutex<Option<proto::Death>> = Mutex::new(None);
  static SAID_IN: OnceLock<std::path::PathBuf> = OnceLock::new();
-@@ -163,6 +164,7 @@ pub fn inherit(descriptor: i32) -> anyhow::Result<proto::Heirloom> {
-     let heirloom = will.read()?;
+@@ -173,6 +174,7 @@ pub fn inherit(descriptor: i32) -> anyhow::Result<proto::Heirloom> {
      TAKING_ON.store(true, Ordering::Release);
+     UNSETTLED.store(true, Ordering::Release);
      HEAD_OF_WILL.store(will.head.cast_mut(), Ordering::Release);
 +    super::point("heir.started");
      let mut taps: BTreeMap<String, Vec<File>> = BTreeMap::new();
      sys::descriptors(|descriptor, target| {
          if target == b"/dev/net/tun" {
-@@ -189,6 +191,7 @@ pub fn inherit(descriptor: i32) -> anyhow::Result<proto::Heirloom> {
+@@ -199,6 +201,7 @@ pub fn inherit(descriptor: i32) -> anyhow::Result<proto::Heirloom> {
      lock(&UNSERVED).clone_from(&heirloom.unserved);
      *lock(&PLUGS) = heirloom.plugs.clone().unwrap_or_default();
      *lock(&DEATH) = heirloom.deaths.last().copied();
@@ -107,7 +106,7 @@ index 0c6752257..f2ebcc062 100644
      Ok(heirloom)
  }
  
-@@ -293,7 +296,9 @@ pub fn unserved(buses: &Buses) {
+@@ -338,7 +341,9 @@ pub fn unserved(buses: &Buses) {
          } else {
              &buses.memory
          };
@@ -115,9 +114,9 @@ index 0c6752257..f2ebcc062 100644
          bus.write(write.address, &write.data);
 +        super::point("heir.made-a-write");
      }
+     MAKER.store(0, Ordering::SeqCst);
      making(0);
- }
-@@ -312,6 +317,7 @@ pub fn taken_on() {
+@@ -358,6 +363,7 @@ pub fn taken_on() {
          let _ = keeper::DEATHS.set(earlier.into_iter().chain([death]).collect());
          death
      });
@@ -125,7 +124,7 @@ index 0c6752257..f2ebcc062 100644
      // SAFETY: the page stays mapped for the life of this memory.
      let taken =
          unsafe { &*head }
-@@ -322,6 +328,7 @@ pub fn taken_on() {
+@@ -368,6 +374,7 @@ pub fn taken_on() {
          std::process::exit(1);
      }
      TAKING_ON.store(false, Ordering::Release);
@@ -133,7 +132,7 @@ index 0c6752257..f2ebcc062 100644
      lock(&TAPS).clear();
      if let Some(death) = last {
          tracing::info!(
-@@ -375,6 +382,7 @@ fn say(machine: &str) {
+@@ -421,6 +428,7 @@ fn say(machine: &str) {
      let Some(path) = SAID_IN.get() else {
          return;
      };
@@ -142,7 +141,7 @@ index 0c6752257..f2ebcc062 100644
      let said: Vec<String> = deaths
          .iter()
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
-index e4620eb4a..88eb57cfe 100644
+index 6521e21e3..848544c03 100644
 --- a/worker/vmm/src/lives/keeper.rs
 +++ b/worker/vmm/src/lives/keeper.rs
 @@ -115,6 +115,8 @@ pub fn enable() -> anyhow::Result<()> {
@@ -155,7 +154,7 @@ index e4620eb4a..88eb57cfe 100644
      Ok(())
  }
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
-index fa327b966..9601ed3b4 100644
+index d8ea629d2..07d6f12fc 100644
 --- a/worker/vmm/src/lives/mod.rs
 +++ b/worker/vmm/src/lives/mod.rs
 @@ -16,6 +16,8 @@ mod book;
@@ -193,9 +192,9 @@ index fa327b966..9601ed3b4 100644
      let before = MACHINE.swap(Box::into_raw(machine), Ordering::AcqRel);
 +    point("heir.published");
      debug_assert!(before.is_null(), "a monitor has one machine at a time");
+     let life = Life(());
      heir::taken_on();
-     Ok(Some(Life(())))
-@@ -170,6 +185,7 @@ fn ended_by() -> Option<proto::Write> {
+@@ -177,6 +192,7 @@ fn ended_by() -> Option<proto::Write> {
  pub fn answers(value: u64) {
      if on() {
          book::answers(value);
@@ -203,7 +202,7 @@ index fa327b966..9601ed3b4 100644
      }
  }
  
-@@ -203,15 +219,19 @@ pub fn processors_told(processors: &[u32]) {
+@@ -210,15 +226,19 @@ pub fn processors_told(processors: &[u32]) {
  pub fn serving(id: usize) {
      if on() {
          book::begin(id);
@@ -470,7 +469,7 @@ index ab522bf60..d2eb0e8c1 100644
          && !unserved.contains(&end)
      {
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index 5a580bb00..c157c45aa 100644
+index 983136709..27e8f7101 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
 @@ -715,6 +715,7 @@ impl Orders {
@@ -538,27 +537,23 @@ index daedac5d4..6f19125a4 100644
          let wanted = match paused {
              true => Wanted::Pause,
              false => Wanted::Run,
-diff --git a/worker/vmm/src/vm/virtio/mod.rs b/worker/vmm/src/vm/virtio/mod.rs
-index 5f1f796a5..56e283b21 100644
---- a/worker/vmm/src/vm/virtio/mod.rs
-+++ b/worker/vmm/src/vm/virtio/mod.rs
-@@ -883,6 +883,7 @@ impl Transport {
-                 self.lost = false;
-                 self.announce();
-                 if late {
-+                    crate::lives::point("disk.started");
-                     if self.backend.came() {
-                         self.config_changed();
-                     }
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index 6b47b639f..9ccc0c86e 100644
+index 4c8b1cfb3..e93d7d166 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
-@@ -590,6 +590,7 @@ impl VhostUserBlock {
+@@ -603,6 +603,7 @@ impl VhostUserBlock {
          self.link = Some(link);
          self.lease = Some(lease);
          self.in_flight = None;
 +        crate::lives::point("disk.joined");
          Ok(())
+     }
+ 
+@@ -977,6 +978,7 @@ impl Backend for VhostUserBlock {
+         let (Some(before), Some(link)) = (self.before.take(), &self.link) else {
+             return false;
+         };
++        crate::lives::point("disk.started");
+         before.shown.capacity() != link.shown.capacity()
      }
  

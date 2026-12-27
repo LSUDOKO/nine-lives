@@ -13,18 +13,20 @@ keeper takes over.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- worker/vmm/src/lives/crash.rs  | 249 +++++++++++++++++++++++++++++++++
+ worker/vmm/src/lives/crash.rs  | 253 +++++++++++++++++++++++++++++++++
+ worker/vmm/src/lives/heir.rs   |  12 ++
  worker/vmm/src/lives/keeper.rs |   1 +
- worker/vmm/src/lives/mod.rs    |   1 +
- 3 files changed, 251 insertions(+)
+ worker/vmm/src/lives/mod.rs    |  12 +-
+ worker/vmm/src/orders.rs       |   1 +
+ 5 files changed, 277 insertions(+), 2 deletions(-)
  create mode 100644 worker/vmm/src/lives/crash.rs
 
 diff --git a/worker/vmm/src/lives/crash.rs b/worker/vmm/src/lives/crash.rs
 new file mode 100644
-index 000000000..1c21e61e5
+index 000000000..313ba5bfc
 --- /dev/null
 +++ b/worker/vmm/src/lives/crash.rs
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,253 @@
 +//! A monitor that crashes is a monitor that dies: at once, and with a word of
 +//! where. Two things would stand in the way.
 +//!
@@ -99,12 +101,16 @@ index 000000000..1c21e61e5
 +        if libc::getrlimit(libc::RLIMIT_CORE, &raw mut limit) < 0 {
 +            return Err(std::io::Error::last_os_error());
 +        }
-+        limit.rlim_cur = limit.rlim_max.min(1);
-+        if libc::setrlimit(libc::RLIMIT_CORE, &raw const limit) < 0 {
-+            return Err(std::io::Error::last_os_error());
++        // Who may not raise a limit of 0 keeps it: only a dump into a program is left then.
++        for most in [limit.rlim_max.max(1), limit.rlim_max] {
++            limit.rlim_cur = most.min(1);
++            limit.rlim_max = most;
++            if libc::setrlimit(libc::RLIMIT_CORE, &raw const limit) == 0 {
++                return Ok(());
++            }
 +        }
 +    }
-+    Ok(())
++    Err(std::io::Error::last_os_error())
 +}
 +
 +/// Whether the thread that panicked is one that the machine needs. An order is
@@ -274,6 +280,43 @@ index 000000000..1c21e61e5
 +        assert_eq!(line.said(), "0 ffffffffffffffff 1090");
 +    }
 +}
+diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
+index a2f12f51e..9f4837c0a 100644
+--- a/worker/vmm/src/lives/heir.rs
++++ b/worker/vmm/src/lives/heir.rs
+@@ -133,6 +133,8 @@ impl Will {
+ /// its own.
+ static HEAD_OF_WILL: AtomicPtr<Head> = AtomicPtr::new(std::ptr::null_mut());
+ static TAKING_ON: AtomicBool = AtomicBool::new(false);
++/// From the start of a new monitor until the machine goes on under it.
++static UNSETTLED: AtomicBool = AtomicBool::new(false);
+ pub static OWN: AtomicI32 = AtomicI32::new(0);
+ 
+ static TAPS: Mutex<BTreeMap<String, Vec<File>>> = Mutex::new(BTreeMap::new());
+@@ -153,6 +155,7 @@ pub fn inherit(descriptor: i32) -> anyhow::Result<proto::Heirloom> {
+     let will = Will::open(unsafe { OwnedFd::from_raw_fd(descriptor) })?;
+     let heirloom = will.read()?;
+     TAKING_ON.store(true, Ordering::Release);
++    UNSETTLED.store(true, Ordering::Release);
+     HEAD_OF_WILL.store(will.head.cast_mut(), Ordering::Release);
+     let mut taps: BTreeMap<String, Vec<File>> = BTreeMap::new();
+     sys::descriptors(|descriptor, target| {
+@@ -192,6 +195,15 @@ pub fn taking_on() -> bool {
+     TAKING_ON.load(Ordering::Acquire)
+ }
+ 
++pub fn unsettled() -> bool {
++    UNSETTLED.load(Ordering::Acquire)
++}
++
++/// All that it took to have the machine go on is done.
++pub fn settled() {
++    UNSETTLED.store(false, Ordering::Release);
++}
++
+ /// Whether the machine is this monitor's: until it takes it on, it is the
+ /// keeper's that started it.
+ pub fn is_ours() -> bool {
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 index 226bfd3f0..efe798f9f 100644
 --- a/worker/vmm/src/lives/keeper.rs
@@ -287,7 +330,7 @@ index 226bfd3f0..efe798f9f 100644
      ON.store(true, Ordering::Release);
      Ok(())
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
-index 51d738ff6..f6f1689a3 100644
+index 51d738ff6..2c7782ca2 100644
 --- a/worker/vmm/src/lives/mod.rs
 +++ b/worker/vmm/src/lives/mod.rs
 @@ -13,6 +13,7 @@
@@ -298,3 +341,45 @@ index 51d738ff6..f6f1689a3 100644
  mod heir;
  mod keeper;
  #[cfg(target_arch = "x86_64")]
+@@ -38,7 +39,7 @@ use crate::proto::saved;
+ use crate::vm::arch;
+ use crate::vm::vcpu::{Gate, Vcpu};
+ pub use book::Aside;
+-pub use heir::{inherit, plugs, region, remember, taking_on, taps, unserved};
++pub use heir::{inherit, plugs, region, remember, settled, taking_on, taps, unserved};
+ pub use keeper::enable;
+ 
+ /// What an exit is marked as once it is served: no reason KVM ever gives.
+@@ -129,12 +130,19 @@ pub fn begin(
+     keeper::wanted();
+     let before = MACHINE.swap(Box::into_raw(machine), Ordering::AcqRel);
+     debug_assert!(before.is_null(), "a monitor has one machine at a time");
++    let life = Life(());
+     heir::taken_on();
+-    Ok(Some(Life(())))
++    Ok(Some(life))
+ }
+ 
+ impl Drop for Life {
+     fn drop(&mut self) {
++        if heir::unsettled() && !OVER.load(Ordering::Acquire) {
++            // The order by which the machine was to go on failed after it was
++            // this monitor's: the machine is whole still, and another takes it.
++            sys::say("virtax-vmm: the machine cannot go on under this monitor: it ends\n");
++            std::process::abort();
++        }
+         ENDED_BY.store(0, Ordering::SeqCst);
+         let machine = MACHINE.swap(std::ptr::null_mut(), Ordering::AcqRel);
+         if !machine.is_null() {
+diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
+index 5a580bb00..983136709 100644
+--- a/worker/vmm/src/orders.rs
++++ b/worker/vmm/src/orders.rs
+@@ -724,6 +724,7 @@ impl Orders {
+         }))
+         .await
+         .context("the machine cannot go on")?;
++        crate::lives::settled();
+         Ok(())
+     }
+ 
