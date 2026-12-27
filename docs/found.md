@@ -63,5 +63,5 @@ a volume cannot be served volume=dsk_104d01b41094e57197c7 cause=reading layer ly
 
 Nothing that was answered is lost by it, as far as the code says: the write that made the file had no answer yet. But what the pool does not have yet is only in these files, so the layer's folder must not be taken away to get the volume back.
 
-Nine Lives does not build the storage server, so nothing is mended here. The proof does what an operator would: while the server is down it gives a file that is too short its 64 MiB, and keeps each such file and its length in the result (`storage.segments_lengthened`). The mend that the server needs is to take the end of a file for the end of the log while it replays its own log, and to let `cut_past` do the rest.
+Nine Lives does not build the storage server, so nothing is mended here. The proof does what an operator would: while the server is down it gives a file that is too short its 64 MiB, and keeps each such file and its length in the result (`storage.segments_lengthened`). The mend that the server needs is to take the end of a file for the end of the log while it replays its own log, and to let `cut_past` do the rest. [`upstream/`](../upstream) has it as a patch for virtax 0.1.23, with tests that fail without it, and says what it does not cover.
 
