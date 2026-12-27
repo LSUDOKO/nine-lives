@@ -22,7 +22,7 @@ It was seen in 3 of 100 takeovers in [run 52014449929](https://github.com/LSUDOK
 
 No write is lost or put over a newer one by it: the storage server counts a volume's writes on their way to the disk across its sessions, and a new session waits until there are none (`Landing` in `vhost/mapped.rs`). An earlier version of this page said otherwise, and was wrong.
 
-In virtax alone this needs a machine started again within milliseconds of its monitor's death, so it is unlikely to be met there. The mend in the storage server would be for `watch()` to hold `changing` from the release to the end of the thread, as `detach` does. Nine Lives changes only the monitor, so it does this instead: a monitor that takes a machine on first waits for the old socket's file to be gone. The old thread deletes it only when nothing is in flight.
+In virtax alone this needs a machine started again within milliseconds of its monitor's death, so it is unlikely to be met there. The first thought for a mend in the storage server was for `watch()` to hold `changing` from the release to the end of the thread, as `detach` does. Reading on showed that it would cover less than it should, and [`upstream/`](../upstream) has another, with a test that fails without it: a session's thread deletes the socket only while no later session of the volume is in the map. Nine Lives changes only the monitor, so it does this instead: a monitor that takes a machine on first waits for the old socket's file to be gone. The old thread deletes it only when nothing is in flight.
 
 ## An NMI that KVM gives and does not take back
 

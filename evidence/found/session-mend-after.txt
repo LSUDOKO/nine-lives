@@ -1,0 +1,7 @@
+# The same with the mend
+$ cargo test -p virtax-storage --lib a_session_that_ends_after_the_next_one_began
+
+running 1 test
+test blocks::tests::a_session_that_ends_after_the_next_one_began_leaves_the_next_ones_socket ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 122 filtered out; finished in 1.02s
