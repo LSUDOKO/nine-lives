@@ -1,6 +1,6 @@
 # Mends offered to virtax
 
-Nine Lives does not build what is in this folder. There are two patches here, each for virtax's storage server, which is a program of its own and is taken as virtax ships it. They are here because the proofs found the faults, and virtax takes reports and not pull requests from outside ([CONTRIBUTING.md](https://github.com/boxd-sh/virtax/blob/main/CONTRIBUTING.md): "Issues, not pull requests"). The report is [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448), and it points here. virtax confirmed the fault with a test of its own and is writing its own fix, on the same line: a log that was cut short reads as its end, and a machine's own read of a short file stays an error.
+Nine Lives does not build what is in this folder. There are two patches here, each for virtax's storage server, which is a program of its own and is taken as virtax ships it. They are here because the proofs found the faults, and virtax takes reports and not pull requests from outside ([CONTRIBUTING.md](https://github.com/boxd-sh/virtax/blob/main/CONTRIBUTING.md): "Issues, not pull requests"). The report is [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448), and it points here. virtax confirmed the fault with a test of its own and has merged its own fix for its next release, on the same line: a log that was cut short reads as its end, and a machine's own read of a short file stays an error. The patch here is kept as what was offered.
 
 # 1. A volume that a killed storage server leaves stuck
 
