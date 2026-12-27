@@ -13,7 +13,8 @@ from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[3]
 out = root / "docs/media"
-run = root / "evidence/2026-12-27-clock"
+run = root / "evidence/2026-12-27-crashes"
+casts = root / "evidence/2026-12-27-recorded-again"
 fonts = root / "site/node_modules"
 
 CSS = f"""
@@ -54,7 +55,7 @@ def words(text, col, wide):
 
 def screens(name, wide=100, high=15):
     """Each picture that a recorded terminal showed, and for how many seconds."""
-    events = [json.loads(line) for line in (root / f"evidence/2026-12-27-recorded/{name}.cast").read_text().splitlines()][1:]
+    events = [json.loads(line) for line in (casts / f"{name}.cast").read_text().splitlines()][1:]
     events = [e for e in events if "exit\r\n" != e[2][:6]]
     screen = pyte.Screen(wide, high)
     stream = pyte.Stream(screen)
@@ -133,7 +134,7 @@ def chart(wide, tall, title, under, body):
 def kills():
     body, left, right = "", 96, 1130
     up = lambda ms, base: base - 170 * math.log10(ms / 5) / 2
-    for n, (name, said) in enumerate((("monitor", "The monitor killed"), ("mixed", "One of four at random: the monitor, its keeper, the new monitor at its work, or just after"), ("young", "The new monitor killed within 3 ms of taking over"))):
+    for n, (name, said) in enumerate((("monitor", "The monitor killed"), ("mixed", "One of four at random: the monitor, its keeper, the new monitor at its work, or just after"), ("young", "The new monitor killed within 3 ms of taking over"), ("crash", "The monitor ended by the signal of a fault: SIGSEGV, SIGBUS, SIGILL or SIGABRT"))):
         base = 318 + n * 252
         all_kills = json.loads((run / f"nine-{name}.json").read_text())["kills"]
         assert len(all_kills) == 1000 and all(k["survived"] for k in all_kills)
@@ -154,7 +155,7 @@ def kills():
     for i in (1, 250, 500, 750, 1000):
         body += text(left + i * (right - left) / 1000, base + 24, f"{i:,}", 13, anchor="middle")
     body += text((left + right) / 2, base + 48, "kill number", 14, anchor="middle")
-    return chart(1300, base + 70, "3,000 kills, 3,000 survived", "How long the machine stood still at each kill, counted from the signal. Log scale. Nested KVM on shared GitHub runners.", body)
+    return chart(1300, base + 70, "4,000 deaths, 4,000 survived", "How long the machine stood still at each, counted from the signal. Log scale. Nested KVM on shared GitHub runners.", body)
 
 
 def stages():
@@ -162,17 +163,17 @@ def stages():
     middle = sorted(said, key=sum)[450:550]
     parts = [sum(k[i] for k in middle) / 1e5 for i in range(5)]
     names = [("Read the machine", "the keeper wakes and reads the processors from KVM"), ("Free its devices", "disk sessions closed, taps taken from vhost"),
-             ("Start a process", "the rest of the time, not measured by itself"), ("prepare", "virtax's own: memory mapped, a new KVM machine"), ("restore", "virtax's own: disks joined, state set, processors run")]
-    body, at, left, wide = "", 0, 500, 700
-    for tick in range(0, 18, 4):
-        x = left + tick * wide / 17
+             ("Start a process", "the rest of the time, not measured by itself"), ("prepare", "virtax's own: memory mapped, a new KVM machine"), ("restore", "virtax's own: state set, processors run")]
+    body, at, left, wide, most = "", 0, 500, 700, math.ceil(sum(parts))
+    for tick in range(0, most + 1, 2):
+        x = left + tick * wide / most
         body += f'<path d="M{x:.1f} 108V398" stroke="{LINE}"/>' + text(x, 420, f"{tick} ms", 13, anchor="middle")
     for n, ((name, what), ms) in enumerate(zip(names, parts)):
         y = 122 + n * 56
-        x, w = left + at * wide / 17, ms * wide / 17
+        x, w = left + at * wide / most, ms * wide / most
         body += text(40, y + 11, name, 17, BONE, weight=500) + text(40, y + 31, what, 14)
         body += f'<rect x="{x:.1f}" y="{y}" width="{w:.1f}" height="22" rx="4" fill="{EMBER}"/>'
-        body += text(x + w + 10, y + 17, f"{ms:.1f} ms", 15, BONE) if at + ms < 15 else text(x - 10, y + 17, f"{ms:.1f} ms", 15, BONE, "end")
+        body += text(x + w + 10, y + 17, f"{ms:.1f} ms", 15, BONE) if at + ms < most - 2 else text(x - 10, y + 17, f"{ms:.1f} ms", 15, BONE, "end")
         at += ms
     return chart(1240, 446, f"Where {at:.1f} milliseconds go", "Mean of the 100 middle ones of 1,000 kills of the monitor", body)
 
@@ -276,7 +277,8 @@ def takeover():
 
 def banner(wide, tall):
     lockup = (root / "brand/lockup.svg").read_text().replace("<svg ", '<svg width="330" ', 1)
-    facts = (("3,000 / 3,000", "kills survived"), ("16.7 ms", "median standstill"), ("0", "answers or blocks lost"))
+    middle = json.loads((run / "nine-monitor.json").read_text())["summary"]["standstill_ms"]["p50"]
+    facts = (("4,000 / 4,000", "deaths survived"), (f"{middle:.1f} ms", "median standstill"), ("0", "answers or blocks lost"))
     return f"""<div style="position:relative;width:{wide}px;height:{tall}px;overflow:hidden;background:#0a0302">
     <img src="file://{root}/brand/art/cat.webp" style="position:absolute;right:{-60 if wide < 1400 else 0}px;top:0;height:{tall}px">
     <div style="position:absolute;inset:0;background:linear-gradient(90deg,#0a0302 30%,#0a030200 62%)"></div>
@@ -297,12 +299,14 @@ def shot(page, body, path):
 CASTS = {
     "stock": ("virtax's own monitor, killed once", "recorded in real time"),
     "kill": ("Nine Lives, the same kill, twice", "recorded in real time"),
+    "exec": ("The same command through vx, and through tools/exec", "recorded in real time"),
     "renew": ("A new build of the monitor under five running machines", "recorded in real time"),
     "watch": ("ninelives watch", "recorded in real time"),
 }
 STILLS = {
     "proof-kills": ("kills-monitor", r"python3|^\{|^\d+ questions|^life|^ ok", "prove/kills: 1,000 kills of the monitor"),
     "proof-shapes": ("shapes", r"python3|^ ok", "prove/shapes: 15 of 15"),
+    "proof-points": ("points", r"^\$|^\d+ deaths|deaths at|^ ok", "prove/points: death at each of 26 places"),
     "proof-renew": ("renew", r"^\$|^mch|^It is|^The rest|^MACHINE|^ ok", "prove/renew: a new build, then a broken one"),
     "proof-try": ("try", None, "./try on an empty server"),
     "proof-tests": ("unit-tests", r"^running|test lives|an_nmi_said|dead_vmm_is_waited|carried_out_is_known|by_the_event_alone|^test result", "tools/build test"),
