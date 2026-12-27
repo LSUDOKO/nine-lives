@@ -1,0 +1,34 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/shapes
+│ Waiting for the disk dsk_0dce63b8d00df4cae6f8…
+│ Waiting for the disk dsk_67c6d07973b620864043…
+│ Creating machine mch_92db6f26c90d9ed9ddf3
+│ Creating machine mch_8103dbeabdd319edb2bc
+ ok  killed as it was made
+│ Pausing machine mch_92db6f26c90d9ed9ddf3
+│ Resuming machine mch_92db6f26c90d9ed9ddf3
+│ Waiting for: its vmm does not say what it holds, but it is there: it is looked at again later (the vmm refused to say what it holds: transport error)
+ ok  killed while paused: it stays paused, and goes on when it is resumed
+ ok  killed after it was given processors
+ ok  killed after a processor was taken away
+ ok  killed after it was given memory
+│ Waiting for the disk dsk_ef123d5aabd929b18e1e…
+ ok  killed after it was given a disk
+ ok  killed after the disk was taken away
+ ok  killed after it was given a net
+ ok  killed eight times while processors came and went
+ ok  killed eight times while a disk came and went
+ ok  killed while the storage server was started again
+ ok  a point captured after a death
+│ Hibernating machine mch_92db6f26c90d9ed9ddf3
+│ Waiting for: its vmm does not say what it holds, but it is there: it is looked at again later (the vmm refused to say what it holds: transport error)
+│ Waking machine mch_92db6f26c90d9ed9ddf3
+ ok  hibernated and woken after a death, and killed again
+│ Stopping machine mch_92db6f26c90d9ed9ddf3
+│ Starting machine mch_92db6f26c90d9ed9ddf3
+ ok  restarted by itself after a death, and killed again
+│ Starting machine mch_92db6f26c90d9ed9ddf3
+│ Starting machine mch_92db6f26c90d9ed9ddf3
+│ Starting machine mch_92db6f26c90d9ed9ddf3
+│ Starting machine mch_92db6f26c90d9ed9ddf3
+│ Starting machine mch_92db6f26c90d9ed9ddf3
+ ok  killed five times as it switched itself off: it is off, and not left running with nothing in it
