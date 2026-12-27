@@ -1,0 +1,98 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["virtax==0.1.23"]
+# ///
+"""Runs a command in a machine as `vx machine exec` does, and stays with it when the monitor dies.
+
+    tools/exec MACHINE -- COMMAND [ARGUMENT...]
+
+The call to the machine goes through its monitor and breaks with it. virtax's init
+keeps a command that was given a name, counts what was typed to it and what it
+wrote, and gives it back from there: so the command is joined again, and no byte is
+lost or comes twice in either direction. It ends with the command's own exit code.
+VIRTAX_API and VIRTAX_API_KEY say where the cluster is, as for vx. It needs uv, or
+the package virtax.
+"""
+import os, sys, threading, time, uuid
+
+from virtax import Chunk, Client, End, Errors, Exited, Missed, Missing, Output, Signalled, Taken, VirtaxError
+
+PATIENCE = 60
+
+
+class Lasting:
+    def __init__(self, inside, machine, command):
+        self.command = inside.exec(machine, command, keep=True, as_=f"ninelives-{uuid.uuid4()}")
+        self.changing, self.ended, self.joins = threading.Lock(), False, 0
+
+    def type(self):
+        while piece := os.read(0, 65536):
+            self.send(Chunk(bytes=piece))
+        self.ended = True
+        self.send(End())
+
+    def send(self, typed):
+        with self.changing:
+            try:
+                self.command.send(typed)
+            except VirtaxError:
+                pass  # The command keeps what was typed, and the join types it again.
+
+    def again(self, why):
+        until = time.monotonic() + PATIENCE
+        while True:
+            try:
+                with self.changing:
+                    self.command = self.command.join_again()
+                    if self.ended:
+                        self.command.end()
+                self.joins += 1
+                return
+            except Missing:
+                raise  # The machine or the command is gone.
+            except VirtaxError:
+                if time.monotonic() > until:
+                    raise why from None
+                time.sleep(0.02)
+
+    def run(self):
+        threading.Thread(target=self.type, daemon=True).start()
+        while True:
+            try:
+                said = next(self.command)
+            except StopIteration:
+                raise SystemExit("exec: the machine said no more, and not how the command ended") from None
+            except VirtaxError as broke:
+                self.again(broke)
+                continue
+            match said:
+                case Output() | Errors():
+                    into = 1 if isinstance(said, Output) else 2
+                    left = said.bytes
+                    while left:
+                        left = left[os.write(into, left):]
+                case Missed():
+                    print(f"exec: {said.gone} bytes of what it wrote came while nobody had it, and are gone", file=sys.stderr)
+                case Exited():
+                    return said.code
+                case Signalled():
+                    print(f"exec: it was ended by {said.signal}", file=sys.stderr)
+                    return 128
+                case Taken():
+                    raise SystemExit("exec: another caller has the command now")
+
+
+def main(words):
+    if len(words) < 3 or words[1] != "--":
+        sys.exit(__doc__.strip())
+    with Client() as client:
+        lasting = Lasting(client.inside, words[0], words[2:])
+        code = lasting.run()
+        if "NINELIVES_JOINS" in os.environ:
+            print(f"exec: joined again {lasting.joins} times", file=sys.stderr)
+        sys.stderr.flush()
+        os._exit(code)  # What is typed is still waited for.
+
+
+main(sys.argv[1:])

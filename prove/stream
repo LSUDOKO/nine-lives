@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Has one command run in a machine through many deaths of its monitor.
+
+    sudo -E prove/stream [--kills N] [--every SECONDS] [--out FILE]
+
+tools/exec types numbered lines to a command that answers each. Every byte it types
+and every byte it reads is compared. The same is done with `vx machine exec`, which
+is to break at the first death: virtax's own client does not join a command again.
+"""
+import argparse, hashlib, json, os, random, signal, subprocess, sys, threading, time
+from pathlib import Path
+
+from lab import here, lives, pair
+
+ANSWERS = """
+import hashlib, os, sys
+all_of_it = hashlib.sha256()
+print("began", os.getpid(), flush=True)
+for line in sys.stdin.buffer:
+    all_of_it.update(line)
+    number, rest = line.split()
+    print(int(number), hashlib.sha256(rest).hexdigest(), flush=True)
+print("ended", os.getpid(), all_of_it.hexdigest(), flush=True)
+sys.exit(7)
+"""
+
+
+class Talk:
+    """Types lines to the command that `words` start, for as long as it takes them."""
+
+    def __init__(self, *words):
+        self.process = subprocess.Popen([*words, "python3", "-u", "-c", ANSWERS], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, env={**os.environ, "NINELIVES_JOINS": "1"})
+        self.typed, self.enough, self.read = [], False, b""
+        self.threads = [threading.Thread(target=work, daemon=True) for work in (self.type, self.listen)]
+        for one in self.threads:
+            one.start()
+
+    def type(self):
+        try:
+            while not self.enough:
+                line = b"%d %s\n" % (len(self.typed), random.randbytes(random.randint(1, 400)).hex().encode())
+                self.typed.append(line)
+                self.process.stdin.write(line)
+                self.process.stdin.flush()
+                time.sleep(0.002)
+            self.process.stdin.close()
+        except OSError:
+            pass
+
+    def listen(self):
+        while piece := os.read(self.process.stdout.fileno(), 65536):
+            self.read += piece
+
+    def end(self, patience=60):
+        self.enough = True
+        try:
+            code = self.process.wait(patience)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            code = "it hung"
+        for one in self.threads:
+            one.join(5)
+        return code, self.process.stderr.read().decode()
+
+    def answers(self):
+        """What a command that had every byte once writes, but for its pid."""
+        lines = [f"{number} {hashlib.sha256(line.split()[1]).hexdigest()}" for number, line in enumerate(self.typed)]
+        return ["began", *lines, f"ended {hashlib.sha256(b''.join(self.typed)).hexdigest()}"]
+
+
+def main():
+    ask = argparse.ArgumentParser()
+    ask.add_argument("--kills", type=int, default=50)
+    ask.add_argument("--every", type=float, default=0.8)
+    ask.add_argument("--out", type=Path, default=Path("stream.json"))
+    given = ask.parse_args()
+    random.seed(9)
+    machine, *_ = pair(f"stream-{os.getpid()}")
+    time.sleep(2)
+    lasting = Talk(sys.executable, here.parent / "tools/exec", machine, "--")
+    own = Talk("vx", "machine", "exec", machine, "--")
+    time.sleep(3)
+    broke_after, done = None, 0
+    for number in range(given.kills):
+        said = lives(machine)
+        if not said:
+            break
+        os.kill(said["monitor"], signal.SIGKILL)
+        done += 1
+        time.sleep(given.every * random.uniform(0.5, 1.5))
+        if broke_after is None and own.process.poll() is not None:
+            broke_after = number + 1
+    code, errors = lasting.end()
+    own.end(5)
+    read = lasting.read.decode().splitlines()
+    first, last = (read[0].split(), read[-1].split()) if read else ([], [])
+    same_process = len(first) == 2 and len(last) == 3 and first[1] == last[1]
+    without_pid = [first[0], *read[1:-1], f"{last[0]} {last[2]}"] if same_process else read
+    checks = {
+        "every monitor was killed and the machine came back": done == given.kills and bool(lives(machine)),
+        "the command that began is the one that ended": same_process,
+        "every line typed was answered once and in order": without_pid == lasting.answers(),
+        "its exit code came through": code == 7,
+        "the same through vx machine exec broke": own.process.returncode != 7,
+    }
+    joins = [int(line.split()[3]) for line in errors.splitlines() if line.startswith("exec: joined again")]
+    result = dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), kills=done, joins=joins[0] if joins else None, lines=len(lasting.typed),
+                  bytes=dict(typed=sum(map(len, lasting.typed)), read=len(lasting.read)), code=code, vx_broke_after=broke_after, checks=checks)
+    given.out.write_text(json.dumps(result))
+    print(json.dumps(result))
+    if not all(checks.values()):
+        expected = lasting.answers()
+        at = next((at for at, (one, two) in enumerate(zip(without_pid, expected)) if one != two), min(len(without_pid), len(expected)))
+        print(f"{len(without_pid)} lines read of {len(expected)}; they part at {at}: {without_pid[at:at + 2]} for {expected[at:at + 2]}\n{errors[-2000:]}")
+    for what, so in checks.items():
+        print(" ok " if so else "FAIL", what)
+    sys.stdout.flush()
+    os._exit(not all(checks.values()))
+
+
+main()

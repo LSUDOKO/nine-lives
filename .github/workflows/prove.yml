@@ -143,6 +143,26 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: points, path: points.json }
+  stream:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm
+      - run: tools/one-server
+      - run: sudo ./ninelives install out/virtax-vmm && sleep 3
+      - run: curl -fsSL https://bootstrap.pypa.io/virtualenv.pyz -o v.pyz && python3 v.pyz -q ~/sdk && ~/sdk/bin/pip install -q virtax==0.1.23
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" ~/sdk/bin/python prove/stream
+      - if: always()
+        run: sudo tail -n 60 /run/virtax/vmm/*.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: stream, path: stream.json }
   shapes:
     needs: build
     runs-on: ubuntu-26.04
