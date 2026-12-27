@@ -1,0 +1,1 @@
+{"at": "2026-12-27T01:05:25Z", "machines": 6, "standstill_ms": [49.187, 54.3, 60.397, 67.067, 70.002, 109.516], "checks": {"every machine went on under the new build": true, "none was started again": true, "none lost a block of its disk": true, "a build that fails is given up at the first machine": true}}
