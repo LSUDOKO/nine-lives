@@ -64,10 +64,10 @@ class Session:
             got += self.read(0.1)
         return got
 
-    def run(self, words, wait=True, after=1.2, between=False):
-        """`between` two lines of the client that asks: a person's words and its own would be mixed."""
+    def run(self, words, wait=True, after=1.2, between=False, line="answers in order"):
+        """`between` two lines of what runs beside it: a person's words and its own would be mixed."""
         until = time.monotonic() + (4 if between else 0)
-        while time.monotonic() < until and "answers in order" not in self.read(0.05):
+        while time.monotonic() < until and line not in self.read(0.05):
             pass
         for letter in words:
             os.write(self.end, letter.encode())
@@ -118,6 +118,17 @@ def main():
     one.run(f"ninelives kill {short}", after=4, between=True)
     one.run(f"vx machine exec {machine} -- uptime", after=2, between=True)
     one.run(f"ninelives history {short}", after=3, between=True)
+    one.read(8)
+    one.close()
+
+    one = Session(given.folder / "exec.cast", "a command that outlives the monitor it was started through")
+    counts = f"{machine} -- sh -c 'for i in 1 2 3 4 5 6 7 8; do echo \"$i, says pid $$\"; sleep 2; done' < /dev/null &"
+    one.run(f"vx machine exec {counts}", wait=False, after=3)
+    one.run(f"ninelives kill {short}", after=3, between=True, line="says pid")
+    one.run("clear", after=0.5)
+    one.run(f"tools/exec {counts}", wait=False, after=3)
+    one.run(f"ninelives kill {short}", after=2.5, between=True, line="says pid")
+    one.run(f"ninelives kill {short}", after=2, between=True, line="says pid")
     one.read(8)
     one.close()
 
