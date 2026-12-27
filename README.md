@@ -60,7 +60,7 @@ On 27 December 2026, in [one run](https://github.com/LSUDOKO/nine-lives/actions/
 | virtax's own monitor | 1 | 0 | | | |
 | Monitor and keeper at once | 1 | 0 | | | |
 
-Each row is one machine. Through its 1,000 kills it kept one boot and one TCP connection. The three together answered 567,535 questions in order, and read back 636,563 disk blocks with none wrong. The last monitor held as many descriptors as the first.
+Each row is one machine. Through its 1,000 kills it kept one boot and one TCP connection. The three together answered 567,535 questions in order, and read back 636,563 disk blocks with none wrong. The last monitor held as many descriptors as the first. The client notices more than the standstill: after the death of a monitor it usually waited 30 to 45 ms for its answer, and never more than 189 ms.
 
 What it costs a machine that nobody kills, over five runs of `prove/cost`: 0.2 MiB more memory for the monitor, and 4% fewer synced disk writes a second (from 0% to 9% by run). Disk reads, network round trips, compute and the time to start differ by less than they do from one try to the next.
 
