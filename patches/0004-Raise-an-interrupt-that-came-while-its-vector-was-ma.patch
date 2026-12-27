@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 04:58:27 +0530
-Subject: [PATCH] Raise an interrupt that came while its vector was masked
+Subject: [PATCH 04/11] Raise an interrupt that came while its vector was
+ masked
 
 vhost and the storage server raise a device's interrupts by its event alone.
 KVM has no route for a masked vector, so what they raised meanwhile was lost,
@@ -70,6 +71,3 @@ index 2acece75b..d22326892 100644
      /// A device that goes gives its gsis back and the next one takes them
      /// again: a machine that plugs and unplugs devices for as long as it
      /// runs is never given a gsi past the 4096 routes KVM takes, and its
--- 
-2.56.1
-

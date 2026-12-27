@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 04:58:48 +0530
-Subject: [PATCH] A machine outlives its monitor
+Subject: [PATCH 06/11] A machine outlives its monitor
 
 A keeper, which shares the monitor's memory and descriptors and is a process of
 its own, waits for the monitor's death. It reads the machine from KVM and from a
@@ -2525,7 +2525,7 @@ index 02d5178e1..e8395cc7f 100644
              VmmServer::new(orders.clone()),
          ))),
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index 88d7915e8..be965f8f2 100644
+index a15846bf8..5a580bb00 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
 @@ -45,6 +45,9 @@ struct Held {
@@ -2662,7 +2662,7 @@ index 88d7915e8..be965f8f2 100644
              Ok(Response::new(proto::Saved { bytes }))
          })
          .await
-@@ -1712,7 +1789,9 @@ impl vmm_server::Vmm for Orders {
+@@ -1723,7 +1800,9 @@ impl vmm_server::Vmm for Orders {
                  .gain(std::path::Path::new(&file), &within)
                  .map_err(|error| ungained(&at, error))?;
              shown.seen(&shared.assets).map_err(unseen)?;
@@ -2673,7 +2673,7 @@ index 88d7915e8..be965f8f2 100644
          })
          .await
      }
-@@ -1799,13 +1878,10 @@ impl vmm_server::Vmm for Orders {
+@@ -1810,13 +1889,10 @@ impl vmm_server::Vmm for Orders {
              if held.ending {
                  return Err(ending());
              }
@@ -2690,7 +2690,7 @@ index 88d7915e8..be965f8f2 100644
              }
              match plug {
                  proto::plug_request::Plug::Block(proto::PlugBlock { block, file }) => {
-@@ -1819,23 +1895,26 @@ impl vmm_server::Vmm for Orders {
+@@ -1830,23 +1906,26 @@ impl vmm_server::Vmm for Orders {
                          return Err(name_in_use(block.name.as_str()));
                      }
                      let file = file.map(virtax_machine::HostFile::from);
@@ -2728,7 +2728,7 @@ index 88d7915e8..be965f8f2 100644
                  }
                  proto::plug_request::Plug::Net(proto::PlugNet { net, tap }) => {
                      let net =
-@@ -1851,16 +1930,18 @@ impl vmm_server::Vmm for Orders {
+@@ -1862,16 +1941,18 @@ impl vmm_server::Vmm for Orders {
                          tap: TapName::from(tap),
                          largest: Largest::USUAL,
                      };
@@ -2861,7 +2861,7 @@ index e3edefd32..a2f52b7c2 100644
      }
  }
 diff --git a/worker/vmm/src/vm/hotplug.rs b/worker/vmm/src/vm/hotplug.rs
-index ea12c72a3..97366e137 100644
+index bd0f04cb6..64f1ba894 100644
 --- a/worker/vmm/src/vm/hotplug.rs
 +++ b/worker/vmm/src/vm/hotplug.rs
 @@ -31,6 +31,12 @@ struct Pending {
@@ -2877,7 +2877,7 @@ index ea12c72a3..97366e137 100644
  pub struct Hotplug {
      pending: Mutex<Pending>,
      ejecting: Condvar,
-@@ -91,7 +97,11 @@ impl Hotplug {
+@@ -109,7 +115,11 @@ impl Hotplug {
  
      /// Notes `event` and raises its line, a new edge for each change.
      pub fn raise(&self, event: Event) -> std::io::Result<()> {
@@ -2890,7 +2890,7 @@ index ea12c72a3..97366e137 100644
          let line = match event {
              Event::Slots => self.slots_line,
              Event::Generation | Event::Processors | Event::Power => self.line,
-@@ -160,8 +170,34 @@ impl Hotplug {
+@@ -180,8 +190,34 @@ impl Hotplug {
          Ok(Ejected::ByTheMachine)
      }
  
@@ -2927,7 +2927,7 @@ index ea12c72a3..97366e137 100644
  
      fn ejected(&self, slots: u32) {
 diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
-index 3c5fea9b0..3f0096c6f 100644
+index db7bd2621..bf54ffbdc 100644
 --- a/worker/vmm/src/vm/mod.rs
 +++ b/worker/vmm/src/vm/mod.rs
 @@ -139,6 +139,8 @@ pub enum Unresizable {
@@ -2948,7 +2948,7 @@ index 3c5fea9b0..3f0096c6f 100644
      shown: arch::Shown,
      size: u64,
      room: Room,
-@@ -803,7 +805,7 @@ struct Built {
+@@ -835,7 +837,7 @@ struct Built {
      machine: Machine,
      fittings: Fittings,
      kvm: Kvm,
@@ -2957,7 +2957,7 @@ index 3c5fea9b0..3f0096c6f 100644
      shown: arch::Shown,
      vm: Arc<VmFd>,
      guest: vm_memory::GuestMemoryMmap,
-@@ -869,7 +871,7 @@ impl Built {
+@@ -901,7 +903,7 @@ impl Built {
          let present = shape.present.clone();
          let mut steps = Steps::new();
          let kvm = Kvm::new().context("cannot open KVM")?;
@@ -2966,7 +2966,7 @@ index 3c5fea9b0..3f0096c6f 100644
          let shown = arch::shown_here(&kvm, room.cpus)?;
          let vm = Arc::new(kvm.create_vm().context("cannot create a virtual machine")?);
          if !arch::aborts_to_vmm(&vm) && cfg!(target_arch = "aarch64") {
-@@ -1176,7 +1178,7 @@ impl Built {
+@@ -1208,7 +1210,7 @@ impl Built {
              routes,
              assets,
              serial,
@@ -2975,7 +2975,7 @@ index 3c5fea9b0..3f0096c6f 100644
              out: _,
              root,
              maker,
-@@ -1206,8 +1208,29 @@ impl Built {
+@@ -1238,8 +1240,29 @@ impl Built {
          if matches!(wanted, Wanted::Pause) {
              maker.joins.hold();
          }
@@ -3007,7 +3007,7 @@ index 3c5fea9b0..3f0096c6f 100644
          steps.mark("started");
          if how == How::Carried {
              arch::tell(&vm, &hotplug, &fittings.boot, comeback::known(&guest)?)
-@@ -1273,6 +1296,7 @@ impl Built {
+@@ -1305,6 +1328,7 @@ impl Built {
          steps.mark("told");
          steps.log(how.said());
          Ok(Vm {
@@ -3016,7 +3016,7 @@ index 3c5fea9b0..3f0096c6f 100644
              processors,
              root,
 diff --git a/worker/vmm/src/vm/pci.rs b/worker/vmm/src/vm/pci.rs
-index 77df2e5c4..3752f04a1 100644
+index c04fe7756..f5b92daa6 100644
 --- a/worker/vmm/src/vm/pci.rs
 +++ b/worker/vmm/src/vm/pci.rs
 @@ -31,6 +31,11 @@ pub trait Function: Send {
@@ -3039,7 +3039,7 @@ index 77df2e5c4..3752f04a1 100644
          tracing::warn!(
              slot,
              owed = self.owed.count_ones(),
-@@ -309,6 +315,7 @@ impl Root {
+@@ -320,6 +326,7 @@ impl Root {
              0 => self.remove(slot),
              _ => {
                  self.owed &= !slot_bit(slot);
@@ -3047,7 +3047,7 @@ index 77df2e5c4..3752f04a1 100644
                  tracing::info!(
                      slot,
                      "the machine let go late of a device taken away: its slot is free again"
-@@ -322,6 +329,7 @@ impl Root {
+@@ -333,6 +340,7 @@ impl Root {
          match self.functions.get_mut(slot) {
              Some(place @ None) if slot > 0 => {
                  *place = Some(function);
@@ -3055,7 +3055,7 @@ index 77df2e5c4..3752f04a1 100644
                  true
              }
              _ => false,
-@@ -329,7 +337,33 @@ impl Root {
+@@ -340,7 +348,33 @@ impl Root {
      }
  
      pub fn remove(&mut self, slot: usize) -> Option<Box<dyn Function>> {
@@ -3090,7 +3090,7 @@ index 77df2e5c4..3752f04a1 100644
      }
  
      pub fn slot_of(&self, kind: saved::Kind, name: &str) -> Option<usize> {
-@@ -354,6 +388,7 @@ impl Root {
+@@ -365,6 +399,7 @@ impl Root {
      pub fn config_changed(&mut self, slot: usize) {
          if let Some(Some(function)) = self.functions.get_mut(slot) {
              function.config_changed();
@@ -3098,7 +3098,7 @@ index 77df2e5c4..3752f04a1 100644
          }
      }
  
-@@ -376,6 +411,7 @@ impl Root {
+@@ -387,6 +422,7 @@ impl Root {
  
      pub fn set_address(&mut self, address: u32) {
          self.address = address;
@@ -3106,7 +3106,7 @@ index 77df2e5c4..3752f04a1 100644
      }
  
      /// Joins every function made without its backend to that backend, all
-@@ -431,6 +467,9 @@ impl Root {
+@@ -442,6 +478,9 @@ impl Root {
          {
              function.repair();
          }
@@ -3116,7 +3116,7 @@ index 77df2e5c4..3752f04a1 100644
      }
  
      /// What serves the function in `slot` is lost until it can be had back:
-@@ -438,6 +477,7 @@ impl Root {
+@@ -449,6 +488,7 @@ impl Root {
      pub fn lose(&mut self, slot: usize) {
          if let Some(Some(function)) = self.functions.get_mut(slot) {
              function.lose();
@@ -3124,7 +3124,7 @@ index 77df2e5c4..3752f04a1 100644
          }
      }
  
-@@ -458,7 +498,9 @@ impl Root {
+@@ -482,7 +522,9 @@ impl Root {
          match self.functions.get_mut(slot) {
              Some(Some(function)) => {
                  function.repair();
@@ -3135,7 +3135,7 @@ index 77df2e5c4..3752f04a1 100644
              }
              _ => false,
          }
-@@ -634,15 +676,20 @@ impl Root {
+@@ -658,15 +700,20 @@ impl Root {
          }
          if let Some(function) = self.function(bus, slot, number) {
              function.config_write(offset, data);
@@ -3162,7 +3162,7 @@ index 77df2e5c4..3752f04a1 100644
      }
  }
  
-@@ -736,7 +783,7 @@ impl Device for Window {
+@@ -760,7 +807,7 @@ impl Device for Window {
      fn read(&mut self, offset: u64, data: &mut [u8]) {
          let mut root = lock(&self.root);
          match root.at(self.base + offset) {
@@ -3171,7 +3171,7 @@ index 77df2e5c4..3752f04a1 100644
              None => write_le(data, u64::MAX),
          }
      }
-@@ -745,9 +792,11 @@ impl Device for Window {
+@@ -769,9 +816,11 @@ impl Device for Window {
          let ending = {
              let mut root = lock(&self.root);
              match root.at(self.base + offset) {
@@ -3186,7 +3186,7 @@ index 77df2e5c4..3752f04a1 100644
                  None => Ending::default(),
              }
 diff --git a/worker/vmm/src/vm/processors.rs b/worker/vmm/src/vm/processors.rs
-index 5a8f8f231..9e0396e10 100644
+index 069344e7b..7064742cc 100644
 --- a/worker/vmm/src/vm/processors.rs
 +++ b/worker/vmm/src/vm/processors.rs
 @@ -68,6 +68,18 @@ impl Presence {
@@ -3253,10 +3253,10 @@ index 5a8f8f231..9e0396e10 100644
              self.changing.notify_all();
          }
 diff --git a/worker/vmm/src/vm/serial.rs b/worker/vmm/src/vm/serial.rs
-index df03b2943..9800dbf22 100644
+index 89f731fcb..e74c59e6c 100644
 --- a/worker/vmm/src/vm/serial.rs
 +++ b/worker/vmm/src/vm/serial.rs
-@@ -227,7 +227,10 @@ impl Port {
+@@ -278,7 +278,10 @@ impl Port {
  
      pub fn type_in(&mut self, bytes: &[u8]) -> usize {
          match self.0.enqueue_raw_bytes(bytes) {
@@ -3268,7 +3268,7 @@ index df03b2943..9800dbf22 100644
              Err(error) => {
                  tracing::debug!(?error, "the serial port takes no more for now");
                  0
-@@ -240,6 +243,8 @@ impl Device for Port {
+@@ -291,6 +294,8 @@ impl Device for Port {
      fn read(&mut self, offset: u64, data: &mut [u8]) {
          if let (Some(byte), Ok(offset)) = (data.first_mut(), u8::try_from(offset)) {
              *byte = self.0.read(offset);
@@ -3277,7 +3277,7 @@ index df03b2943..9800dbf22 100644
          }
      }
  
-@@ -249,6 +254,7 @@ impl Device for Port {
+@@ -300,6 +305,7 @@ impl Device for Port {
          {
              tracing::debug!(?error, "the serial port refused a write");
          }
@@ -3549,10 +3549,10 @@ index 7c80a906a..32e4df161 100644
      fn blocks_are_plugged_up_to_the_requested_size_and_no_further() {
          let mut blocks = blocks(4, 2 * BLOCK);
 diff --git a/worker/vmm/src/vm/virtio/mod.rs b/worker/vmm/src/vm/virtio/mod.rs
-index eb775f5eb..d8ca468b5 100644
+index 9ff0c27d9..06aef4caa 100644
 --- a/worker/vmm/src/vm/virtio/mod.rs
 +++ b/worker/vmm/src/vm/virtio/mod.rs
-@@ -194,6 +194,16 @@ pub trait Backend: Send {
+@@ -210,6 +210,16 @@ pub trait Backend: Send {
          false
      }
      fn save_more(&self, _device: &mut saved::Device) {}
@@ -3569,7 +3569,7 @@ index eb775f5eb..d8ca468b5 100644
      fn restore_more(&mut self, _device: &saved::Device) -> anyhow::Result<()> {
          Ok(())
      }
-@@ -909,7 +919,12 @@ impl Transport {
+@@ -929,7 +939,12 @@ impl Transport {
  
      pub fn save(&mut self) -> anyhow::Result<saved::Device> {
          self.quiesce()?;
@@ -3583,7 +3583,7 @@ index eb775f5eb..d8ca468b5 100644
          let queues = self
              .settings
              .iter()
-@@ -958,7 +973,7 @@ impl Transport {
+@@ -978,7 +993,7 @@ impl Transport {
              pairs_used: 0,
          };
          self.backend.save_more(&mut device);
@@ -3592,7 +3592,7 @@ index eb775f5eb..d8ca468b5 100644
      }
  
      pub fn config_changed(&mut self) {
-@@ -1086,6 +1101,14 @@ fn vendor(kind: u8, offset: u64, size: u64, multiplier: Option<u32>) -> Vec<u8>
+@@ -1116,6 +1131,14 @@ fn vendor(kind: u8, offset: u64, size: u64, multiplier: Option<u32>) -> Vec<u8>
  }
  
  impl Function for Transport {
@@ -3705,7 +3705,7 @@ index 115450418..35374ca6b 100644
          if let Some(queue) = kept {
              let mut queues = vec![queue];
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index 506b4631b..f08038042 100644
+index 42f17ed6f..d863810c5 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
 @@ -405,6 +405,9 @@ impl Join {
@@ -3775,6 +3775,3 @@ index 105332821..861a9f5c1 100644
          Ok(())
      }
  
--- 
-2.56.1
-
