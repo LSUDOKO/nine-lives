@@ -105,11 +105,15 @@ def main():
         target = random.choice(["monitor", "keeper", "heir", "young"]) if given.target == "mixed" else given.target
         at = time.time()
         entry = dict(t_ms=round((at - began) * 1000, 1), target=target, pid=said["monitor"] if said else pid)
+        killed_ns = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
         now = end(machine, said, target, pid)
         entry["survived"] = bool(now)
         if now and target != "keeper":
             death = now["deaths"][-1]
             entry.update(standstill_ms=death["standstill_us"] / 1000, failed=death["failed"], life=now["life"])
+            if target == "monitor":
+                # The keeper's clock starts when it wakes, and that is after the kill.
+                entry["noticed_ms"] = round((death["at_ns"] - killed_ns) / 1e6, 3)
         if now:
             entry.update(held(now["monitor"]))
         killed.append(entry)
@@ -143,7 +147,7 @@ def main():
         client=[dict(t_ms=int(slot) * 100, ms=round(took, 2)) for slot, took in client_said.get("buckets", {}).items()],
         slow=client_said.get("slow"), broken=client_said["broken"], asked=client_said.get("asked"),
         steps=client_said.get("steps"), disk={key: after.get(key) for key in ("writes", "reads", "wrong", "errors")},
-        phase=phase, checks=checks,
+        phase=phase, checks=checks, gaps=after.get("gaps"),
         summary=dict(kills=len(killed), survived=sum(one["survived"] for one in killed),
                      standstill_ms=dict(p50=still[len(still) // 2], p99=still[min(len(still) - 1, len(still) * 99 // 100)],
                                         max=still[-1]) if still else None),
