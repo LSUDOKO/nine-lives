@@ -5,8 +5,8 @@ Three faults of virtax itself, met by the proofs on 0.1.22. All three are in 0.1
 | Fault | Issue | What virtax says, as of 27 December 2026 |
 | --- | --- | --- |
 | [An interrupt that comes while its vector is masked is lost](#an-interrupt-that-comes-while-its-vector-is-masked-is-lost) | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | Confirmed, for the net's data queues and every disk, on x86-64 and arm64. A fix is to come in the next release |
-| [A dead monitor's session can end the next one's](#a-dead-monitors-session-can-end-the-next-ones) | [boxd-sh/virtax#2421](https://github.com/boxd-sh/virtax/issues/2421) | No answer yet |
-| [An NMI that KVM gives and does not take back](#an-nmi-that-kvm-gives-and-does-not-take-back) | [boxd-sh/virtax#2422](https://github.com/boxd-sh/virtax/issues/2422) | No answer yet |
+| [A dead monitor's session can end the next one's](#a-dead-monitors-session-can-end-the-next-ones) | [boxd-sh/virtax#2421](https://github.com/boxd-sh/virtax/issues/2421) | Being checked in `blocks.rs`, also for a machine that virtax itself starts again |
+| [An NMI that KVM gives and does not take back](#an-nmi-that-kvm-gives-and-does-not-take-back) | [boxd-sh/virtax#2422](https://github.com/boxd-sh/virtax/issues/2422) | Confirmed against KVM's own code: a hypervisor under KVM can report such an NMI, a processor never does. The mend here is "KVM's own for that case". virtax adds that a hibernation or a point saved at such a moment by 0.1.22 or 0.1.23 cannot be carried on, and fixes both ends in the next release |
 
 ## A dead monitor's session can end the next one's
 
