@@ -70,6 +70,8 @@ queue pairs of a net. They have parts of their own, written before the guest has
    that is not joined yet says what the machine knew of it.
 
 A machine that is paused stands still anyway, and waits for its disks before it is said to be there.
+And its state is not taken while a disk is still to come: what the old session had in hand would be
+missing from it.
 
 A new monitor may fail for a reason that passes, such as a storage server that is being started
 again. The keeper goes on trying for 40 seconds, half a second apart at most, and the machine
@@ -89,11 +91,12 @@ breaks by itself.
 - **A panic** ends one thread. If that was a processor's, the monitor would live on with a machine
   that hangs, and the keeper would sleep. So a panic of a thread that serves the machine ends the
   monitor. An order of the worker's is served on the runtime, which answers it with the failure, as
-  virtax has it.
+  virtax has it. The one order that has a machine go on is another matter: if it fails after the
+  machine changed hands, by a panic or an error, the monitor ends and the next one takes over.
 - **The cause may come again.** If the monitor broke at a write of the machine's, that write was not
   taken, and the next monitor would make it and break as well. Each monitor notes which of these
-  writes it is at. If it *crashes* there, the keeper leaves the write out for the one after it. A
-  monitor that was killed there is no reason to: that write is as good as any.
+  writes it is at. If the thread that makes it *crashes* there, the keeper leaves the write out for the
+  next monitor. A kill, or the crash of another thread, says nothing of the write.
 
 ## Which build takes over
 
