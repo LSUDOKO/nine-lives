@@ -10,6 +10,8 @@ the instruction and the address are said in the log. A panic of a thread
 that serves the machine ended that thread alone and left a monitor that
 lived, with a processor that did not run. It ends the monitor now, whose
 keeper takes over.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/src/lives/crash.rs  | 240 +++++++++++++++++++++++++++++++++
  worker/vmm/src/lives/keeper.rs |   1 +

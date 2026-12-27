@@ -9,16 +9,18 @@ in the slowest kills nearly all of the time went there. The machine now
 runs at once. Its disk is what it knew it to be, takes requests into its
 queue, and goes on when the session before is over. A machine that is
 paused still waits, and so does the taking of a state.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  worker/vmm/proto/virtax/vmm/lives.proto |   5 +
  worker/vmm/src/lives/heir.rs            |  68 ++++++++++++--
  worker/vmm/src/lives/keeper.rs          |  18 +++-
  worker/vmm/src/lives/mod.rs             |   5 +-
- worker/vmm/src/storage.rs               |  35 ++++++-
+ worker/vmm/src/storage.rs               |  39 ++++++--
  worker/vmm/src/vm/mod.rs                |   3 +
  worker/vmm/src/vm/virtio/mod.rs         |  30 ++++++
  worker/vmm/src/vm/virtio/vhost_user.rs  | 116 +++++++++++++++++++++++-
- 8 files changed, 258 insertions(+), 22 deletions(-)
+ 8 files changed, 259 insertions(+), 25 deletions(-)
 
 diff --git a/worker/vmm/proto/virtax/vmm/lives.proto b/worker/vmm/proto/virtax/vmm/lives.proto
 index 1ed4a97fb..64ba20f3e 100644
@@ -216,17 +218,16 @@ index f6f1689a3..fa327b966 100644
  
  /// What an exit is marked as once it is served: no reason KVM ever gives.
 diff --git a/worker/vmm/src/storage.rs b/worker/vmm/src/storage.rs
-index b9aa53775..23ec88838 100644
+index b9aa53775..8dcdc40e1 100644
 --- a/worker/vmm/src/storage.rs
 +++ b/worker/vmm/src/storage.rs
-@@ -22,12 +22,14 @@ pub const DETACH_BOUND: Duration = Duration::from_secs(10);
+@@ -22,12 +22,13 @@ pub const DETACH_BOUND: Duration = Duration::from_secs(10);
  pub const ATTACH_BOUND: Duration = Duration::from_secs(10);
  
  /// The longest a vmm that takes a machine on waits for the session of the one
 -/// before: as long as the storage server itself waits for one to end.
 -const SERVED: Duration = Duration::from_secs(5);
-+/// before. The machine runs meanwhile, and only its disk waits. A write of that
-+/// session may land until it is over, also on what a new one wrote since.
++/// before. The machine runs meanwhile, and only its disk waits.
 +const SERVED: Duration = Duration::from_secs(30);
  
  #[derive(Clone)]
@@ -236,7 +237,7 @@ index b9aa53775..23ec88838 100644
      vhost: PathBuf,
      runtime: Handle,
      detach_bound: Duration,
-@@ -114,6 +116,7 @@ impl Storage {
+@@ -114,6 +115,7 @@ impl Storage {
          };
          Self {
              client,
@@ -244,9 +245,15 @@ index b9aa53775..23ec88838 100644
              vhost,
              runtime,
              detach_bound: DETACH_BOUND,
-@@ -150,10 +153,15 @@ impl Storage {
-     /// and the thread that served it deletes its socket by a name that the
-     /// next session's has too. The thread does so once nothing is in flight.
+@@ -146,14 +148,18 @@ impl Storage {
+     }
+ 
+     /// Waits until the storage server is done with the session that a vmm now
+-    /// dead had of `volume`: until then a write of that vmm's may still land,
+-    /// and the thread that served it deletes its socket by a name that the
+-    /// next session's has too. The thread does so once nothing is in flight.
++    /// dead had of `volume`: the thread that served it deletes its socket by a
++    /// name that the next session's has too. The thread does so once nothing is in flight.
      /// What it does not end in time is left to end by itself, as the storage
 -    /// server leaves it.
 +    /// server leaves it. A socket older than the storage server's own is of a
@@ -262,7 +269,7 @@ index b9aa53775..23ec88838 100644
              if started.elapsed() > SERVED {
                  tracing::warn!(%volume, "the vmm before still has requests in flight");
                  return;
-@@ -327,6 +335,25 @@ mod tests {
+@@ -327,6 +333,25 @@ mod tests {
          assert!(!path.exists());
      }
  

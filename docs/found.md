@@ -11,7 +11,7 @@ An `Attach` of the same volume in between finds no earlier attachment, so it doe
 
 It was seen in 3 of 100 takeovers in [run 52014449929](https://github.com/LSUDOKO/nine-lives/actions/runs/52014449929). The storage server's own log has both lines, the new attachment first and the failed removal after it.
 
-From the code there is a second effect, which I have not seen: a write that the old thread still has in flight can land after the new session has served later writes to the same place.
+No write is lost or put over a newer one by it: the storage server counts a volume's writes on their way to the disk across its sessions, and a new session waits until there are none (`Landing` in `vhost/mapped.rs`). An earlier version of this page said otherwise, and was wrong.
 
 In virtax alone this needs a machine started again within milliseconds of its monitor's death, so it is unlikely to be met there. The mend in the storage server would be for `watch()` to hold `changing` from the release to the end of the thread, as `detach` does. Nine Lives changes only the monitor, so it does this instead: a monitor that takes a machine on first waits for the old socket's file to be gone. The old thread deletes it only when nothing is in flight.
 
