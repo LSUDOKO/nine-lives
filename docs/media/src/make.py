@@ -52,11 +52,11 @@ def words(text, col, wide):
     return "".join(done), col
 
 
-def screens(name, wide=100, until=None):
+def screens(name, wide=100, high=15):
     """Each picture that a recorded terminal showed, and for how many seconds."""
     events = [json.loads(line) for line in (root / f"evidence/2026-12-27-recorded/{name}.cast").read_text().splitlines()][1:]
-    events = [e for e in events if "exit\r\n" != e[2][:6] and (until is None or e[0] < until)]
-    screen = pyte.Screen(wide, 60)
+    events = [e for e in events if "exit\r\n" != e[2][:6]]
+    screen = pyte.Screen(wide, high)
     stream = pyte.Stream(screen)
     shown, col, tall = [], 0, 0
     for at, _, text in events:
@@ -64,7 +64,7 @@ def screens(name, wide=100, until=None):
         stream.feed(text)
         tall = max([tall] + [y + 1 for y, line in enumerate(screen.display) if line.strip()])
         rows = []
-        for y in range(60):
+        for y in range(high):
             row = ""
             for x in range(wide):
                 cell = screen.buffer[y][x]
@@ -82,10 +82,10 @@ def screens(name, wide=100, until=None):
     return [("\n".join(rows[:tall]), end - at) for (at, rows), end in zip(shown, ends)]
 
 
-def gif(page, name, title, note, **how):
+def gif(page, name, title, note):
     with tempfile.TemporaryDirectory() as folder:
         listed, held = [], 0
-        for n, (body, lasts) in enumerate(screens(name, **how)):
+        for n, (body, lasts) in enumerate(screens(name)):
             held += lasts
             if held < 0.03:  # A GIF shows nothing shorter.
                 continue
