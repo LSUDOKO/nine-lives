@@ -1,6 +1,7 @@
 # Runs in another machine: one TCP connection for the whole run, a question
-# every 2 ms, and each answer has to be the next one.
-import hashlib, json, socket, sys, time
+# every 2 ms, and each answer has to be the next one. It ends when /tmp/enough is
+# there, or else after the seconds given.
+import hashlib, json, os, socket, sys, time
 
 server, seconds = sys.argv[1], float(sys.argv[2])
 connection = socket.create_connection((server, 7000), 10)
@@ -17,7 +18,16 @@ def ask(what):
     return answer.strip()
 
 
+def clock():
+    # The two servers' clocks differ, and drift. By how much is told by these:
+    # the one that was the least time on its way says it best.
+    for _ in range(20):
+        print(json.dumps({"now": time.time()}), flush=True)
+        time.sleep(0.01)
+
+
 def end(**more):
+    clock()
     print(json.dumps(more), flush=True)
     sys.exit()
 
@@ -25,8 +35,9 @@ def end(**more):
 before, asked, slow, buckets = json.loads(ask("all")), 1, [], {}
 began, broken = time.time(), None
 print(json.dumps({"began": began}), flush=True)
+clock()
 try:
-    while (now := time.time()) - began < seconds:
+    while (now := time.time()) - began < seconds and not os.path.exists("/tmp/enough"):
         asked += 1
         answer = ask(str(asked))
         took = (time.time() - now) * 1000

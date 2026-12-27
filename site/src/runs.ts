@@ -266,6 +266,9 @@ function showResults(file: RunsFile, runs: Run[]) {
     ["Standstill, median", ...cell((r) => millis(r.summary.standstill_ms.p50))],
     ["Standstill, 99th percentile", ...cell((r) => millis(r.summary.standstill_ms.p99))],
     ["Standstill, longest", ...cell((r) => millis(r.summary.standstill_ms.max))],
+    ["Client waited, median", ...cell((r) => millis(r.summary.waited_ms.p50))],
+    ["Client waited, 99th percentile", ...cell((r) => millis(r.summary.waited_ms.p99))],
+    ["Client waited, longest", ...cell((r) => millis(r.summary.waited_ms.max))],
   ], true);
   table(
     $<HTMLTableElement>("[data-kills]"),

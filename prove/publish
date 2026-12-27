@@ -32,6 +32,7 @@ for one in given.results:
         client=client,
         summary=dict(kills=said["summary"]["kills"], survived=said["summary"]["survived"], connections_reset=int(bool(said["broken"])),
                      checksum_ok=None if disk["wrong"] is None else disk["wrong"] == 0 and not disk["errors"],
-                     standstill_ms=said["summary"]["standstill_ms"] or dict(p50=None, p99=None, max=None)),
+                     standstill_ms=said["summary"]["standstill_ms"] or dict(p50=None, p99=None, max=None),
+                     waited_ms=said["summary"].get("waited_ms") or dict(p50=None, p99=None, max=None)),
     ))
 print(json.dumps(dict(sample=False, generated=latest, source=dict(commit=given.commit, run_url=given.run, runner=given.runner, virtax=given.virtax), runs=runs), separators=(",", ":")))

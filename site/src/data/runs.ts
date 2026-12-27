@@ -18,12 +18,17 @@ export type ClientSample = {
   ms: number | null;
 };
 
+export type Spread = { p50: number | null; p99: number | null; max: number | null };
+
 export type Summary = {
   kills: number;
   survived: number;
   connections_reset: number;
   checksum_ok: boolean | null;
-  standstill_ms: { p50: number | null; p99: number | null; max: number | null };
+  /** From the kill until the machine had its next monitor. */
+  standstill_ms: Spread;
+  /** How long the client waited for the answer that the kill held up. */
+  waited_ms: Spread;
 };
 
 export type Run = {
@@ -118,10 +123,14 @@ function parseClient(v: unknown, path: string): ClientSample {
   return sample;
 }
 
+function parseSpread(v: unknown, path: string): Spread {
+  const o = obj(v, path);
+  return { p50: orNull(o.p50, `${path}.p50`, num), p99: orNull(o.p99, `${path}.p99`, num), max: orNull(o.max, `${path}.max`, num) };
+}
+
 function parseRun(v: unknown, path: string): Run {
   const o = obj(v, path);
   const s = obj(o.summary, `${path}.summary`);
-  const still = obj(s.standstill_ms, `${path}.summary.standstill_ms`);
   const run: Run = {
     id: str(o.id, `${path}.id`),
     title: str(o.title, `${path}.title`),
@@ -134,11 +143,8 @@ function parseRun(v: unknown, path: string): Run {
       survived: count(s.survived, `${path}.summary.survived`),
       connections_reset: count(s.connections_reset, `${path}.summary.connections_reset`),
       checksum_ok: orNull(s.checksum_ok, `${path}.summary.checksum_ok`, bool),
-      standstill_ms: {
-        p50: orNull(still.p50, `${path}.summary.standstill_ms.p50`, num),
-        p99: orNull(still.p99, `${path}.summary.standstill_ms.p99`, num),
-        max: orNull(still.max, `${path}.summary.standstill_ms.max`, num),
-      },
+      standstill_ms: parseSpread(s.standstill_ms, `${path}.summary.standstill_ms`),
+      waited_ms: parseSpread(s.waited_ms, `${path}.summary.waited_ms`),
     },
   };
   const survived = run.kills.filter((k) => k.survived).length;

@@ -68,6 +68,35 @@ stands still meanwhile.
 
 The worker connects to the same socket and finds the same machine.
 
+## Which build takes over
+
+The keeper has the file of its own monitor's program open, so it can start that very build again
+even when another is installed at its path.
+
+- After a death it starts the build that ran. Every third try is the one at the path: if the build
+  that ran can take the machine on no more, the installed one may.
+- For a renewal (`ninelives renew` sends SIGUSR2, whose handler ends the monitor with SIGKILL) the
+  first try is the build at the path. If that one fails, the build that ran goes on with the
+  machine, `renew` says so, and leaves the other machines alone.
+
+So an update takes the way of a death, and is proven by each kill.
+
+## What the times mean
+
+The machine stands still from the kill to the moment the new monitor has it. The keeper cannot
+take the start of that from the monitor's pidfd: with a vhost, the process counts as gone only once
+the kernel's own threads of it are, 4 ms later on a GitHub runner and up to 15 ms on a laptop. So it
+also watches the thread that made it, an ordinary one of the monitor's, which ends with the
+processors, within 0.1 ms of the signal.
+
+A client waits longer than that. The machine starts in a new KVM machine whose page tables are
+empty, and answers more slowly until they are filled; I expect that to be most of the difference,
+and have not measured it apart. `prove/kills` therefore says both: how long the machine stood
+still, and how long the other machine waited for the answer that the kill held up.
+
+When the new monitor is killed at its work, both deaths are one standstill. When it is killed just
+after it had the machine, they are two, and the last is the one that is told.
+
 ## A death in the middle of an order
 
 The monitor also dies while it adds a processor or takes a disk away. What it last said of the

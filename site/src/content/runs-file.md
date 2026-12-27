@@ -20,7 +20,8 @@
         "survived": 0,
         "connections_reset": 0,
         "checksum_ok": null,
-        "standstill_ms": { "p50": null, "p99": null, "max": null }
+        "standstill_ms": { "p50": null, "p99": null, "max": null },
+        "waited_ms": { "p50": null, "p99": null, "max": null }
       }
     }
   ]

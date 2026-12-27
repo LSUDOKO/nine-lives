@@ -13,13 +13,13 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/proto/virtax/vmm/lives.proto |  81 ++++
  worker/vmm/src/assets/shown.rs          |   9 +
  worker/vmm/src/lib.rs                   |   5 +
- worker/vmm/src/lives/alloc.rs           | 106 +++++
+ worker/vmm/src/lives/alloc.rs           | 106 ++++
  worker/vmm/src/lives/book.rs            | 328 +++++++++++++
- worker/vmm/src/lives/heir.rs            | 343 +++++++++++++
- worker/vmm/src/lives/keeper.rs          | 608 ++++++++++++++++++++++++
+ worker/vmm/src/lives/heir.rs            | 340 +++++++++++++
+ worker/vmm/src/lives/keeper.rs          | 618 ++++++++++++++++++++++++
  worker/vmm/src/lives/mod.rs             | 260 ++++++++++
- worker/vmm/src/lives/snapshot.rs        | 212 +++++++++
- worker/vmm/src/lives/sys.rs             | 348 ++++++++++++++
+ worker/vmm/src/lives/snapshot.rs        | 212 ++++++++
+ worker/vmm/src/lives/sys.rs             | 369 ++++++++++++++
  worker/vmm/src/main.rs                  |  28 +-
  worker/vmm/src/orders.rs                | 135 ++++--
  worker/vmm/src/storage.rs               |  45 +-
@@ -36,7 +36,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  worker/vmm/src/vm/virtio/tap.rs         |  35 ++
  worker/vmm/src/vm/virtio/vhost_user.rs  |  33 ++
  worker/vmm/src/vm/virtio/vsock/mod.rs   |   9 +-
- 27 files changed, 2886 insertions(+), 73 deletions(-)
+ 27 files changed, 2914 insertions(+), 73 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -639,10 +639,10 @@ index 000000000..ca8c80a98
 +}
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
 new file mode 100644
-index 000000000..1e421dacd
+index 000000000..a2f12f51e
 --- /dev/null
 +++ b/worker/vmm/src/lives/heir.rs
-@@ -0,0 +1,343 @@
+@@ -0,0 +1,340 @@
 +//! The new monitor's side: what it is handed, and the moment from which the
 +//! machine is its own.
 +
@@ -897,6 +897,14 @@ index 000000000..1e421dacd
 +    if head.is_null() || !taking_on() {
 +        return;
 +    }
++    // The deaths are remembered before the machine is this monitor's: killed
++    // between the two, it would leave its keeper none, and a lower count of lives.
++    let last = lock(&DEATH).take().map(|mut death| {
++        death.standstill = sys::now().saturating_sub(death.at);
++        let earlier = EARLIER.get().cloned().unwrap_or_default();
++        let _ = keeper::DEATHS.set(earlier.into_iter().chain([death]).collect());
++        death
++    });
 +    // SAFETY: the page stays mapped for the life of this memory.
 +    let taken =
 +        unsafe { &*head }
@@ -908,24 +916,13 @@ index 000000000..1e421dacd
 +    }
 +    TAKING_ON.store(false, Ordering::Release);
 +    lock(&TAPS).clear();
-+    let death = lock(&DEATH).take();
-+    if let Some(mut death) = death {
-+        death.standstill = sys::now().saturating_sub(death.at);
++    if let Some(death) = last {
 +        tracing::info!(
 +            before = death.pid,
 +            renewed = death.renewed,
 +            failed = death.failed,
 +            standstill_us = death.standstill / 1000,
 +            "the machine lives on"
-+        );
-+        let _ = keeper::DEATHS.set(
-+            EARLIER
-+                .get()
-+                .cloned()
-+                .unwrap_or_default()
-+                .into_iter()
-+                .chain([death])
-+                .collect(),
 +        );
 +    }
 +}
@@ -988,10 +985,10 @@ index 000000000..1e421dacd
 +}
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 new file mode 100644
-index 000000000..3212fc8a9
+index 000000000..226bfd3f0
 --- /dev/null
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -0,0 +1,608 @@
+@@ -0,0 +1,618 @@
 +//! The keeper: the process that a machine's monitor leaves behind when it dies.
 +//!
 +//! It is made with `clone(CLONE_VM | CLONE_FILES)` and is no thread of the
@@ -1053,6 +1050,8 @@ index 000000000..3212fc8a9
 +
 +static PROGRAM: OnceLock<Program> = OnceLock::new();
 +static MONITOR: AtomicI32 = AtomicI32::new(-1);
++/// The pidfd of the thread that made the keeper, where the kernel gives one.
++static LENDER: AtomicI32 = AtomicI32::new(-1);
 +static KEEPER: AtomicI32 = AtomicI32::new(0);
 +/// The deaths before this monitor's own, for the keeper to add it to.
 +pub static DEATHS: OnceLock<Vec<proto::Death>> = OnceLock::new();
@@ -1201,6 +1200,7 @@ index 000000000..3212fc8a9
 +    }
 +    // The keeper is ended by nothing but a SIGKILL of its own.
 +    sys::block_signals(true);
++    LENDER.store(sys::this_thread(), Ordering::Release);
 +    loop {
 +        // SAFETY: the stack is a mapping of STACK bytes that only the one keeper there is runs on, and `keep` takes no argument.
 +        let keeper = unsafe {
@@ -1223,8 +1223,15 @@ index 000000000..3212fc8a9
 +
 +extern "C" fn keep(_: *mut libc::c_void) -> libc::c_int {
 +    sys::name(c"virtax-keeper");
-+    sys::gone(MONITOR.load(Ordering::Acquire));
++    // A process with a vhost is gone only once the kernel's own threads of it
++    // are, milliseconds after its processors stopped. The thread that made this
++    // keeper stops with them, so the standstill is counted from its end.
++    let lender = LENDER.load(Ordering::Acquire);
++    if lender >= 0 {
++        sys::gone(lender);
++    }
 +    let died = sys::now();
++    sys::gone(MONITOR.load(Ordering::Acquire));
 +    let machine = MACHINE.load(Ordering::Acquire);
 +    if machine.is_null() || OVER.load(Ordering::SeqCst) || !super::heir::is_ours() {
 +        sys::exit(0);
@@ -2086,10 +2093,10 @@ index 000000000..ab522bf60
 +}
 diff --git a/worker/vmm/src/lives/sys.rs b/worker/vmm/src/lives/sys.rs
 new file mode 100644
-index 000000000..6943bc4f3
+index 000000000..cc7e814d2
 --- /dev/null
 +++ b/worker/vmm/src/lives/sys.rs
-@@ -0,0 +1,348 @@
+@@ -0,0 +1,369 @@
 +//! Calls of the kernel made without the C library: the keeper is asleep on the
 +//! thread-local storage of a thread that waits for it, and neither may write
 +//! the `errno` that they share.
@@ -2170,11 +2177,24 @@ index 000000000..6943bc4f3
 +    }
 +}
 +
-+/// Waits until the process of the pidfd `process` is gone, every thread of it.
-+pub fn gone(process: i32) {
++/// A pidfd of the thread that asks, and not of its process: none, as a number
++/// below 0, before Linux 6.9.
++pub fn this_thread() -> i32 {
++    let thread = call(libc::SYS_gettid, [0; 6]);
++    // PIDFD_THREAD is O_EXCL.
++    let made = call(
++        libc::SYS_pidfd_open,
++        [thread as usize, libc::O_EXCL as usize, 0, 0, 0, 0],
++    );
++    i32::try_from(made).unwrap_or(-1)
++}
++
++/// Waits until what the pidfd is of is gone: a thread, or a process with every
++/// thread of it.
++pub fn gone(pidfd: i32) {
 +    loop {
 +        let mut polled = libc::pollfd {
-+            fd: process,
++            fd: pidfd,
 +            events: libc::POLLIN,
 +            revents: 0,
 +        };
@@ -2429,6 +2449,14 @@ index 000000000..6943bc4f3
 +        });
 +        assert_eq!(seen[&null.as_raw_fd()], "/dev/null");
 +        assert!(seen[&socket.as_raw_fd()].starts_with("socket:["));
++    }
++
++    #[test]
++    fn a_thread_that_ends_is_gone_while_its_process_lives() {
++        let thread = std::thread::spawn(this_thread).join().unwrap();
++        assert!(thread >= 0, "this kernel is of before Linux 6.9");
++        gone(thread);
++        close(thread);
 +    }
 +
 +    #[test]

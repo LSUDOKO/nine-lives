@@ -52,19 +52,21 @@ If a new build cannot take a machine on, the machine goes on under the build it 
 
 ## What was measured
 
-On 27 December 2026, in [one run](https://github.com/LSUDOKO/nine-lives/actions/runs/52026294354) on three GitHub runners:
+On 27 December 2026, in [one run](https://github.com/LSUDOKO/nine-lives/actions/runs/52034982968) on three GitHub runners:
 
-| Killed | Kills | Survived | Half stood still for at most | 99 of 100 | Longest |
-| --- | --- | --- | --- | --- | --- |
-| The monitor | 1,000 | 1,000 | 13.4 ms | 105.8 ms | 172.3 ms |
-| One of these each time: the monitor, its keeper, or the monitor and then the new one, at its work or just after | 1,000 | 1,000 | 16.8 ms | 57.6 ms | 79.7 ms |
-| Each new monitor, within 3 ms of having the machine | 1,000 | 1,000 | 14.4 ms | 41.0 ms | 55.0 ms |
-| virtax's own monitor | 1 | 0 | | | |
-| Monitor and keeper at once | 1 | 0 | | | |
+| Killed | Kills | Survived | Half stood still for at most | 99 of 100 | Longest | Half of the clients' waits | Longest |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The monitor | 1,000 | 1,000 | 16.7 ms | 141.5 ms | 394.5 ms | 37.0 ms | 411.0 ms |
+| One of these each time: the monitor, its keeper, or the monitor and then the new one, at its work or just after | 1,000 | 1,000 | 18.3 ms | 59.9 ms | 65.4 ms | 55.4 ms | 91.4 ms |
+| Each new monitor, within 3 ms of having the machine | 1,000 | 1,000 | 19.3 ms | 47.7 ms | 64.6 ms | 63.7 ms | 147.9 ms |
+| virtax's own monitor | 1 | 0 | | | | | |
+| Monitor and keeper at once | 1 | 0 | | | | | |
 
-Each row is one machine. Through its 1,000 kills it kept one boot and one TCP connection. The three together answered 567,535 questions in order, and read back 636,563 disk blocks with none wrong. The last monitor held as many descriptors as the first. The client notices more than the standstill: after the death of a monitor it usually waited 30 to 45 ms for its answer, and never more than 189 ms.
+Each row is one machine. Through its 1,000 kills it kept one boot and one TCP connection. The three together answered 608,198 questions in order, and read back 648,561 disk blocks with none wrong. The last monitor held as many descriptors as the first.
 
-What it costs a machine that nobody kills, over five runs of `prove/cost`: 0.2 MiB more memory for the monitor, and 4% fewer synced disk writes a second (from 0% to 9% by run). Disk reads, network round trips, compute and the time to start differ by less than they do from one try to the next.
+The standstill is counted from the kill to the moment the next monitor has the machine. A client waits longer for the answer that the kill held up, so its wait is in the table too. In the third row two monitors die each time, shortly after one another: the standstill is that of the second death, and the wait is for both.
+
+What it costs a machine that nobody kills: 0.2 MiB more memory for its monitor. Nothing else shows. Over eight runs of `prove/cost`, disk reads, synced disk writes, network round trips and compute differ from those on virtax's own monitor by less than 2% on average, and in a single run by up to 11%, to either side.
 
 Each run is on a GitHub runner, so KVM is nested and the server is shared. Read the times as those of such a server and not of yours. The results are in [evidence/](evidence), with the ones that found faults. Anyone can run them again: the [prove workflow](.github/workflows/prove.yml) takes the number of kills.
 
