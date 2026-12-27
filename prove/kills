@@ -31,7 +31,14 @@ def held(pid):
         return {}
 
 
-def end(machine, said, target, pid):
+def storage():
+    """The storage server, once systemd has started it: 2 s after the last kill. Until then its pid is said to be 0."""
+    while not (pid := int(subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", "virtax-storage"], check=True, text=True, stdout=subprocess.PIPE).stdout)):
+        time.sleep(0.05)
+    return pid
+
+
+def end(machine, said, target, pid, server):
     """Kills, and waits for what comes after: what is then said of the machine, or nothing if it is gone."""
     until = time.monotonic() + 10
     if not said:  # A monitor of virtax's own, or a machine that ended meanwhile.
@@ -44,7 +51,7 @@ def end(machine, said, target, pid):
     if target in ("keeper", "both"):
         os.kill(said["keeper"], signal.SIGKILL)
     if target == "storage":
-        os.kill(int(subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", "virtax-storage"], check=True, text=True, stdout=subprocess.PIPE).stdout), signal.SIGKILL)
+        os.kill(server, signal.SIGKILL)
     if target != "keeper":
         os.kill(said["monitor"], random.choice([signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGABRT]) if target == "crash" else signal.SIGKILL)
     dead = {said["monitor"]}
@@ -123,10 +130,11 @@ def main():
         said = lives(machine)
         disks(killed, said)
         target = random.choice(["monitor", "keeper", "heir", "young"]) if given.target == "mixed" else given.target
+        server = target == "storage" and storage()
         at = time.time()
         entry = dict(t_ms=round((at - began) * 1000, 1), target=target, pid=said["monitor"] if said else pid)
         killed_ns = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
-        now = end(machine, said, target, pid)
+        now = end(machine, said, target, pid, server)
         entry["survived"] = bool(now)
         if now and target != "keeper":
             death = now["deaths"][-1]
