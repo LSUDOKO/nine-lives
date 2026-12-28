@@ -1,0 +1,381 @@
+From 639efdc1745f0ab89ddd2aac30e1d0d97ea67844 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:04:07 +0530
+Subject: [PATCH] vx takes what a command or a tunnel sends while its own input
+ waits for room
+
+---
+ cli/src/inside.rs      |  56 +++++++---
+ cli/tests/both_ways.rs | 240 +++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 279 insertions(+), 17 deletions(-)
+ create mode 100644 cli/tests/both_ways.rs
+
+diff --git a/cli/src/inside.rs b/cli/src/inside.rs
+index 6791bbaa..e57d87df 100644
+--- a/cli/src/inside.rs
++++ b/cli/src/inside.rs
+@@ -1,3 +1,4 @@
++use std::collections::VecDeque;
+ use std::io::{IsTerminal, Read, Write as _};
+ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+ 
+@@ -239,17 +240,24 @@ impl Exec {
+             mpsc::channel(1).1
+         };
+         let mut typing = reads;
++        // What waits for room to be sent. It is waited for beside the answers, never in place of them: a command that
++        // writes before it reads takes no more input until what it wrote is taken.
++        let mut unsent = VecDeque::new();
+         loop {
+             tokio::select! {
+-                key = keys.recv(), if typing => {
+-                    let sent = match key {
++                key = keys.recv(), if typing && unsent.is_empty() => {
++                    unsent.push_back(match key {
+                         Some(bytes) => typed(api::typed::Typed::Bytes(bytes)),
+                         None => {
+                             typing = false;
+                             typed(api::typed::Typed::End(true))
+                         }
+-                    };
+-                    let _ = sender.send(sent).await;
++                    });
++                }
++                room = sender.reserve(), if !unsent.is_empty() => {
++                    if let (Some(next), Ok(room)) = (unsent.pop_front(), room) {
++                        room.send(next);
++                    }
+                 }
+                 signal = signals.next() => match signal {
+                     Signal::Interrupt if terminal => {
+@@ -257,26 +265,26 @@ impl Exec {
+                         return Ok(INTERRUPTED);
+                     }
+                     Signal::Interrupt => {
+-                        let _ = sender.send(sent_signal(api::Signal::Int)).await;
++                        unsent.push_back(sent_signal(api::Signal::Int));
+                     }
+                     Signal::Terminate if terminal => {
+                         drop(raw);
+                         return Ok(signalled("TERM"));
+                     }
+                     Signal::Terminate => {
+-                        let _ = sender.send(sent_signal(api::Signal::Term)).await;
++                        unsent.push_back(sent_signal(api::Signal::Term));
+                     }
+                     Signal::Hangup if terminal => {
+                         drop(raw);
+                         return Ok(signalled("HUP"));
+                     }
+                     Signal::Hangup => {
+-                        let _ = sender.send(sent_signal(api::Signal::Hup)).await;
++                        unsent.push_back(sent_signal(api::Signal::Hup));
+                     }
+                     Signal::Resized if terminal => {
+                         if let Some(now) = self::window() {
+                             let resize = api::Resize { columns: now.columns.into(), rows: now.rows.into() };
+-                            let _ = sender.send(typed(api::typed::Typed::Resize(resize))).await;
++                            unsent.push_back(typed(api::typed::Typed::Resize(resize)));
+                         }
+                     }
+                     Signal::Resized => {}
+@@ -432,6 +440,13 @@ fn tunnel_chunk(bytes: Vec<u8>) -> api::TunnelRequest {
+     }
+ }
+ 
++/// Room for one more of what is sent; none once nothing more is.
++async fn room(
++    sender: Option<&mpsc::Sender<api::TunnelRequest>>,
++) -> Option<mpsc::Permit<'_, api::TunnelRequest>> {
++    sender?.reserve().await.ok()
++}
++
+ async fn carry(
+     mut client: InsideClient<Link>,
+     machine: String,
+@@ -513,20 +528,27 @@ impl Tunnel {
+         let mut sender = Some(sender);
+         let mut keys = stdin();
+         let mut output = Passed::to(Side::Stdout, Terminal::Kept);
++        // What waits for room to be sent, beside the answers and never in
++        // place of them: the machine's end may take no more until what it
++        // sent is taken.
++        let mut unsent = None;
++        let mut typing = true;
+         loop {
++            if !typing && unsent.is_none() {
++                sender = None;
++            }
+             tokio::select! {
+-                key = keys.recv(), if sender.is_some() => match (key, &sender) {
+-                    (Some(bytes), Some(open)) => {
+-                        let _ = open.send(tunnel_chunk(bytes)).await;
+-                    }
++                key = keys.recv(), if typing && unsent.is_none() => {
+                     // Standard input has ended: so does what is sent, and
+                     // what the machine's end sends goes on arriving.
+-                    (None, Some(open)) => {
+-                        let _ = open.send(tunnel_ended()).await;
+-                        sender = None;
++                    typing = key.is_some();
++                    unsent = Some(key.map_or_else(tunnel_ended, tunnel_chunk));
++                }
++                room = room(sender.as_ref()), if unsent.is_some() => {
++                    if let (Some(next), Some(room)) = (unsent.take(), room) {
++                        room.send(next);
+                     }
+-                    _ => sender = None,
+-                },
++                }
+                 answer = answers.message() => match answer? {
+                     Some(chunk) if cx.out.json => {
+                         cx.out.item(json::of(&chunk, "virtax.control.inside.Chunk"), View::Nothing);
+diff --git a/cli/tests/both_ways.rs b/cli/tests/both_ways.rs
+new file mode 100644
+index 00000000..abcb64e5
+--- /dev/null
++++ b/cli/tests/both_ways.rs
+@@ -0,0 +1,240 @@
++//! What a command or a port in a machine sends is taken while what vx sends waits: a command that writes before it has
++//! read all its input, as a filter does, goes on to its end.
++//! The fake runs the command for real, behind pipes, each way passed on by itself and held back where its reader is slow,
++//! as init passes them.
++#![cfg(unix)]
++
++use std::net::{Ipv4Addr, SocketAddr};
++use std::process::{Output, Stdio};
++use std::time::Duration;
++
++use tokio::io::{AsyncReadExt, AsyncWriteExt};
++use tokio::net::TcpListener;
++use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
++use tonic::codegen::BoxStream;
++use tonic::{Request, Response, Status, Streaming, async_trait};
++use virtax_control_api::inside as i;
++
++/// Long past what the work takes, which is about a second.
++const WITHIN: Duration = Duration::from_secs(40);
++const INPUT: usize = 48 << 20;
++
++#[derive(Clone)]
++struct Fake;
++
++fn piped(words: &[String]) -> Result<tokio::process::Child, Status> {
++    let (program, arguments) = words
++        .split_first()
++        .ok_or_else(|| Status::invalid_argument("no command"))?;
++    tokio::process::Command::new(program)
++        .args(arguments)
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .kill_on_drop(true)
++        .spawn()
++        .map_err(|error| Status::internal(error.to_string()))
++}
++
++#[async_trait]
++impl i::inside_server::Inside for Fake {
++    async fn exec(
++        &self,
++        request: Request<Streaming<i::ExecRequest>>,
++    ) -> Result<Response<BoxStream<i::Written>>, Status> {
++        let mut typed = request.into_inner();
++        let Some(i::ExecRequest {
++            request: Some(i::exec_request::Request::Start(start)),
++        }) = typed.message().await?
++        else {
++            return Err(Status::invalid_argument("no start"));
++        };
++        let mut child = piped(&start.exec.unwrap_or_default().command)?;
++        let (mut input, mut output) = (child.stdin.take(), child.stdout.take().unwrap());
++        tokio::spawn(async move {
++            while let Ok(Some(said)) = typed.message().await {
++                let Some(i::exec_request::Request::Typed(i::Typed { typed: Some(said) })) =
++                    said.request
++                else {
++                    continue;
++                };
++                match (said, input.as_mut()) {
++                    (i::typed::Typed::Bytes(bytes), Some(open)) => {
++                        let _ = open.write_all(&bytes).await;
++                    }
++                    (i::typed::Typed::End(_), _) => input = None,
++                    _ => {}
++                }
++            }
++        });
++        let (send, answers) = tokio::sync::mpsc::channel(64);
++        tokio::spawn(async move {
++            let mut buffer = vec![0; 128 * 1024];
++            while let Ok(read @ 1..) = output.read(&mut buffer).await {
++                let written = i::written::Written::Output(buffer[..read].to_vec());
++                let _ = send
++                    .send(Ok(i::Written {
++                        written: Some(written),
++                    }))
++                    .await;
++            }
++            let code = child.wait().await.ok().and_then(|ended| ended.code());
++            let exited = i::Exited {
++                exited: code.map(i::exited::Exited::Code),
++            };
++            let written = i::written::Written::Exited(exited);
++            let _ = send
++                .send(Ok(i::Written {
++                    written: Some(written),
++                }))
++                .await;
++        });
++        Ok(Response::new(Box::pin(ReceiverStream::new(answers))))
++    }
++
++    /// Every port is a service that answers with what it is sent, in base64.
++    async fn tunnel(
++        &self,
++        request: Request<Streaming<i::TunnelRequest>>,
++    ) -> Result<Response<BoxStream<i::Chunk>>, Status> {
++        let mut sent = request.into_inner();
++        let mut child = piped(&["base64".to_owned()])?;
++        let (mut input, mut output) = (child.stdin.take(), child.stdout.take().unwrap());
++        tokio::spawn(async move {
++            while let Ok(Some(said)) = sent.message().await {
++                match (said.request, input.as_mut()) {
++                    (Some(i::tunnel_request::Request::Chunk(chunk)), _) if chunk.ended => {
++                        input = None;
++                    }
++                    (Some(i::tunnel_request::Request::Chunk(chunk)), Some(open)) => {
++                        let _ = open.write_all(&chunk.bytes).await;
++                    }
++                    _ => {}
++                }
++            }
++        });
++        let (send, answers) = tokio::sync::mpsc::channel(16);
++        tokio::spawn(async move {
++            let _child = child;
++            let mut buffer = vec![0; 128 * 1024];
++            while let Ok(read @ 1..) = output.read(&mut buffer).await {
++                let bytes = buffer[..read].to_vec();
++                let _ = send
++                    .send(Ok(i::Chunk {
++                        bytes,
++                        ..Default::default()
++                    }))
++                    .await;
++            }
++        });
++        Ok(Response::new(Box::pin(ReceiverStream::new(answers))))
++    }
++}
++
++async fn serve(api: Ipv4Addr) {
++    let listener = TcpListener::bind(SocketAddr::from((api, 7400)))
++        .await
++        .expect("a loopback address to listen on");
++    tokio::spawn(
++        tonic::transport::Server::builder()
++            .add_service(i::inside_server::InsideServer::new(Fake))
++            .serve_with_incoming(TcpListenerStream::new(listener)),
++    );
++}
++
++/// Runs vx with this input as a file, as `vx … < file` does; what it said, or how it stood still.
++async fn vx(api: Ipv4Addr, words: &[&str], input: &[u8]) -> Result<Output, String> {
++    let home = tempfile(api, "home");
++    std::fs::create_dir_all(&home).unwrap();
++    let file = tempfile(api, "input");
++    std::fs::write(&file, input).unwrap();
++    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_vx"))
++        .args(words)
++        .env("VIRTAX_API", api.to_string())
++        .env("VIRTAX_API_KEY", "secret")
++        .env("HOME", &home)
++        .stdin(std::fs::File::open(&file).unwrap())
++        .stdout(Stdio::piped())
++        .stderr(Stdio::piped())
++        .kill_on_drop(true)
++        .spawn()
++        .expect("vx runs");
++    let _ = std::fs::remove_file(&file);
++    let mut output = child.stdout.take().unwrap();
++    let mut stdout = Vec::new();
++    let read = tokio::time::timeout(WITHIN, output.read_to_end(&mut stdout)).await;
++    if read.is_err() {
++        let came = stdout.len();
++        let vx = nix::unistd::Pid::from_raw(child.id().unwrap().cast_signed());
++        nix::sys::signal::kill(vx, nix::sys::signal::Signal::SIGINT).unwrap();
++        let ends = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
++        return Err(format!(
++            "{came} bytes of output came; Ctrl-C then {}",
++            if ends.is_ok() { "ended vx" } else { "changed nothing for 5 s" }
++        ));
++    }
++    let mut ended = child.wait_with_output().await.unwrap();
++    ended.stdout = stdout;
++    Ok(ended)
++}
++
++fn tempfile(api: Ipv4Addr, what: &str) -> std::path::PathBuf {
++    std::env::temp_dir().join(format!("vx-both-ways-{}-{api}-{what}", std::process::id()))
++}
++
++/// What base64 makes of the input, with its line ends.
++fn encoded(input: usize) -> usize {
++    let letters = input.div_ceil(3) * 4;
++    letters + letters.div_ceil(76)
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn a_filter_given_a_large_input_runs_to_its_end() {
++    let api = Ipv4Addr::new(127, 85, 1, 1);
++    serve(api).await;
++    let words = ["machine", "exec", "m-1", "--input", "--", "base64"];
++    match vx(api, &words, &vec![b'x'; INPUT]).await {
++        Ok(ended) => {
++            assert_eq!(ended.stdout.len(), encoded(INPUT), "the whole output came");
++            assert_eq!(ended.status.code(), Some(0));
++        }
++        Err(came) => panic!(
++            "`vx machine exec m-1 --input -- base64 < 48 MiB` stands still: after {WITHIN:?} it has not ended, of {} bytes of output, {came}",
++ encoded(INPUT)
++        ),
++    }
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn a_command_that_writes_before_it_reads_runs_to_its_end() {
++    let api = Ipv4Addr::new(127, 85, 1, 2);
++    serve(api).await;
++    let script = "head -c 50331648 /dev/zero; cat > /dev/null; exit 3";
++    let words = [
++        "machine", "exec", "m-1", "--input", "--", "sh", "-c", script,
++    ];
++    match vx(api, &words, &vec![b'x'; INPUT]).await {
++        Ok(ended) => {
++            assert_eq!(ended.stdout.len(), INPUT, "the whole output came");
++            assert_eq!(ended.status.code(), Some(3));
++        }
++        Err(came) => panic!(
++            "vx stands still: after {WITHIN:?} the command has not ended, of {INPUT} bytes of output, {came}"
++        ),
++    }
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn a_tunnel_carries_both_ways_at_once() {
++    let api = Ipv4Addr::new(127, 85, 1, 3);
++    serve(api).await;
++    match vx(api, &["machine", "tunnel", "m-1", "80"], &vec![b'x'; INPUT]).await {
++        Ok(ended) => {
++            assert_eq!(ended.stdout.len(), encoded(INPUT), "the whole answer came");
++            assert_eq!(ended.status.code(), Some(0));
++        }
++        Err(came) => panic!(
++            "`vx machine tunnel m-1 80 < 48 MiB` stands still: after {WITHIN:?} it has not ended, of {} bytes of the answer, {came}",
++ encoded(INPUT)
++        ),
++    }
++}
+-- 
+2.56.1
+

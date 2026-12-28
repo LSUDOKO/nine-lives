@@ -1,0 +1,8 @@
+# with the mend
+$ python -m pytest -q tests/test_join_again_end.py -k 'typed_again or blocking'
+2 passed, 1 deselected in 0.49s
+
+$ bun test test/kept-join.test.ts
+ 4 pass
+ 0 fail
+Ran 4 tests across 1 file. [407.00ms]

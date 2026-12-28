@@ -1,0 +1,24 @@
+# virtax main (28426232) as it is, with only the test added
+$ cargo build -p virtax-init && cargo test -p virtax-init --test exec
+running 17 tests
+test a_machine_whose_command_never_ran_has_no_logs ... ok
+test a_signal_reaches_the_command ... ok
+test a_command_that_cannot_start_ends_with_127 ... ok
+test an_unknown_user_is_no_such_user ... ok
+test the_machines_and_the_execs_variables_reach_the_command ... ok
+test a_quiet_command_whose_caller_goes_away_is_ended ... ok
+test what_is_typed_is_the_commands_input_until_the_end ... ok
+test a_command_writes_its_output_and_errors_and_says_how_it_ended ... ok
+test a_timeout_too_large_to_count_is_none ... ok
+test a_command_that_outlives_its_timeout_is_killed ... ok
+test a_terminal_carries_output_and_errors_together_and_takes_a_size ... ok
+test a_kept_command_whose_caller_goes_away_while_it_starts_lets_its_name_go ... ok
+test what_is_typed_while_a_command_reads_slowly_arrives_whole_and_in_order ... ok
+test a_command_that_has_not_started_by_its_timeout_is_killed_then ... ok
+test a_command_kept_with_a_terminal_reads_on_when_its_caller_goes_away ... ok
+test a_command_kept_runs_on_when_its_caller_goes_away ... ok
+test a_signal_reaches_a_command_that_leaves_its_input_unread ... FAILED
+assertion `left == right` failed: `sleep 60` was sent 1048576 bytes of input it does not read and then SIGTERM (terminal: false), and 5 s later it still runs: the signal never reached it
+  left: None
+ right: Some(Signal("term"))
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.75s

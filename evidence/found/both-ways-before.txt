@@ -1,0 +1,10 @@
+# virtax main (28426232) as it is, with only the test added
+$ cargo test -p virtax-cli --test both_ways
+running 3 tests
+test a_tunnel_carries_both_ways_at_once ... FAILED
+test a_command_that_writes_before_it_reads_runs_to_its_end ... FAILED
+test a_filter_given_a_large_input_runs_to_its_end ... FAILED
+`vx machine tunnel m-1 80 < 48 MiB` stands still: after 40s it has not ended, of 67991876 bytes of the answer, 2281472 bytes of output came; Ctrl-C then changed nothing for 5 s
+vx stands still: after 40s the command has not ended, of 50331648 bytes of output, 65536 bytes of output came; Ctrl-C then changed nothing for 5 s
+`vx machine exec m-1 --input -- base64 < 48 MiB` stands still: after 40s it has not ended, of 67991876 bytes of output, 28839936 bytes of output came; Ctrl-C then changed nothing for 5 s
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 45.13s

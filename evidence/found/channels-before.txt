@@ -1,0 +1,13 @@
+# virtax main (28426232) as it is, with only the test added
+# a real guest, Linux 7.3.6 with two processors, on virtax's vmm
+guest: eth0 has 2 of 2 combined channels
+guest: ethtool -L eth0 combined 1 ...
+guest: ethtool -L eth0 combined 1: STILL NOT DONE after 10 s (state R, 9980 ms of kernel cpu time)
+guest: ip link set eth0 up ...
+guest: ip link set eth0 up: STILL NOT DONE after 10 s (state D, 0 ms of kernel cpu time)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.76s
+
+# the unit test
+$ cargo test -p virtax-vmm --lib a_driver_that_kicks_only_when_asked -- --ignored
+test vm::virtio::net::tests::a_driver_that_kicks_only_when_asked_has_each_of_its_commands_answered ... FAILED
+command 1 is answered
