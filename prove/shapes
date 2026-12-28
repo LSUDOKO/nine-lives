@@ -93,12 +93,18 @@ def main():
 
     @step("killed while paused: it stays paused, and goes on when it is resumed")
     def _():
+        up = lambda: float(shell("cut -d' ' -f1 /proc/uptime"))
+        ran, began = up(), time.monotonic()
         vx("machine", "pause", machine, "--wait")
+        time.sleep(15)
         now = killed(machine)
-        time.sleep(1)
+        time.sleep(15)
         same(phase(), "paused", "its phase")
         same(lives(machine)["life"], now["life"], "its life")
         vx("machine", "resume", machine, "--wait")
+        ran, took = up() - ran, time.monotonic() - began
+        if not took - 40 < ran < took - 29:
+            raise RuntimeError(f"it was paused for 30 of {took:.1f} s, and counted {ran:.1f}")
         goes_on()
 
     @step("killed after it was given processors")

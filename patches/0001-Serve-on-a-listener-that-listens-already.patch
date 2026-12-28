@@ -1,14 +1,15 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 02:31:20 +0530
-Subject: [PATCH 01/11] Serve on a listener that listens already
+Subject: [PATCH] Serve on a listener that listens already
+
 ---
  guest/program/src/lib.rs | 12 +++++++++++-
  program/src/lib.rs       | 14 ++++++++++++++
  2 files changed, 25 insertions(+), 1 deletion(-)
 
 diff --git a/guest/program/src/lib.rs b/guest/program/src/lib.rs
-index a31272138..e48f67f18 100644
+index a3127213..e48f67f1 100644
 --- a/guest/program/src/lib.rs
 +++ b/guest/program/src/lib.rs
 @@ -61,6 +61,16 @@ pub async fn serve_unix(router: Router, at: &Path, stop: CancellationToken) -> R
@@ -38,7 +39,7 @@ index a31272138..e48f67f18 100644
          std::fs::create_dir_all(parent)?;
      }
 diff --git a/program/src/lib.rs b/program/src/lib.rs
-index bc0a44831..53e7e52fa 100644
+index 22791c43..10edfcce 100644
 --- a/program/src/lib.rs
 +++ b/program/src/lib.rs
 @@ -142,6 +142,20 @@ pub async fn serve_tcp_watched(

@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 20:09:58 +0530
+Subject: [PATCH] Raise a vector that was masked as its monitor died
+
+What was raised on its event meanwhile went with the monitor: the journal does
+not have it, and nothing says it again. Queues are announced again after a
+takeover, but a change of a device's configuration is not. Each vector that
+cannot be raised at the takeover is raised once it can.
+---
+ worker/vmm/src/vm/interrupts.rs | 31 +++++++++++++++++++++++++++++--
+ worker/vmm/src/vm/virtio/mod.rs |  1 +
+ 2 files changed, 30 insertions(+), 2 deletions(-)
+
+diff --git a/worker/vmm/src/vm/interrupts.rs b/worker/vmm/src/vm/interrupts.rs
+index ccf1fb49..ce5ce392 100644
+--- a/worker/vmm/src/vm/interrupts.rs
++++ b/worker/vmm/src/vm/interrupts.rs
+@@ -556,7 +556,10 @@ impl Msix {
+         }
+     }
+ 
+-    pub fn restore(&self, saved: &saved::Msix) -> anyhow::Result<()> {
++    /// `lost` says that the vmm before died: what was raised on a vector while
++    /// it was masked is then in no state, so each such vector is raised once it
++    /// can be. A driver takes one too many for none.
++    pub fn restore(&self, saved: &saved::Msix, lost: bool) -> anyhow::Result<()> {
+         let mut guard = lock(&self.state);
+         let state = &mut *guard;
+         anyhow::ensure!(
+@@ -582,6 +585,9 @@ impl Msix {
+             };
+             *pending = vector.pending;
+         }
++        for index in 0..state.entries.len() {
++            state.pending[index] |= lost && !deliverable(state, &state.entries[index]);
++        }
+         self.sync(state);
+         Ok(())
+     }
+@@ -821,6 +827,27 @@ mod gsi_tests {
+         assert_eq!(u64::from_le_bytes(bits), 0, "and is no longer pending");
+     }
+ 
++    /// What was raised on a masked vector of a vmm that died is in no state of
++    /// it: the next vmm raises the vector at its unmask, and only then.
++    #[test]
++    #[ignore = "needs /dev/kvm"]
++    #[cfg(target_arch = "x86_64")]
++    fn a_vector_masked_as_its_vmm_died_is_raised_once_unmasked() {
++        let before = Msix::new(routes(), 1, 0).expect("msix");
++        route_first(&before);
++        mask_first(&before, true);
++        let journaled = before.save();
++        before.event(0).expect("a vector").write(1).expect("raised");
++        let routes = routes();
++        let seen = Seen::new(&routes);
++        let msix = Msix::new(routes.clone(), 1, 0).expect("msix");
++        msix.restore(&journaled, true).expect("restored");
++        assert!(seen.none(), "nothing arrives while it is masked");
++        mask_first(&msix, false);
++        assert!(seen.came(), "it comes once the vector is unmasked");
++        assert!(seen.none(), "and only once");
++    }
++
+     /// A vector masked and unmasked, by itself or with its whole function,
+     /// with nothing raised meanwhile, raises nothing; one never masked is
+     /// raised as it always was.
+@@ -893,7 +920,7 @@ mod gsi_tests {
+         assert!(saved.vectors[0].pending, "it is saved pending");
+         drop(msix);
+         let restored = Msix::new(routes.clone(), 1, 0).expect("msix");
+-        restored.restore(&saved).expect("restored");
++        restored.restore(&saved, false).expect("restored");
+         assert!(seen.none(), "still masked, nothing arrives");
+         mask_first(&restored, false);
+         assert!(seen.came(), "unmasked, it arrives");
+diff --git a/worker/vmm/src/vm/virtio/mod.rs b/worker/vmm/src/vm/virtio/mod.rs
+index ba776c83..d9beb5b1 100644
+--- a/worker/vmm/src/vm/virtio/mod.rs
++++ b/worker/vmm/src/vm/virtio/mod.rs
+@@ -1097,6 +1097,7 @@ impl Transport {
+                 .msix
+                 .as_ref()
+                 .with_context(|| format!("the state of {name} has no interrupts"))?,
++            crate::lives::taking_on(),
+         )?;
+         let narrow = |value: u32| u16::try_from(value).context("a saved number is out of range");
+         let byte = |value: u32| u8::try_from(value).context("a saved number is out of range");

@@ -31,36 +31,13 @@ def held(pid):
         return {}
 
 
-SEGMENT, LAYERS, MENDED = 64 << 20, [], []
 # How long a command of this proof is waited for. One that hangs fails the proof, and the job still keeps its logs.
 WAITED = 120
-
-
-def mend_segments():
-    """Lengthens the files of the storage server's logs that a kill left short of their 64 MiB.
-
-    The server makes such a file and gives it its length by two calls. Killed between them, it leaves
-    a file that the next server reads past the end of, and the volume is refused from then on
-    (docs/found.md). An operator would do the same by hand; each one is kept in the result.
-    """
-    if not LAYERS:
-        roots = [root for root in ("/home", "/root", "/var/lib", "/mnt", "/srv", "/data", "/run", "/tmp") if os.path.isdir(root)]
-        found = subprocess.run(["find", *roots, "-type", "d", "-name", "lyr_*", "-not", "-path", "*/proc/*"], text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=WAITED).stdout.split()
-        LAYERS.extend(sorted({os.path.dirname(layer) for layer in found}) or [None])
-    for layers in filter(None, LAYERS):
-        for layer in os.scandir(layers):
-            for file in os.scandir(layer.path) if layer.is_dir() and layer.name.startswith("lyr_") else ():
-                if file.name.isdigit() and (size := file.stat().st_size) < SEGMENT:
-                    os.truncate(file.path, SEGMENT)
-                    MENDED.append(dict(layer=layer.name, segment=int(file.name), bytes=size))
-                    print(f"the storage server left segment {file.name} of {layer.name} {size} bytes long: lengthened by hand", flush=True)
 
 
 def storage():
     """The pid of the storage server, started if it is down: by itself systemd waits longer after each kill, up to a minute."""
     of = lambda *words: subprocess.run(["systemctl", *words, "virtax-storage"], check=True, text=True, stdout=subprocess.PIPE, timeout=WAITED).stdout
-    if of("show", "-p", "MainPID", "--value").strip() == "0":
-        mend_segments()
     of("reset-failed")
     of("start")
     return int(of("show", "-p", "MainPID", "--value"))
@@ -239,8 +216,6 @@ def main():
         summary=dict(kills=len(killed), survived=sum(one["survived"] for one in killed),
                      standstill_ms=spread(still), waited_ms=spread(waited), disk_ms=spread(disk)),
     )
-    if given.target == "storage":
-        result["storage"] = dict(layers_found=bool(LAYERS and LAYERS[0]), segments_lengthened=MENDED)
     given.out.write_text(json.dumps(result))
     print(json.dumps(result["summary"]))
     print(f"{result['asked']} questions, the slowest took {max((took for _, took in result['slow'] or [[0, 0]]), default=0)} ms; "
