@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kills the monitor of a machine that works, again and again, with SIGKILL.
 
-    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|heir|young|crash|storage|both|mixed] [--out FILE]
+    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|heir|young|crash|storage|both|mixed] [--cpus N] [--memory SIZE] [--fill MIB] [--out FILE]
 
 Two machines are made: one counts, writes its disk and answers; the other asks it
 over one TCP connection. Only what holds the first one is killed. It says what
@@ -109,11 +109,17 @@ def main():
     ask.add_argument("--target", choices=["monitor", "keeper", "heir", "young", "crash", "storage", "both", "mixed"], default="monitor")
     ask.add_argument("--out", type=Path, default=Path("kills.json"))
     ask.add_argument("--seed", type=int, default=9)
+    ask.add_argument("--cpus", type=int, default=2)
+    ask.add_argument("--memory", default="512M")
+    ask.add_argument("--fill", type=int, default=0, help="MiB of its memory that are written before the kills and read after them")
     given = ask.parse_args()
     random.seed(given.seed)
 
-    machine, pid, asks, address, _ = pair(f"nine-{os.getpid()}")
+    machine, pid, asks, address, _ = pair(f"nine-{os.getpid()}", cpus=given.cpus, memory=given.memory)
     print(f"machine {machine} at {address}, monitor {pid}, lives {lives(machine)}", flush=True)
+    within = lambda line: vx("machine", "exec", machine, "--", "sh", "-c", line).strip()
+    if given.fill:
+        within(f"mkdir /filled && mount -t tmpfs -o size={given.fill + 1}m none /filled && dd if=/dev/urandom of=/filled/some bs=1M count={given.fill} && sha256sum /filled/some > /filled/sum")
     time.sleep(3)
 
     # A monitor that is killed young counts as a short life, and nine of those in a
@@ -194,7 +200,12 @@ def main():
     noticed = sorted(one["noticed_ms"] for one in killed if "noticed_ms" in one)
     after, earlier = client_said.get("after") or {}, client_said.get("before") or {}
     some = [one for one in killed if "descriptors" in one]
+    try:
+        same = bool(given.fill) and within("sha256sum -c /filled/sum").endswith("OK")
+    except subprocess.SubprocessError:
+        same = False
     checks = {
+        **({"the memory that was filled reads back as written": same} if given.fill else {}),
         "a later life has no more descriptors than an earlier one": len(some) < 2 or max(one["descriptors"] for one in some[1:]) <= some[0]["descriptors"] + 30,
         "every kill was survived": lost is None and len(killed) == given.kills,
         "no monitor hung": all(one.get("standstill_ms", 0) < 5000 for one in killed),
@@ -207,7 +218,7 @@ def main():
         "every block of its disk read back as written": bool(after) and after["wrong"] == 0 and not after["errors"],
     }
     result = dict(
-        at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), target=given.target, kills=killed,
+        at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), target=given.target, cpus=given.cpus, memory=given.memory, filled_mib=given.fill, kills=killed,
         client=[dict(t_ms=int(slot) * 100, ms=round(took, 2)) for slot, took in client_said.get("buckets", {}).items()],
         slow=client_said.get("slow"), broken=client_said["broken"], asked=client_said.get("asked"),
         steps=client_said.get("steps"), disk={key: after.get(key) for key in ("writes", "reads", "wrong", "errors")},
