@@ -1,6 +1,6 @@
-You need a server with an x86-64 processor, `/dev/kvm` and Ubuntu 26.04, which virtax itself asks for. The patch is made for virtax 0.1.23 and does not fit another version.
+You need a server with an x86-64 processor, `/dev/kvm` and Ubuntu 26.04, which virtax itself asks for. The patch is made for virtax 0.1.25 and does not fit another version.
 
-On a server that runs virtax 0.1.23 already:
+On a server that runs virtax 0.1.25 already:
 
 ```
 git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
