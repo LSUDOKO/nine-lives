@@ -1,0 +1,11 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ cargo test -p virtax-worker services::host::
+test services::host::tests::a_restarted_worker_replaces_a_copy_whose_secret_changed_and_keeps_no_value ... ok
+test services::host::tests::a_restarted_worker_replaces_a_copy_whose_config_changed ... ok
+test services::host::tests::a_restarted_worker_replaces_a_copy_whose_tag_moved ... ok
+test services::host::tests::a_copy_whose_new_image_cannot_be_pulled_runs_on_until_it_can ... ok
+test services::host::tests::a_copy_started_while_its_registry_was_down_takes_its_image_once_it_answers ... FAILED
+test services::host::tests::a_copy_whose_registry_did_not_answer_is_held_against_its_image_once_it_does ... FAILED
+assertion `left == right` failed: the registry has answered for 15s, and the service still runs its old image
+assertion `left == right` failed: the registry has answered for 15s, and the service still runs its old image
+test result: FAILED. 23 passed; 3 failed; 19 ignored; 0 measured; 1141 filtered out; finished in 15.60s

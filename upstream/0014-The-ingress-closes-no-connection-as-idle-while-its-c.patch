@@ -1,0 +1,212 @@
+From 17cc37d7fecd2571293dd9cd5040a1f6f887a9ca Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:23:16 +0530
+Subject: [PATCH] The ingress closes no connection as idle while its caller has
+ yet to take what was sent
+
+---
+ ingress/bin/src/proxy/forward.rs | 74 +++++++++++++++++++++++++++++-
+ ingress/bin/tests/hosts.rs       |  3 ++
+ ingress/bin/tests/hosts/tail.rs  | 77 ++++++++++++++++++++++++++++++++
+ 3 files changed, 153 insertions(+), 1 deletion(-)
+ create mode 100644 ingress/bin/tests/hosts/tail.rs
+
+diff --git a/ingress/bin/src/proxy/forward.rs b/ingress/bin/src/proxy/forward.rs
+index c21db615..c0dd0d78 100644
+--- a/ingress/bin/src/proxy/forward.rs
++++ b/ingress/bin/src/proxy/forward.rs
+@@ -16,7 +16,7 @@ use hyper::body::Incoming;
+ use hyper_util::client::legacy::Client;
+ use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+ use hyper_util::server::conn::auto;
+-use tokio::io::{AsyncRead, AsyncWrite};
++use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+ use tokio::net::TcpStream;
+ 
+ use super::control::{self, Controls};
+@@ -404,6 +404,11 @@ where
+         .http2()
+         .initial_stream_window_size(STREAM_WINDOW)
+         .initial_connection_window_size(CONNECTION_WINDOW);
++    let outside = Sending {
++        stream: outside,
++        under: under.clone(),
++        unsent: None,
++    };
+     let serving = server.serve_connection_with_upgrades(TokioIo::new(outside), service);
+     tokio::select! {
+         biased;
+@@ -512,6 +517,73 @@ impl hyper::body::Body for Counted {
+     }
+ }
+ 
++/// The caller's side of a connection, counted as answering for as long as
++/// the caller takes no more of what was written to it: a response's body
++/// ends once hyper has it, with its tail still to be sent.
++struct Sending<S> {
++    stream: S,
++    under: super::bounds::UnderWay,
++    unsent: Option<super::bounds::Answering>,
++}
++
++impl<S> Sending<S> {
++    fn waits<T>(&mut self, polled: Poll<T>) -> Poll<T> {
++        if polled.is_pending() && self.unsent.is_none() {
++            self.unsent = Some(self.under.begin());
++        }
++        polled
++    }
++}
++
++impl<S: AsyncRead + Unpin> AsyncRead for Sending<S> {
++    fn poll_read(
++        self: Pin<&mut Self>,
++        cx: &mut Context<'_>,
++        buffer: &mut ReadBuf<'_>,
++    ) -> Poll<io::Result<()>> {
++        Pin::new(&mut self.get_mut().stream).poll_read(cx, buffer)
++    }
++}
++
++impl<S: AsyncWrite + Unpin> AsyncWrite for Sending<S> {
++    fn poll_write(
++        self: Pin<&mut Self>,
++        cx: &mut Context<'_>,
++        bytes: &[u8],
++    ) -> Poll<io::Result<usize>> {
++        let this = self.get_mut();
++        let polled = Pin::new(&mut this.stream).poll_write(cx, bytes);
++        this.waits(polled)
++    }
++
++    fn poll_write_vectored(
++        self: Pin<&mut Self>,
++        cx: &mut Context<'_>,
++        slices: &[io::IoSlice<'_>],
++    ) -> Poll<io::Result<usize>> {
++        let this = self.get_mut();
++        let polled = Pin::new(&mut this.stream).poll_write_vectored(cx, slices);
++        this.waits(polled)
++    }
++
++    fn is_write_vectored(&self) -> bool {
++        self.stream.is_write_vectored()
++    }
++
++    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
++        let this = self.get_mut();
++        let polled = Pin::new(&mut this.stream).poll_flush(cx);
++        if polled.is_ready() {
++            this.unsent = None;
++        }
++        this.waits(polled)
++    }
++
++    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
++        Pin::new(&mut self.get_mut().stream).poll_shutdown(cx)
++    }
++}
++
+ struct HeldBody {
+     body: Incoming,
+     lost: Option<Pin<Box<dyn Future<Output = super::standing::Lost> + Send>>>,
+diff --git a/ingress/bin/tests/hosts.rs b/ingress/bin/tests/hosts.rs
+index 024c3dfb..f50e3f86 100644
+--- a/ingress/bin/tests/hosts.rs
++++ b/ingress/bin/tests/hosts.rs
+@@ -35,6 +35,9 @@ mod bounded;
+ #[path = "hosts/changed.rs"]
+ mod changed;
+ 
++#[path = "hosts/tail.rs"]
++mod tail;
++
+ const PATIENCE: Duration = Duration::from_secs(20);
+ const PAUSE: Duration = Duration::from_millis(50);
+ 
+diff --git a/ingress/bin/tests/hosts/tail.rs b/ingress/bin/tests/hosts/tail.rs
+new file mode 100644
+index 00000000..0871065f
+--- /dev/null
++++ b/ingress/bin/tests/hosts/tail.rs
+@@ -0,0 +1,77 @@
++use super::*;
++
++/// A machine whose `/<bytes>` answers that many bytes.
++async fn sized(at: Ipv4Addr) -> u16 {
++    let listener = TcpListener::bind((at, 0)).await.unwrap();
++    let port = listener.local_addr().unwrap().port();
++    tokio::spawn(async move {
++        loop {
++            let (stream, _) = listener.accept().await.unwrap();
++            tokio::spawn(async move {
++                let service = hyper::service::service_fn(|request: Request<Incoming>| async move {
++                    let bytes = request.uri().path()[1..].parse().unwrap();
++                    Ok::<_, hyper::Error>(Response::new(Full::new(Bytes::from(vec![7u8; bytes]))))
++                });
++                let _ = hyper::server::conn::http1::Builder::new()
++                    .serve_connection(TokioIo::new(stream), service)
++                    .await;
++            });
++        }
++    });
++    port
++}
++
++/// A caller that takes nothing for a little over a minute (a paused
++/// player, a pipe into a program that is busy) and then reads on gets the
++/// whole of its answer, however much of it the node still had to send when
++/// the machine had sent its last byte.
++#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
++async fn an_answer_a_caller_pauses_in_for_a_minute_still_comes_whole() {
++    const STEP: usize = 256 << 10;
++    let at = address(108);
++    let made = certificate(&["a.example.test"]);
++    let port = sized(at).await;
++    let state = [
++        host("a", "a.example.test", Mode::Http, "running", port, ""),
++        certificate_entry(&made),
++    ]
++    .concat();
++    let ingress = Ingress::start(at, &state).await;
++    let mut asked = tokio::task::JoinSet::new();
++    for step in 1..=40 {
++        let bytes = step * STEP;
++        asked.spawn(async move {
++            let mut stream = tls(at, "a.example.test", &[b"http/1.1"]).await.unwrap();
++            stream
++                .write_all(
++                    format!("GET /{bytes} HTTP/1.1\r\nhost: a.example.test\r\n\r\n").as_bytes(),
++                )
++                .await
++                .unwrap();
++            let mut head = Vec::new();
++            while !head.ends_with(b"\r\n\r\n") {
++                head.push(stream.read_u8().await.unwrap());
++            }
++            tokio::time::sleep(Duration::from_secs(63)).await;
++            let mut got = 0;
++            let mut piece = vec![0u8; 64 << 10];
++            while got < bytes {
++                match stream.read(&mut piece).await {
++                    Ok(0) | Err(_) => break,
++                    Ok(read) => got += read,
++                }
++            }
++            (bytes, got)
++        });
++    }
++    let mut cut: Vec<String> = asked
++        .join_all()
++        .await
++        .into_iter()
++        .filter(|(bytes, got)| got != bytes)
++        .map(|(bytes, got)| format!("{got} of {bytes} bytes"))
++        .collect();
++    cut.sort();
++    assert!(cut.is_empty(), "answers cut short: {cut:?}");
++    ingress.stop().await;
++}
+-- 
+2.56.1
+

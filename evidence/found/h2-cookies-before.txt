@@ -1,0 +1,5 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ cargo test -p virtax-ingress --test hosts cookies_sent_apart
+test cookies_sent_apart_over_http2_reach_the_machine_as_one_field ... FAILED
+  left: ["cookie: csrftoken=abc", "cookie: sessionid=xyz"]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 55 filtered out; finished in 0.11s

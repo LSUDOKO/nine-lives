@@ -1,0 +1,3 @@
+# with the mend
+$ cargo test -p virtax-cluster --lib apply::
+test apply::public::ordered_tests::the_end_of_one_certificates_proving_leaves_the_proof_of_another_under_the_same_name ... ok

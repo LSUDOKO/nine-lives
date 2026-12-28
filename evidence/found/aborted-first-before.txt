@@ -1,0 +1,13 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ bun test test/aborted-first.test.ts
+Expected: "ended"
+Received: "still going"
+(fail) logs followed under a signal aborted already end [2080.20ms]
+Expected to not contain: "Machine.Move"
+Received: [ "Cluster.Nodes", "Machine.Move" ]
+(fail) a call under a signal aborted already is not made [21.85ms]
+Expected: "given up"
+Received: "still going"
+(fail) a wait under a signal aborted already asks nothing and does not go on [2012.29ms]
+ 0 pass
+ 3 fail

@@ -1,0 +1,97 @@
+From 2abb59a98671beaf7114e87616dbf1f22841c378 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:23:16 +0530
+Subject: [PATCH] The ingress joins the Cookie fields of an HTTP/2 request
+ before it goes on over HTTP/1.1
+
+---
+ ingress/bin/src/proxy/forward.rs | 17 +++++++++++++++
+ ingress/bin/tests/hosts.rs       | 37 ++++++++++++++++++++++++++++++++
+ 2 files changed, 54 insertions(+)
+
+diff --git a/ingress/bin/src/proxy/forward.rs b/ingress/bin/src/proxy/forward.rs
+index 75e0d162..c21db615 100644
+--- a/ingress/bin/src/proxy/forward.rs
++++ b/ingress/bin/src/proxy/forward.rs
+@@ -207,6 +207,7 @@ impl Forwarding {
+             }
+         };
+         strip(&mut parts.headers, upgrading);
++        one_cookie(&mut parts.headers);
+         if let Some(host) = host {
+             parts.headers.insert(header::HOST, host);
+         }
+@@ -448,6 +449,22 @@ fn strip(headers: &mut HeaderMap, upgrading: Upgrading) {
+     }
+ }
+ 
++/// Joins the Cookie fields a request came with into one: HTTP/2 lets a caller
++/// send each cookie apart, and they are one field again before they go on
++/// over HTTP/1.1 (RFC 9113, 8.2.3).
++fn one_cookie(headers: &mut HeaderMap) {
++    let apart: Vec<&[u8]> = headers
++        .get_all(header::COOKIE)
++        .iter()
++        .map(HeaderValue::as_bytes)
++        .collect();
++    if apart.len() > 1
++        && let Ok(joined) = HeaderValue::from_bytes(&apart.join(b"; ".as_slice()))
++    {
++        headers.insert(header::COOKIE, joined);
++    }
++}
++
+ fn upstream(at: &str, uri: &Uri) -> Uri {
+     let path = uri
+         .path_and_query()
+diff --git a/ingress/bin/tests/hosts.rs b/ingress/bin/tests/hosts.rs
+index e06bd0d6..024c3dfb 100644
+--- a/ingress/bin/tests/hosts.rs
++++ b/ingress/bin/tests/hosts.rs
+@@ -518,6 +518,43 @@ async fn an_http_host_speaks_http2_to_a_caller_that_asks() {
+     ingress.stop().await;
+ }
+ 
++/// A browser sends its cookies over HTTP/2 as a field each; the machine,
++/// asked over HTTP/1.1, is sent the one Cookie field HTTP/1.1 has.
++#[tokio::test]
++async fn cookies_sent_apart_over_http2_reach_the_machine_as_one_field() {
++    let at = address(107);
++    let made = certificate(&["a.example.test"]);
++    let port = echo_http(at, "machine").await;
++    let state = [
++        host("a", "a.example.test", Mode::Http, "running", port, ""),
++        certificate_entry(&made),
++    ]
++    .concat();
++    let ingress = Ingress::start(at, &state).await;
++    let stream = tls(at, "a.example.test", &[b"h2"]).await.unwrap();
++    let (mut send, connection) = hyper::client::conn::http2::handshake(
++        hyper_util::rt::TokioExecutor::new(),
++        TokioIo::new(stream),
++    )
++    .await
++    .unwrap();
++    tokio::spawn(connection);
++    let request = Request::get("https://a.example.test/")
++        .header("cookie", "csrftoken=abc")
++        .header("cookie", "sessionid=xyz")
++        .body(Empty::<Bytes>::new())
++        .unwrap();
++    let response = send.send_request(request).await.unwrap();
++    let body = response.into_body().collect().await.unwrap().to_bytes();
++    let body = String::from_utf8(body.to_vec()).unwrap();
++    let cookies: Vec<&str> = body
++        .lines()
++        .filter(|line| line.starts_with("cookie: "))
++        .collect();
++    assert_eq!(cookies, ["cookie: csrftoken=abc; sessionid=xyz"]);
++    ingress.stop().await;
++}
++
+ #[tokio::test]
+ async fn an_http_host_passes_an_upgraded_connection_both_ways() {
+     let at = address(19);
+-- 
+2.56.1
+

@@ -1,0 +1,4 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ cargo test -p virtax-cluster --lib apply::
+test apply::public::ordered_tests::the_end_of_one_certificates_proving_leaves_the_proof_of_another_under_the_same_name ... FAILED
+issued: c-apex is proven, and the proof of c-wild, which the authority has not looked up yet, is gone from the zone: []

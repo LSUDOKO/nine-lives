@@ -1,0 +1,103 @@
+From 6c962f4701d545c082f7a7ff43eb985c3291659b Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 18:30:39 +0530
+Subject: [PATCH] A shrink asked again and not given up tells the record again
+ what the machine has
+
+---
+ worker/bin/src/work/alter.rs       |  3 +-
+ worker/bin/src/work/tests/alter.rs | 57 ++++++++++++++++++++++++++++++
+ 2 files changed, 59 insertions(+), 1 deletion(-)
+
+diff --git a/worker/bin/src/work/alter.rs b/worker/bin/src/work/alter.rs
+index 43e88728..f8e2be89 100644
+--- a/worker/bin/src/work/alter.rs
++++ b/worker/bin/src/work/alter.rs
+@@ -28,7 +28,7 @@ pub struct Altered {
+     sizes: BTreeMap<VolumeName, u64>,
+     asked: Option<(u32, u64)>,
+     /// The memory the machine reached for the memory asked, as this worker
+-    /// told the cluster, so that it is told once for each.
++    /// told the cluster, so that it is told once for each resize.
+     reached: Option<(u64, u64)>,
+     /// The conversation with the storage server the sizes were given on: a
+     /// storage server started again since may not have taken them.
+@@ -340,6 +340,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+         running.phase = phase(busy.phase)?;
+         running.has = busy.holding.as_ref().map(Has::from).unwrap_or_default();
+         running.altered.asked = Some(size);
++        running.altered.reached = None;
+         let kept = kept(running.has.memory, size.1);
+         self.tell_reached(id, wanted);
+         Ok(kept)
+diff --git a/worker/bin/src/work/tests/alter.rs b/worker/bin/src/work/tests/alter.rs
+index 037cf677..8845bbb6 100644
+--- a/worker/bin/src/work/tests/alter.rs
++++ b/worker/bin/src/work/tests/alter.rs
+@@ -598,6 +598,63 @@ async fn from_the_eleventh_rules_a_shrink_given_up_only_partly_tells_the_record_
+     trial.end().await;
+ }
+ 
++/// From the eleventh rules, the same shrink asked again after one given up
++/// only partly, and given up no further: the record has what the machine
++/// reached that time too, not what was asked.
++#[tokio::test]
++async fn from_the_eleventh_rules_a_shrink_asked_again_and_not_given_up_tells_the_record_again() {
++    let most = crate::state::Most {
++        cpus: 1,
++        memory: 256 * MIB,
++    };
++    let trial = running_named("m-again", Some(most)).await;
++    trial.local.at_the_eleventh_rules();
++    let id = MachineId::from("m-again");
++    change_named(&trial.local, "m-again", &|m| m.shape.memory = 256 * MIB);
++    until_did(&trial.processes, "m-again", |did| {
++        did.contains(&Did::Resized {
++            cpus: 1,
++            memory: 256 * MIB,
++        })
++    })
++    .await;
++    trial
++        .processes
++        .running
++        .lock()
++        .unwrap()
++        .values()
++        .for_each(|(_, vmm)| vmm.0.lock().unwrap().keeps_memory = Some(192 * MIB));
++    let shrunk = || {
++        did_of(&trial.processes, "m-again")
++            .into_iter()
++            .filter(|did| {
++                *did == Did::Resized {
++                    cpus: 1,
++                    memory: 128 * MIB,
++                }
++            })
++            .count()
++    };
++    for time in 1..=2 {
++        change_named(&trial.local, "m-again", &|m| m.shape.memory = 128 * MIB);
++        tokio::time::timeout(Duration::from_secs(10), async {
++            while shrunk() < time {
++                tokio::time::sleep(Duration::from_millis(20)).await;
++            }
++        })
++        .await
++        .expect("the machine is asked to give up its memory");
++        tokio::time::sleep(Duration::from_secs(2)).await;
++        assert_eq!(
++            trial.local.state().machines[&id].shape.memory / MIB,
++            192,
++            "the MiB the record has after shrink {time} to 128, while the machine keeps 192"
++        );
++    }
++    trial.end().await;
++}
++
+ /// A volume served at a new size, and the storage server started again:
+ /// the size is given again on the new conversation, since the server may
+ /// have ended before it took it.
+-- 
+2.56.1
+

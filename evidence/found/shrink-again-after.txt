@@ -1,0 +1,4 @@
+# with the mend
+$ cargo test -p virtax-worker a_shrink_asked_again
+test work::tests::alter::from_the_eleventh_rules_a_shrink_asked_again_and_not_given_up_tells_the_record_again ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1185 filtered out; finished in 5.95s

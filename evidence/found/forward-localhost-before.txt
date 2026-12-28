@@ -1,0 +1,5 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ cargo test -p virtax-ingress --test gateways forwards_to_localhost
+test forwards_to_localhost_reach_what_listens_on_either_loopback ... FAILED
+localhost:40153 is not reached at [::1]:40153: Failed to open channel (ConnectFailed)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.21s

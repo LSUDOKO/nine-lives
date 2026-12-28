@@ -1,0 +1,4 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ cargo test -p virtax-bucket --test answers
+test a_read_the_store_timed_out_is_asked_again ... FAILED
+the store answered 408 once and would give the bytes next, and the read failed for good after 1 request(s): Some(Denied("the store answered 408: None None"))

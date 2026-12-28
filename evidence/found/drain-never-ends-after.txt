@@ -1,0 +1,5 @@
+# with the mend
+$ cargo test -p virtax-cluster --lib apply::
+test apply::given_up_tests::a_draining_worker_is_drained_once_the_last_machine_starting_on_it_is_stopped ... ok
+test apply::given_up_tests::a_draining_worker_is_drained_once_the_point_of_the_last_start_on_it_is_gone ... ok
+test apply::given_up_tests::a_draining_worker_is_drained_once_the_last_start_on_it_is_called_off ... ok

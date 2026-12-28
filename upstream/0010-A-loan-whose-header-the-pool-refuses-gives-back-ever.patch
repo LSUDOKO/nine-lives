@@ -1,0 +1,187 @@
+From 4b59add29eba289215dde8ebdfc961e5de38133e Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:23:15 +0530
+Subject: [PATCH] A loan whose header the pool refuses gives back every place
+ it was lent
+
+borrow() took the places of a loan one by one and returned at the first
+whose header could not be written. The place that failed was given back;
+the ones after it were known to nothing here and stayed held in the
+cluster for the layer, out of the reserve loans come from. Those taken
+before it were kept but never counted as owed.
+---
+ worker/storage/src/engine/layer.rs        |  30 ++++--
+ worker/storage/tests/engine/short_pool.rs | 117 ++++++++++++++++++++++
+ 2 files changed, 139 insertions(+), 8 deletions(-)
+
+diff --git a/worker/storage/src/engine/layer.rs b/worker/storage/src/engine/layer.rs
+index 4b0fbea1..fb85ecf8 100644
+--- a/worker/storage/src/engine/layer.rs
++++ b/worker/storage/src/engine/layer.rs
+@@ -5013,16 +5013,30 @@ fn borrow(shared: &Shared, layer: &Layer, ordinal: u32) -> Result<Option<PoolPla
+         }
+         return Ok(None);
+     }
+-    for (at, segment) in wanted.iter().zip(lent) {
+-        let place = taken(shared, &layer.name, segment, SegmentKind::Log, *at)?;
++    let mut lent = lent.into_iter();
++    for (at, segment) in wanted.iter().zip(lent.by_ref()) {
++        let place = match taken(shared, &layer.name, segment, SegmentKind::Log, *at) {
++            Ok(place) => place,
++            Err(error) => {
++                // The one that failed is given back already; those after it
++                // are known to nothing here, and the next push asks again.
++                let segments: Vec<_> = lent.map(|segment| (segment.on, segment.at)).collect();
++                if !segments.is_empty() {
++                    shared.tell(Told::GivenBack {
++                        layer: any,
++                        segments,
++                    });
++                }
++                return Err(error);
++            }
++        };
+         layer.store.set_place(*at, place);
++        // Owed one by one: those taken before one that fails are kept.
++        layer.owed.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
++        layer
++            .borrowed
++            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+     }
+-    layer
+-        .owed
+-        .fetch_add(u64::from(count), std::sync::atomic::Ordering::AcqRel);
+-    layer
+-        .borrowed
+-        .fetch_add(u64::from(count), std::sync::atomic::Ordering::AcqRel);
+     *layer
+         .unlent
+         .lock()
+diff --git a/worker/storage/tests/engine/short_pool.rs b/worker/storage/tests/engine/short_pool.rs
+index d2899910..19a2bef4 100644
+--- a/worker/storage/tests/engine/short_pool.rs
++++ b/worker/storage/tests/engine/short_pool.rs
+@@ -5747,3 +5747,120 @@ fn a_pool_full_of_what_was_written_over_comes_free_by_itself() {
+     drop(disk);
+     let _ = engine.stop();
+ }
++
++/// A pool that refuses the next `left` writes of a segment's header.
++struct HeadersRefused {
++    pool: Arc<dyn PoolIo>,
++    left: AtomicU64,
++}
++
++impl Through for HeadersRefused {
++    fn inner(&self) -> &dyn PoolIo {
++        &*self.pool
++    }
++
++    fn write(&self, at: u64, data: &[u8]) -> Result<(), PoolFailure> {
++        let refused = at.is_multiple_of(SEGMENT)
++            && self
++                .left
++                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
++                    left.checked_sub(1)
++                })
++                .is_ok();
++        match refused {
++            true => Err(PoolFailure(String::from("the pool refuses this header"))),
++            false => self.pool.write(at, data),
++        }
++    }
++}
++
++through!(HeadersRefused);
++
++/// A layer lent three segments at a short pool whose pool then refuses
++/// their headers, for three loans: every place it was lent and does not hold
++/// is given back, so that the reserve the loans come from is not used up,
++/// and once the pool takes writes again what the guest wrote is pushed.
++#[test]
++fn a_loan_whose_header_the_pool_refuses_gives_back_every_place_it_was_lent() {
++    const LOANS: u64 = 3;
++    /// How often a header is written before its place is given up.
++    const TRIES: u64 = 4;
++    let place = short_place(60);
++    let volume = VolumeName::from("v");
++    let live = LayerName::from("v-0");
++    // Enough that what is written over leaves the log within its bound.
++    const SIZE: u64 = 128 * MIB;
++    place
++        .record
++        .put("v", SIZE, &[], Some("v-0"), Some("worker-0"));
++    let refused = Arc::new(HeadersRefused {
++        pool: place.base(),
++        left: AtomicU64::new(0),
++    });
++    let source = place.worker_on("worker-0", Arc::clone(&refused) as Arc<dyn PoolIo>);
++    let disk = source.warm(&volume).expect("warm");
++    let _watch = watch("a loan refused", WATCHED, &place, &[(&source, "v-0")]);
++    let mut model = Model::new(SIZE);
++    source.hold_cleaning(true);
++    source.hold_looks(true);
++    // Three segments written whole and then written over, and not given back
++    // yet: what the layer would give back, which a loan is lent on.
++    source.hold_give_back(true);
++    for index in (0..SIZE / PIECE).chain(0..3 * 15) {
++        model.write(&disk, index * PIECE, &pattern(index + 1, PIECE as usize));
++    }
++    disk.flush().expect("a flush");
++    settle(&source);
++    both_slots_placed_and_all_pushed(&source);
++    fill_to(&place, KEPT);
++    // A tail with no place, all of it written before the worker answers.
++    place.record.state.lock().expect("record").grants_held = true;
++    let model = mib_pieces_within_a_minute(&source, &disk, model, 32 * MIB, 3 * 15 + 1);
++    let before = stats(&source, "v-0");
++    assert!(
++        before.unplaced == 3 && before.unreached >= 3 && before.owed == 0,
++        "three segments to borrow, on as many returns: {before:?}"
++    );
++    refused.left.store(LOANS * TRIES, Ordering::SeqCst);
++    place.record.state.lock().expect("record").grants_held = false;
++    let mut moving = Instant::now();
++    let mut left = LOANS * TRIES;
++    while left > 0 && moving.elapsed() < Duration::from_secs(10) {
++        let now = refused.left.load(Ordering::SeqCst);
++        if now != left {
++            (left, moving) = (now, Instant::now());
++        }
++        thread::sleep(Duration::from_millis(5));
++    }
++    // The pool takes every write from here on, and nothing of the engine's
++    // own work is held any more.
++    refused.left.store(0, Ordering::SeqCst);
++    source.hold_give_back(false);
++    source.hold_looks(false);
++    source.hold_cleaning(false);
++    let pushed = source.settle(Duration::from_secs(20));
++    // A place given back leaves the layer before the record is told.
++    let since = Instant::now();
++    let (now, recorded, holds) = loop {
++        let now = stats(&source, "v-0");
++        let holds = source.log_places(&live).len() + now.checkpoint_segments as usize;
++        let recorded = place.record.places_of(&AnyLayer::Disk(live.clone())).len();
++        if recorded == holds || since.elapsed() > Duration::from_secs(10) {
++            break (now, recorded, holds);
++        }
++        thread::sleep(Duration::from_millis(20));
++    };
++    assert_eq!(
++        recorded,
++        holds,
++        "the layer has {holds} places and the record holds {recorded} for it: the others are lost to the pool. The pool takes writes again, {} of the {KEPT} segments kept for loans are free, pushed {} of {} bytes, all of it: {pushed}",
++        free(&place),
++        now.pushed,
++        now.end
++    );
++    assert!(pushed, "what the guest wrote is pushed: {now:?}");
++    let after = repaid(&source, "v-0");
++    assert_eq!(after.owed, 0, "the loan is repaid: {after:?}");
++    assert!(reserve_whole(&place), "the reserve is whole: {after:?}");
++    model.check(&disk);
++}
+-- 
+2.56.1
+

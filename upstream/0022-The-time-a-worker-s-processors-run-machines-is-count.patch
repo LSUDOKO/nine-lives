@@ -1,0 +1,50 @@
+From 466c95d14e140a14270fea81368399ec5506dbdd Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 18:30:39 +0530
+Subject: [PATCH] The time a worker's processors run machines is counted once
+ in how busy they are
+
+---
+ worker/bin/src/measure.rs | 19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/worker/bin/src/measure.rs b/worker/bin/src/measure.rs
+index b116c9c6..a038edab 100644
+--- a/worker/bin/src/measure.rs
++++ b/worker/bin/src/measure.rs
+@@ -23,7 +23,8 @@ fn ticks(stat: &str) -> Option<Ticks> {
+         .map(str::parse)
+         .collect::<Result<_, _>>()
+         .ok()?;
+-    let all: u64 = counts.iter().sum();
++    // The last two, the time guests ran, are within the first two already.
++    let all: u64 = counts.iter().take(8).sum();
+     let idle = counts.get(3).copied().unwrap_or(0) + counts.get(4).copied().unwrap_or(0);
+     Some(Ticks {
+         busy: all - idle,
+@@ -456,6 +457,22 @@ mod tests {
+         assert!((used - 0.75).abs() < 1e-9);
+     }
+ 
++    /// The kernel counts the time a processor runs a guest in `user` and
++    /// again in `guest` (a niced one in `nice` and in `guest_nice`): a
++    /// worker's processors run little else, and are no busier for it.
++    #[test]
++    fn the_time_processors_run_machines_is_counted_once() {
++        let before = ticks("cpu  0 0 0 0 0 0 0 0 0 0\n").unwrap();
++        let half = ticks("cpu  500 0 0 500 0 0 0 0 500 0\n").unwrap();
++        let said = busy(before, half);
++        assert!(
++            (said - 0.5).abs() < 1e-9,
++            "the host's processors ran machines for half of the time and were idle for the other half, and the worker says they were busy {said:.3} of it"
++        );
++        let niced = ticks("cpu  100 200 0 700 0 0 0 0 100 200\n").unwrap();
++        assert!((busy(before, niced) - 0.3).abs() < 1e-9);
++    }
++
+     #[test]
+     fn pressure_and_swap_are_read_from_proc() {
+         let psi = "some avg10=1.25 avg60=0.50 avg300=0.10 total=1500000\nfull avg10=0.40 avg60=0.20 avg300=0.05 total=500000\n";
+-- 
+2.56.1
+

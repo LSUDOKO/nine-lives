@@ -1,0 +1,211 @@
+From 3891796179946f333b4678ea49ae813506fb7a47 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 18:30:39 +0530
+Subject: [PATCH] A host service whose registry did not answer is held against
+ its image once it does
+
+---
+ worker/bin/src/services/host.rs       | 69 +++++++++++++++++++--------
+ worker/bin/src/services/host/tests.rs | 55 +++++++++++++++++++++
+ 2 files changed, 104 insertions(+), 20 deletions(-)
+
+diff --git a/worker/bin/src/services/host.rs b/worker/bin/src/services/host.rs
+index a136b83d..e5618a8d 100644
+--- a/worker/bin/src/services/host.rs
++++ b/worker/bin/src/services/host.rs
+@@ -494,15 +494,25 @@ impl Hosts {
+ 
+     /// What `service` would be started with now, as far as it can be told
+     /// without changing anything: none of its files are fetched, and its
+-    /// command line is left empty when its image is not the one kept.
+-    fn wanted(&self, service: &HostService, place: &Place) -> anyhow::Result<Started> {
++    /// command line is left empty when its image is not the one kept. With it,
++    /// why its registry did not say what its image is now, when it did not:
++    /// the image is then the one kept.
++    fn wanted(
++        &self,
++        service: &HostService,
++        place: &Place,
++    ) -> anyhow::Result<(Started, Option<String>)> {
+         let kept = kept_digest(place).map(|(digest, _)| digest);
+         let said = place.directory.join(SAYS);
+-        let image = match self.fetch.resolve(service.image.as_str()) {
+-            Ok(digest) => digest,
+-            Err(error) => kept.clone().filter(|_| said.is_file()).ok_or_else(|| {
+-                error.context(format!("its image {} cannot be had", service.image))
+-            })?,
++        let (image, unanswered) = match self.fetch.resolve(service.image.as_str()) {
++            Ok(digest) => (digest, None),
++            Err(error) => {
++                let error = error.context(format!("its image {} cannot be had", service.image));
++                match kept.clone().filter(|_| said.is_file()) {
++                    Some(kept) => (kept, Some(format!("{error:#}"))),
++                    None => return Err(error),
++                }
++            }
+         };
+         let argv = if kept.as_deref() == Some(image.as_str()) {
+             let says: Says = serde_json::from_slice(&fs::read(&said)?)?;
+@@ -511,12 +521,13 @@ impl Hosts {
+             Vec::new()
+         };
+         let (_, variables) = variables(service, &*self.secret, &self.key()?)?;
+-        Ok(Started {
++        let started = Started {
+             image,
+             argv,
+             config: hex(&Sha256::digest(config_text(service))),
+             variables,
+-        })
++        };
++        Ok((started, unanswered))
+     }
+ 
+     /// The copy found running of `service` held against what the
+@@ -540,8 +551,10 @@ impl Hosts {
+             return Compared::Differs("nothing says what it was started with".to_owned());
+         };
+         match self.wanted(service, &place) {
+-            Ok(now) if now == recorded => Compared::Same,
+-            Ok(now) => {
++            // Its image may have changed: only its registry says.
++            Ok((now, Some(why))) if now == recorded => Compared::Unknown(why),
++            Ok((now, None)) if now == recorded => Compared::Same,
++            Ok((now, _)) => {
+                 Compared::Differs(format!("its {} changed", recorded.differs(&now).join(", ")))
+             }
+             Err(why) => Compared::Unknown(format!("{why:#}")),
+@@ -814,9 +827,15 @@ impl Hosts {
+         tracing::info!(service = name, pid, at = %service.at, low_ports = %low_ports, "a host service runs");
+         Ok(Running {
+             process: Process::Child(child),
+-            // Run on files from before, it is held against its registry again
+-            // and again, and replaced once they can be fetched and made safe.
+-            unchecked: (how == FilesKept::Before).then(|| FROM_BEFORE.to_owned()),
++            // Run on files from before, or on files its registry did not
++            // answer for, it is held against its registry again and again,
++            // and replaced once they can be fetched and made safe, or once
++            // its image proves to be another.
++            unchecked: match how {
++                FilesKept::Safe => None,
++                FilesKept::Unanswered => Some(UNANSWERED.to_owned()),
++                FilesKept::Before => Some(FROM_BEFORE.to_owned()),
++            },
+         })
+     }
+ }
+@@ -960,6 +979,9 @@ const SAYS: &str = "says.json";
+ enum FilesKept {
+     /// Made safe: whole after a power loss.
+     Safe,
++    /// Made safe, and used while its registry does not say whether its image
++    /// is still theirs.
++    Unanswered,
+     /// By a build before, not made safe: used only while they cannot be
+     /// fetched again.
+     Before,
+@@ -993,6 +1015,11 @@ enum Fresh {
+ /// What is said while a service runs on files a build before kept.
+ const FROM_BEFORE: &str = "its files were kept by a build before and not made safe: they are used as they are, and fetched again as soon as its registry answers";
+ 
++/// What is said while a service runs on kept files its registry did not
++/// answer for.
++const UNANSWERED: &str =
++    "its registry did not answer: the files kept are used, and held against its image once it does";
++
+ /// The service's files as its image has them, the image's digest, and how
+ /// the files were kept. The files are whole only once made safe: unpacked
+ /// aside, synced, renamed into place, and only then are what the image says
+@@ -1022,15 +1049,17 @@ fn keep_files(
+         }
+         (Ok(digest), _) => digest,
+         (Err(error), Some((was, how))) => {
+-            match how {
+-                FilesKept::Safe => {
+-                    tracing::warn!(service = %service.name, "{error:#}; the files kept before are used")
++            let how = match how {
++                FilesKept::Safe | FilesKept::Unanswered => {
++                    tracing::warn!(service = %service.name, "{error:#}; the files kept before are used");
++                    FilesKept::Unanswered
+                 }
+                 FilesKept::Before => {
+-                    tracing::warn!(service = %service.name, "{error:#}; {FROM_BEFORE}")
++                    tracing::warn!(service = %service.name, "{error:#}; {FROM_BEFORE}");
++                    FilesKept::Before
+                 }
+-            }
+-            return Ok((was.clone(), kept_says()?, *how));
++            };
++            return Ok((was.clone(), kept_says()?, how));
+         }
+         (Err(error), None) => return Err(error),
+     };
+diff --git a/worker/bin/src/services/host/tests.rs b/worker/bin/src/services/host/tests.rs
+index fd2a69cd..0e75eb56 100644
+--- a/worker/bin/src/services/host/tests.rs
++++ b/worker/bin/src/services/host/tests.rs
+@@ -537,6 +537,61 @@ async fn a_copy_whose_new_image_cannot_be_pulled_runs_on_until_it_can() {
+     again.cancel();
+ }
+ 
++/// A copy found while its registry does not answer is kept, and held against
++/// its image again once the registry answers: a moved tag is taken then, not
++/// only at the worker's next restart.
++#[tokio::test]
++async fn a_copy_whose_registry_did_not_answer_is_held_against_its_image_once_it_does() {
++    use std::sync::atomic::Ordering::SeqCst;
++    let trial = Trial::new();
++    trial.secret(b"s");
++    let old = trial.started_by_a_worker_before(&trial.service("")).await;
++    *trial.fake.digest.lock().unwrap() = "sha256:abc2".to_owned();
++    trial.fake.down.store(true, SeqCst);
++
++    let again = CancellationToken::new();
++    trial.hosts().keep(&[trial.service("")], &again);
++    tokio::time::sleep(Duration::from_millis(500)).await;
++    assert_eq!(trial.pid(), Some(old), "kept while its registry is down");
++    trial.fake.down.store(false, SeqCst);
++    tokio::time::sleep(RECHECK * 3).await;
++    assert_eq!(
++        fs::read_to_string(trial.directory().join(DIGEST)).unwrap(),
++        "sha256:abc2",
++        "the registry has answered for {:?}, and the service still runs its old image",
++        RECHECK * 3
++    );
++    until_ended(old).await;
++    again.cancel();
++}
++
++/// The same for a copy started anew on the files kept, as after a reboot of
++/// the host that is up before its registry can be reached.
++#[tokio::test]
++async fn a_copy_started_while_its_registry_was_down_takes_its_image_once_it_answers() {
++    use std::sync::atomic::Ordering::SeqCst;
++    let trial = Trial::new();
++    trial.secret(b"s");
++    let old = trial.started_by_a_worker_before(&trial.service("")).await;
++    kill(old);
++    until_ended(old).await;
++    *trial.fake.digest.lock().unwrap() = "sha256:abc2".to_owned();
++    trial.fake.down.store(true, SeqCst);
++
++    let again = CancellationToken::new();
++    trial.hosts().keep(&[trial.service("")], &again);
++    trial.until_started(2).await;
++    trial.fake.down.store(false, SeqCst);
++    tokio::time::sleep(RECHECK * 3).await;
++    assert_eq!(
++        fs::read_to_string(trial.directory().join(DIGEST)).unwrap(),
++        "sha256:abc2",
++        "the registry has answered for {:?}, and the service still runs its old image",
++        RECHECK * 3
++    );
++    again.cancel();
++}
++
+ #[test]
+ fn the_keyed_digest_is_hmac_sha256() {
+     assert_eq!(
+-- 
+2.56.1
+

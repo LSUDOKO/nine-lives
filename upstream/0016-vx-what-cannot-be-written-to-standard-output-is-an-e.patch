@@ -1,0 +1,143 @@
+From ca65e46b0e5370cc1e89d44c93e72bea9ecf46bc Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:21:31 +0530
+Subject: [PATCH] vx: what cannot be written to standard output is an error,
+ not a success
+
+---
+ cli/src/out.rs           | 11 ++++-
+ cli/tests/full_output.rs | 91 ++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 100 insertions(+), 2 deletions(-)
+ create mode 100644 cli/tests/full_output.rs
+
+diff --git a/cli/src/out.rs b/cli/src/out.rs
+index 5d24caf5..8901a19c 100644
+--- a/cli/src/out.rs
++++ b/cli/src/out.rs
+@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
+ 
+ use serde_json::Value;
+ 
+-use crate::failure::Failure;
++use crate::failure::{Exit as _, Failure};
+ use crate::inert::{InertStream, Kept, inert};
+ use crate::json::Json;
+ use crate::shown;
+@@ -313,9 +313,16 @@ impl Out {
+ pub fn write_out(bytes: &[u8]) {
+     let mut stdout = io::stdout().lock();
+     let written = stdout.write_all(bytes).and_then(|()| stdout.flush());
+-    if written.is_err_and(|error| error.kind() == io::ErrorKind::BrokenPipe) {
++    let Err(error) = written else { return };
++    if error.kind() == io::ErrorKind::BrokenPipe {
+         std::process::exit(0);
+     }
++    // A full disk, say: what was asked for is not whole where it was to go, so vx never ends as if it were.
++    let failure = Failure::unavailable(format!("standard output cannot be written: {error}"));
++    let _ = io::stderr()
++        .lock()
++        .write_all(problem(&failure, Stream::of(Side::Stderr)).as_bytes());
++    std::process::exit(failure.class.exit().into());
+ }
+ 
+ pub fn status_line(status: Status, message: &str, stream: Stream) -> String {
+diff --git a/cli/tests/full_output.rs b/cli/tests/full_output.rs
+new file mode 100644
+index 00000000..0cfef796
+--- /dev/null
++++ b/cli/tests/full_output.rs
+@@ -0,0 +1,91 @@
++//! What vx prints goes where the shell sends it, and a file read out of a
++//! machine onto a full disk is not whole there: vx says so and does not exit 0.
++#![cfg(target_os = "linux")]
++
++use std::net::{Ipv4Addr, SocketAddr};
++use std::path::PathBuf;
++use std::process::{Output, Stdio};
++
++use tokio::net::TcpListener;
++use tokio::process::Command;
++use tokio_stream::wrappers::TcpListenerStream;
++use tonic::{Request, Response, Status, async_trait};
++use virtax_control_api::fs as f;
++
++const WHOLE: usize = 1 << 20;
++
++/// A machine whose file is read whole, every byte of it and its end.
++struct Fake;
++
++#[async_trait]
++impl f::fs_server::Fs for Fake {
++    async fn read(
++        &self,
++        _: Request<f::ReadRequest>,
++    ) -> Result<Response<tonic::codegen::BoxStream<f::Read>>, Status> {
++        let size = u64::try_from(WHOLE).expect("a size");
++        let read = |read| Ok(f::Read { read: Some(read) });
++        Ok(Response::new(Box::pin(tokio_stream::iter(vec![
++            read(f::read::Read::Entry(f::Entry {
++                name: b"dump.sql".to_vec(),
++                path: b"/srv/dump.sql".to_vec(),
++                size,
++                ..Default::default()
++            })),
++            read(f::read::Read::Bytes(vec![b'k'; WHOLE])),
++            read(f::read::Read::End(f::End { sent: size })),
++        ]))))
++    }
++}
++
++async fn read_into(last: u8, stdout: Stdio) -> Output {
++    let address = Ipv4Addr::new(127, 79, 1, last);
++    let listener = TcpListener::bind(SocketAddr::from((address, 7400)))
++        .await
++        .expect("a loopback address to listen on");
++    tokio::spawn(
++        tonic::transport::Server::builder()
++            .add_service(f::fs_server::FsServer::new(Fake))
++            .serve_with_incoming(TcpListenerStream::new(listener)),
++    );
++    let home: PathBuf =
++        std::env::temp_dir().join(format!("vx-full-output-{last}-{}", std::process::id()));
++    std::fs::create_dir_all(&home).expect("a home for vx");
++    Command::new(env!("CARGO_BIN_EXE_vx"))
++        .args(["machine", "fs", "read", "m-1", "/srv/dump.sql"])
++        .env("VIRTAX_API", address.to_string())
++        .env("VIRTAX_API_KEY", "secret")
++        .env("HOME", home)
++        .stdin(Stdio::null())
++        .stdout(stdout)
++        .stderr(Stdio::piped())
++        // Not output(), which puts a pipe in the place of the stdout given.
++        .spawn()
++        .expect("vx to start")
++        .wait_with_output()
++        .await
++        .expect("vx to run")
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn a_file_read_onto_a_full_disk_is_not_said_to_be_read() {
++    // /dev/full answers every write as a full disk does: ENOSPC.
++    let full = std::fs::OpenOptions::new()
++        .write(true)
++        .open("/dev/full")
++        .expect("/dev/full");
++    let output = read_into(1, full.into()).await;
++    let said = String::from_utf8_lossy(&output.stderr);
++    assert!(
++        !output.status.success(),
++        "vx exited 0 though not one of the file's {WHOLE} bytes could be written; it said: {said:?}"
++    );
++    assert!(said.contains("standard output"), "{said}");
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn a_file_read_where_there_is_room_is_whole() {
++    let output = read_into(2, Stdio::piped()).await;
++    assert!(output.status.success());
++    assert_eq!(output.stdout.len(), WHOLE);
++}
+-- 
+2.56.1
+

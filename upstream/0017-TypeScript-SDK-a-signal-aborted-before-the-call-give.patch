@@ -1,0 +1,130 @@
+From 3a05398c85ad3e83dfec2303bd00471892a2fca4 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 17:34:26 +0530
+Subject: [PATCH] TypeScript SDK: a signal aborted before the call gives the
+ call up
+
+---
+ sdk/typescript/src/internal/machines.ts   |  1 +
+ sdk/typescript/src/internal/wire.ts       |  5 +-
+ sdk/typescript/test/aborted-first.test.ts | 60 +++++++++++++++++++++++
+ 3 files changed, 65 insertions(+), 1 deletion(-)
+ create mode 100644 sdk/typescript/test/aborted-first.test.ts
+
+diff --git a/sdk/typescript/src/internal/machines.ts b/sdk/typescript/src/internal/machines.ts
+index 5797700b..ba98c280 100644
+--- a/sdk/typescript/src/internal/machines.ts
++++ b/sdk/typescript/src/internal/machines.ts
+@@ -572,6 +572,7 @@ export class Machines$ implements Machines {
+    * agreed; it is also read every few seconds, and the events followed again from where they stopped, in case they are lost.
+    */
+   async #until<T>(id: MachineId | undefined, act: () => Promise<unknown>, check: (placed: W) => T | undefined, signal?: AbortSignal, seen?: (event: W) => void): Promise<T> {
++    if (signal?.aborted) throw signal.reason;
+     let machine = id === undefined ? undefined : inward("machine", id);
+     const ending = new AbortController();
+     const end = () => ending.abort(signal?.reason);
+diff --git a/sdk/typescript/src/internal/wire.ts b/sdk/typescript/src/internal/wire.ts
+index c517485c..edf3f2aa 100644
+--- a/sdk/typescript/src/internal/wire.ts
++++ b/sdk/typescript/src/internal/wire.ts
+@@ -494,13 +494,14 @@ export class Wire {
+       const client = this.#client();
+       const slice = Math.min(waiting.left(), 1_000);
+       const ready = slice > 0 && (await new Promise<boolean>((resolve) => client.waitForReady(Date.now() + slice, (error) => resolve(!error))));
++      // Asked for before a client is given, too: an abort before the call is made is told to no listener of the call.
++      if (signal?.aborted) throw signal.reason;
+       if (ready) return client;
+       if (this.#outside !== undefined && outside.fake === undefined && !probed) {
+         probed = true;
+         const refused = await certificateOf(this.#outside, outside.port, outside.roots);
+         if (refused !== undefined) throw this.#plain(refused);
+       }
+-      if (signal?.aborted) throw signal.reason;
+       if (this.#closed || waiting.left() <= 0) throw this.#plain("does-not-answer");
+       if (this.#outside === undefined) {
+         if (this.#leader !== undefined) this.#leader = undefined;
+@@ -730,6 +731,7 @@ export class Wire {
+   duplex(service: string, name: string, cancel?: Cancel): Duplex {
+     const found = method(service, name);
+     const { call: options, signal } = this.#options(cancel);
++    if (signal?.aborted) throw signal.reason;
+     let call: grpc.ClientDuplexStream<unknown, unknown> | undefined;
+     let written = false;
+     // Once the API has ended the call (a command is over, a tunnel's other end has closed), what is still sent is let
+@@ -806,6 +808,7 @@ export class Wire {
+         }
+       }
+     } catch (error) {
++      if (signal?.aborted && error === signal.reason) return;
+       if (error instanceof VirtaxError) {
+         failed = true;
+         watching?.failed(operation, error);
+diff --git a/sdk/typescript/test/aborted-first.test.ts b/sdk/typescript/test/aborted-first.test.ts
+new file mode 100644
+index 00000000..5610a509
+--- /dev/null
++++ b/sdk/typescript/test/aborted-first.test.ts
+@@ -0,0 +1,60 @@
++import { afterEach, expect, test } from "bun:test";
++import { connect, type Client } from "virtax";
++import { fake, type Fake, type Handlers } from "../src/testing/fake.js";
++
++// A signal aborted before a call is made gives the call up as one aborted under way does: nothing is asked under it,
++// and nothing is followed that no abort can end any more.
++
++const open: Fake[] = [];
++const clients: Client[] = [];
++
++afterEach(async () => {
++  for (const client of clients.splice(0)) await client.close();
++  for (const server of open.splice(0)) await server.close();
++});
++
++async function serve(handlers: Handlers): Promise<{ client: Client; server: Fake }> {
++  const server = await fake(handlers);
++  open.push(server);
++  const client = await connect({ endpoint: "api.virtax.example", apiKey: "key-1" });
++  clients.push(client);
++  return { client, server };
++}
++
++const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
++const forever = () => new Promise(() => {});
++const within = <T>(ms: number, work: Promise<T>) => Promise.race([work, later(ms).then(() => "still going" as const)]);
++const why = new Error("the user pressed stop");
++
++async function followed(client: Client, signal: AbortSignal): Promise<string> {
++  for await (const _ of client.machine.logs("mch_m1", { follow: true, signal }));
++  return "ended";
++}
++
++test("logs followed under a signal aborted already end", async () => {
++  const { client } = await serve({ "Inside.Logs": forever });
++  expect(await within(2_000, followed(client, AbortSignal.abort(why)).catch(() => "ended"))).toBe("ended");
++});
++
++test("a call under a signal aborted already is not made", async () => {
++  const { client, server } = await serve({
++    "Machine.Move": ({ request }) => ({ id: request.machine, shape: { cpus: 1, memory: 1 << 30, kind: "KIND_OCI", devices: [] }, phase: "PHASE_RUNNING", wanted: "PHASE_RUNNING", on: "worker-1", moving: "worker-2" }),
++  });
++  const answered = await client.machine.move("mch_m1", { to: "worker-2", signal: AbortSignal.abort(why) }).then(
++    () => "answered as if nothing had been given up",
++    (error: Error) => error.message,
++  );
++  expect(server.calls.map((call) => call.method)).not.toContain("Machine.Move");
++  expect(answered).toBe(why.message);
++});
++
++test("a wait under a signal aborted already asks nothing and does not go on", async () => {
++  const { client, server } = await serve({
++    "Machine.Start": ({ request }) => ({ machine: request.machine, wanted: "PHASE_RUNNING" }),
++    "Machine.Get": ({ request }) => ({ id: request.machine, shape: { cpus: 1, memory: 1 << 30, kind: "KIND_OCI", devices: [] }, phase: "PHASE_STOPPED", wanted: "PHASE_RUNNING" }),
++    "Cluster.Events": forever,
++  });
++  const waited = await within(2_000, client.machine.start("mch_m1", { wait: true, signal: AbortSignal.abort(why) }).then(() => "arrived", () => "given up"));
++  expect(waited).toBe("given up");
++  expect(server.calls.map((call) => call.method)).not.toContain("Machine.Start");
++});
+-- 
+2.56.1
+

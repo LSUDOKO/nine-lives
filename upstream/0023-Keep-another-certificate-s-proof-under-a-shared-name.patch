@@ -1,0 +1,166 @@
+From f5b627d4ce5fe3800817997fb2005d3e420b51ad Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 18:32:56 +0530
+Subject: [PATCH] Keep another certificate's proof under a shared name
+
+example.com and *.example.com are proven under one TXT record. The end of either one's proving took the whole record, the other's value with it, so the authority did not find the other's proof.
+---
+ cluster/src/apply/public.rs               | 22 ++++-
+ cluster/src/apply/public/ordered_tests.rs | 97 +++++++++++++++++++++++
+ 2 files changed, 118 insertions(+), 1 deletion(-)
+
+diff --git a/cluster/src/apply/public.rs b/cluster/src/apply/public.rs
+index 6e708f26..9810123a 100644
+--- a/cluster/src/apply/public.rs
++++ b/cluster/src/apply/public.rs
+@@ -1586,6 +1586,8 @@ pub(super) fn certificate_issued(state: &mut State, issued: proto::CertificateIs
+     if issued.chain.is_empty() || issued.key.is_empty() {
+         return Err(malformed("the issued chain and its sealed key"));
+     }
++    let hostnames = hostnames_of(state, &issued.certificate);
++    unprove(state, &issued.certificate, &hostnames);
+     change_certificate(state, &issued.certificate, |kept| {
+         kept.chain = issued.chain;
+         kept.key = issued.key;
+@@ -1602,6 +1604,8 @@ pub(super) fn certificate_issued(state: &mut State, issued: proto::CertificateIs
+ 
+ pub(super) fn certificate_failed(state: &mut State, failed: proto::CertificateFailed) -> Applied {
+     certificate_at(state, &failed.certificate)?;
++    let hostnames = hostnames_of(state, &failed.certificate);
++    unprove(state, &failed.certificate, &hostnames);
+     change_certificate(state, &failed.certificate, |kept| {
+         kept.renewing = false;
+         let certificate = kept.certificate.get_or_insert_with(Default::default);
+@@ -2486,7 +2490,23 @@ fn unprove(state: &mut State, certificate: &str, hostnames: &[String]) {
+     for token in &proving {
+         state.delete::<crate::state::Challenges>(token);
+     }
+-    let names: Vec<String> = hostnames.iter().map(|name| proof_name(name)).collect();
++    // `example.com` and `*.example.com` are proven under one name: its record
++    // stays while another certificate's order is being proven under it.
++    let others: HashSet<String> = state
++        .table::<Certificates>()
++        .in_order()
++        .filter(|kept| kept.ordered.is_some())
++        .filter_map(|kept| kept.certificate.as_ref())
++        .filter(|other| {
++            other.id != certificate && other.state() != proto::certificate::State::Failed
++        })
++        .flat_map(|other| other.hostnames.iter().map(|name| proof_name(name)))
++        .collect();
++    let names: Vec<String> = hostnames
++        .iter()
++        .map(|name| proof_name(name))
++        .filter(|name| !others.contains(name))
++        .collect();
+     take_records(state, |record| {
+         names.contains(&record.name)
+             && record.kind() == proto::RecordKind::Txt
+diff --git a/cluster/src/apply/public/ordered_tests.rs b/cluster/src/apply/public/ordered_tests.rs
+index 88519e3a..15afeacc 100644
+--- a/cluster/src/apply/public/ordered_tests.rs
++++ b/cluster/src/apply/public/ordered_tests.rs
+@@ -70,3 +70,100 @@ fn an_order_is_kept_with_its_certificate_until_it_is_answered() {
+     assert!(order_of(&state).is_none(), "forgotten");
+     assert!(certificate_ordered(&mut State::default(), ordered("u", b"")).is_err());
+ }
++
++/// Two certificates whose names are proven under the same name in DNS, as a
++/// host `example.com` and a host `*.example.com` have, each asked for on its
++/// own: the end of the one's proving leaves the other's proof in place, and
++/// the record goes with the last.
++#[test]
++fn the_end_of_one_certificates_proving_leaves_the_proof_of_another_under_the_same_name() {
++    let mut state = State::default();
++    create_zone(
++        &mut state,
++        proto::CreateZone {
++            id: String::from("z-1"),
++            domain: String::from("example.com"),
++            ..Default::default()
++        },
++    )
++    .unwrap();
++    let proofs = |state: &State| -> Vec<String> {
++        state
++            .table::<Zones>()
++            .get(&String::from("z-1"))
++            .into_iter()
++            .flat_map(|zone| &zone.records)
++            .filter(|record| record.name == "_acme-challenge.example.com")
++            .flat_map(|record| record.values.clone())
++            .collect()
++    };
++    let both = [("c-apex", "example.com"), ("c-wild", "*.example.com")];
++    for (id, hostname) in both {
++        issue_certificate(
++            &mut state,
++            proto::IssueCertificate {
++                id: String::from(id),
++                hostnames: vec![String::from(hostname)],
++                issuer: Some(proto::IssuerChosen {
++                    name: String::from("le"),
++                    proof: proto::Proof::Dns01 as i32,
++                }),
++                ..Default::default()
++            },
++        )
++        .unwrap();
++    }
++    for round in ["issued", "renewed"] {
++        // As control does it: the order is recorded, then its proof put.
++        for (id, hostname) in both {
++            certificate_ordered(
++                &mut state,
++                proto::CertificateOrdered {
++                    certificate: String::from(id),
++                    url: format!("https://acme/order/{round}/{id}"),
++                    key: Vec::new(),
++                    at: 1_700_000_000,
++                },
++            )
++            .unwrap();
++            prove(
++                &mut state,
++                proto::Prove {
++                    certificate: String::from(id),
++                    dns: vec![proto::DnsProof {
++                        name: proof_name(hostname),
++                        value: format!("proof-of-{id}"),
++                    }],
++                    http: Vec::new(),
++                },
++            )
++            .unwrap();
++        }
++        assert_eq!(proofs(&state), ["proof-of-c-apex", "proof-of-c-wild"]);
++
++        proved(&mut state, "c-apex").unwrap();
++        assert!(
++            proofs(&state).contains(&String::from("proof-of-c-wild")),
++            "{round}: c-apex is proven, and the proof of c-wild, which the authority has not looked up yet, is gone from the zone: {:?}",
++            proofs(&state)
++        );
++        proved(&mut state, "c-wild").unwrap();
++        for id in ["c-wild", "c-apex"] {
++            certificate_issued(
++                &mut state,
++                proto::CertificateIssued {
++                    certificate: String::from(id),
++                    chain: String::from("chain"),
++                    key: b"key".to_vec(),
++                    expires: None,
++                },
++            )
++            .unwrap();
++        }
++        assert!(
++            proofs(&state).is_empty(),
++            "{round}: no proof is left once both are issued: {:?}",
++            proofs(&state)
++        );
++    }
++}
+-- 
+2.56.1
+

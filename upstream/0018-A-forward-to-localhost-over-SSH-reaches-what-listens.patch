@@ -1,0 +1,105 @@
+From 3f7f18ef1585e84fa4307f38df5012bc794f0f22 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:23:16 +0530
+Subject: [PATCH] A forward to localhost over SSH reaches what listens on ::1
+ alone
+
+---
+ ingress/bin/src/gateway/forward.rs | 24 +++++++++++++++++++++--
+ ingress/bin/tests/gateways.rs      | 31 ++++++++++++++++++++++++++++++
+ 2 files changed, 53 insertions(+), 2 deletions(-)
+
+diff --git a/ingress/bin/src/gateway/forward.rs b/ingress/bin/src/gateway/forward.rs
+index 23e9ed1e..8ff11467 100644
+--- a/ingress/bin/src/gateway/forward.rs
++++ b/ingress/bin/src/gateway/forward.rs
+@@ -5,7 +5,7 @@ use russh::{Channel, ChannelOpenFailure};
+ use tokio::sync::mpsc;
+ use tokio_util::sync::CancellationToken;
+ 
+-use super::inside::{Arrived, Connection, Init, Place};
++use super::inside::{Arrived, Connection, Init, Place, TunnelFailed};
+ 
+ /// Carries a forwarded connection both ways until either side ends it, or
+ /// until `ends`: what was forwarded into the machine ends with what it was
+@@ -22,6 +22,26 @@ pub async fn bridge(channel: Channel<Msg>, mut inside: Connection, ends: &Cancel
+     }
+ }
+ 
++/// Reaches `to` in the machine as `user`. A port at no address is one at
++/// `localhost`, which is both loopback addresses: where nothing listens at
++/// the IPv4 one, the IPv6 one is tried.
++async fn reach(init: &Init, to: Place, user: String) -> Result<Connection, TunnelFailed> {
++    let other = match &to {
++        Place::Port {
++            port,
++            address: None,
++        } => Some(Place::Port {
++            port: *port,
++            address: Some("::1".to_owned()),
++        }),
++        _ => None,
++    };
++    match (init.tunnel(to, Some(user.clone())).await, other) {
++        (Err(TunnelFailed::NothingListens), Some(other)) => init.tunnel(other, Some(user)).await,
++        (reached, _) => reached,
++    }
++}
++
+ /// A connection forwarded into the machine, made there as `user`.
+ pub async fn tunnel(
+     init: Init,
+@@ -31,7 +51,7 @@ pub async fn tunnel(
+     reply: ChannelOpenHandle,
+     ends: CancellationToken,
+ ) {
+-    match init.tunnel(to, Some(user)).await {
++    match reach(&init, to, user).await {
+         Ok(inside) => {
+             reply.accept().await;
+             bridge(channel, inside, &ends).await;
+diff --git a/ingress/bin/tests/gateways.rs b/ingress/bin/tests/gateways.rs
+index 34faf023..d4f1f582 100644
+--- a/ingress/bin/tests/gateways.rs
++++ b/ingress/bin/tests/gateways.rs
+@@ -593,6 +593,37 @@ async fn forwards_a_port_into_the_machine_and_one_back_out() {
+     gateways.stop().await;
+ }
+ 
++/// `ssh -L 5173:localhost:5173`: localhost is both loopback addresses, and a
++/// program that listens on `localhost` may listen on ::1 alone, as Node's
++/// servers do where /etc/hosts gives it both.
++#[tokio::test]
++async fn forwards_to_localhost_reach_what_listens_on_either_loopback() {
++    let gateways = Gateways::start().await;
++    let (handle, _heard) = gateways
++        .sign_in(gateways.open, "anyone", &gateways.known)
++        .await
++        .unwrap();
++    for loopback in ["127.0.0.1:0", "[::1]:0"] {
++        let inside = TcpListener::bind(loopback).await.unwrap();
++        let at = inside.local_addr().unwrap();
++        tokio::spawn(async move {
++            let (mut socket, _) = inside.accept().await.unwrap();
++            socket.write_all(b"pong").await.unwrap();
++        });
++        let channel = handle
++            .channel_open_direct_tcpip("localhost", u32::from(at.port()), "127.0.0.1", 1)
++            .await
++            .unwrap_or_else(|error| {
++                panic!("localhost:{} is not reached at {at}: {error}", at.port())
++            });
++        let mut answer = [0; 4];
++        channel.into_stream().read_exact(&mut answer).await.unwrap();
++        assert_eq!(&answer, b"pong");
++    }
++    drop(handle);
++    gateways.stop().await;
++}
++
+ #[tokio::test]
+ async fn ends_the_connection_when_the_machine_stops() {
+     let gateways = Gateways::start().await;
+-- 
+2.56.1
+

@@ -1,0 +1,11 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ cargo test -p virtax-cluster --lib apply::
+test apply::given_up_tests::a_draining_worker_is_drained_once_the_last_machine_starting_on_it_is_stopped ... FAILED
+test apply::given_up_tests::a_draining_worker_is_drained_once_the_last_start_on_it_is_called_off ... FAILED
+test apply::given_up_tests::a_draining_worker_is_drained_once_the_point_of_the_last_start_on_it_is_gone ... FAILED
+assertion `left == right` failed: a start stopped: no machine is on the draining worker, yet it is not drained; asked to leave, it answers Refused(Refusal { code: 9, reason: "the worker still has machines on it", detail_type: "virtax.cluster.NotDrained", detail: [10, 2, 119, 49] })
+  left: Draining
+assertion `left == right` failed: a start given up: no machine is on the draining worker, yet it is not drained; asked to leave, it answers Refused(Refusal { code: 9, reason: "the worker still has machines on it", detail_type: "virtax.cluster.NotDrained", detail: [10, 2, 119, 49] })
+  left: Draining
+assertion `left == right` failed: a start from a point that is gone: no machine is on the draining worker, yet it is not drained; asked to leave, it answers Refused(Refusal { code: 9, reason: "the worker still has machines on it", detail_type: "virtax.cluster.NotDrained", detail: [10, 2, 119, 49] })
+  left: Draining

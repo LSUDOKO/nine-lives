@@ -1,0 +1,7 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ cargo test -p virtax-worker a_shrink_asked_again
+test work::tests::alter::from_the_eleventh_rules_a_shrink_asked_again_and_not_given_up_tells_the_record_again ... FAILED
+assertion `left == right` failed: the MiB the record has after shrink 2 to 128, while the machine keeps 192
+  left: 128
+ right: 192
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1185 filtered out; finished in 4.17s

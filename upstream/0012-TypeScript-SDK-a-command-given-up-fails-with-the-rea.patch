@@ -1,0 +1,126 @@
+From 4cd3121801468cfc60d3f02e7ada12b414ecb980 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 17:35:08 +0530
+Subject: [PATCH] TypeScript SDK: a command given up fails with the reason, not
+ with an exit code
+
+---
+ sdk/typescript/src/internal/channel.ts    |  1 +
+ sdk/typescript/src/internal/machines.ts   |  2 +
+ sdk/typescript/src/internal/wire.ts       |  3 ++
+ sdk/typescript/test/exec-given-up.test.ts | 57 +++++++++++++++++++++++
+ 4 files changed, 63 insertions(+)
+ create mode 100644 sdk/typescript/test/exec-given-up.test.ts
+
+diff --git a/sdk/typescript/src/internal/channel.ts b/sdk/typescript/src/internal/channel.ts
+index 1a5429e1..8f022e84 100644
+--- a/sdk/typescript/src/internal/channel.ts
++++ b/sdk/typescript/src/internal/channel.ts
+@@ -31,6 +31,7 @@ export function channelOver(machine: MachineId, service: ServiceName, open: (opt
+       await call.end();
+       const answers: Uint8Array[] = [];
+       for await (const answer of call.answers) answers.push(new Uint8Array(answer["bytes"] ?? []));
++      if (options.signal?.aborted) throw options.signal.reason;
+       return joined(answers);
+     },
+     async stream(method, options = {}) {
+diff --git a/sdk/typescript/src/internal/machines.ts b/sdk/typescript/src/internal/machines.ts
+index c9a77b6f..10791a97 100644
+--- a/sdk/typescript/src/internal/machines.ts
++++ b/sdk/typescript/src/internal/machines.ts
+@@ -1083,6 +1083,8 @@ function processOf(
+           break;
+         }
+       }
++      // Given up by its caller, it has not ended: no exit is made up for it.
++      if (!finished && call.signal?.aborted) throw call.signal.reason;
+       if (!finished) finish({ signal: "lost" });
+     } catch (error) {
+       told(undefined);
+diff --git a/sdk/typescript/src/internal/wire.ts b/sdk/typescript/src/internal/wire.ts
+index 647d0ae1..f3a5b495 100644
+--- a/sdk/typescript/src/internal/wire.ts
++++ b/sdk/typescript/src/internal/wire.ts
+@@ -781,6 +781,7 @@ export class Wire {
+         if (!over) endQuietly(opened());
+       },
+       cancel: () => call?.cancel(),
++      signal,
+       answered,
+     };
+   }
+@@ -854,6 +855,8 @@ export interface Duplex {
+   send(request: object): Promise<void>;
+   end(): Promise<void>;
+   cancel(): void;
++  /** What gives the call up, if its caller gave one: its answers then end quietly, before their end. */
++  readonly signal: AbortSignal | undefined;
+   /** Settles once the server has answered the call's headers, or the call has ended without them. */
+   readonly answered: Promise<void>;
+ }
+diff --git a/sdk/typescript/test/exec-given-up.test.ts b/sdk/typescript/test/exec-given-up.test.ts
+new file mode 100644
+index 00000000..d9f8aa6e
+--- /dev/null
++++ b/sdk/typescript/test/exec-given-up.test.ts
+@@ -0,0 +1,57 @@
++import { afterEach, expect, test } from "bun:test";
++import { connect, type Client } from "virtax";
++import { fake, type Fake } from "../src/testing/fake.js";
++
++// A command whose caller gives it up has not ended: exec and a process's `exit` fail with the reason it was given up
++// for, as every other wait does, and never answer an exit code the command did not have.
++
++const open: Fake[] = [];
++const clients: Client[] = [];
++
++afterEach(async () => {
++  for (const client of clients.splice(0)) await client.close();
++  for (const server of open.splice(0)) await server.close();
++});
++
++async function dumping(): Promise<Client> {
++  const server = await fake({
++    // Writes the first part of what it has to say, and goes on running.
++    "Inside.Exec": async (call: any) => {
++      call.resume();
++      call.write({ output: new TextEncoder().encode("the first half") });
++      await new Promise((done) => call.on("cancelled", done));
++    },
++    "Inside.Call": async (call: any) => {
++      call.resume();
++      call.write({ bytes: new TextEncoder().encode("the first half") });
++      await new Promise((done) => call.on("cancelled", done));
++    },
++  });
++  open.push(server);
++  const client = await connect({ endpoint: "api.virtax.example" });
++  clients.push(client);
++  return client;
++}
++
++const outcome = (promise: Promise<unknown>) =>
++  promise.then(
++    (value) => ({ answered: value }),
++    (error: Error) => ({ failed: error.name }),
++  );
++
++test("exec given up fails with the reason, not with an exit code the command never had", async () => {
++  const client = await dumping();
++  expect(await outcome(client.machine.exec("mch_m1", ["pg_dump", "app"], { signal: AbortSignal.timeout(300) }))).toEqual({ failed: "TimeoutError" });
++});
++
++test("a spawned process given up does not say it ended by a signal", async () => {
++  const client = await dumping();
++  const process = await client.machine.spawn("mch_m1", ["pg_dump", "app"], { signal: AbortSignal.timeout(300) });
++  expect(await outcome(process.exit)).toEqual({ failed: "TimeoutError" });
++});
++
++test("a guest service's call given up does not answer the part that had come as the whole", async () => {
++  const client = await dumping();
++  const calling = client.machine.service("mch_m1", "db").unary("Dump", new Uint8Array(), { signal: AbortSignal.timeout(300) });
++  expect(await outcome(calling)).toEqual({ failed: "TimeoutError" });
++});
+-- 
+2.56.1
+

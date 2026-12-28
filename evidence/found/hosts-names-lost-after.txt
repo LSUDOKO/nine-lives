@@ -1,0 +1,4 @@
+# with the mend
+$ rustc --test --edition 2024 guest/init/src/hostname.rs && ./hostname
+test tests::a_machine_from_a_point_keeps_the_other_names_its_hosts_gives_the_loopback ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

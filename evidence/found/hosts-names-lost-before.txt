@@ -1,0 +1,5 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ rustc --test --edition 2024 guest/init/src/hostname.rs && ./hostname
+test tests::a_machine_from_a_point_keeps_the_other_names_its_hosts_gives_the_loopback ... FAILED
+  left: "127.0.0.1 localhost\n::1 localhost\n127.0.0.1 copy-1\n127.0.0.1 copy-1\n127.0.0.1 copy-1\n"
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
