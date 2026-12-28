@@ -178,7 +178,7 @@ sudo ./ninelives undo                 # Puts virtax's own monitor back.
 | `ninelives watch` | The same, as it changes |
 | `ninelives history MACHINE` | Each death: when, how long the machine stood still, how long after it its disks went on, how many new monitors were tried in vain |
 | `ninelives kill MACHINE` | Ends its monitor with SIGKILL, and says what came of it. Refuses if the machine has no keeper |
-| `ninelives install FILE` | Puts a patched `virtax-vmm` in the place of the one that is there |
+| `ninelives install FILE` | Puts a patched `virtax-vmm` in the place of the one that is there. It refuses one that is for another release of virtax than the server runs, unless you say `--anyway` |
 | `ninelives renew [MACHINE...]` | Has machines go on under the build that is installed now, one after the other |
 | `ninelives undo` | Puts virtax's own `virtax-vmm` back |
 
@@ -379,7 +379,7 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 | What | Tests | Run by |
 | --- | --- | --- |
 | The patched monitor | 254 pass in CI. 63 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 30: 28 run in CI, and two, for the masked interrupt and for a disk that is still to come, are run by hand | `tools/build test` |
-| `ninelives`, the tool | 9 pass | `python3 tests/test_ninelives.py` |
+| `ninelives`, the tool | 14 pass | `python3 tests/test_ninelives.py` |
 | The website and its data | 37 pass | `cd site && bun run check` |
 
 <details>

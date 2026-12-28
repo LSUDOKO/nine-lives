@@ -117,7 +117,7 @@ jobs:
           curl -fsSL --retry 3 --remote-name-all https://github.com/LSUDOKO/nine-lives/releases/download/v0.2.0/{virtax-vmm,SHA256SUMS}
           grep ' virtax-vmm$' SHA256SUMS | sha256sum --check && install -m 755 virtax-vmm out/virtax-vmm.before
       - run: tools/one-server 0.1.23
-      - run: sudo ./ninelives install out/virtax-vmm.before && sleep 3
+      - run: sudo ./ninelives install --anyway out/virtax-vmm.before && sleep 3
       - run: |
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm --back out/virtax-vmm.before --out upgrade.json

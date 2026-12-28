@@ -85,6 +85,60 @@ class Tool(unittest.TestCase):
         with self.assertRaises(tool.Refused):
             tool.install("/bin/true")
 
+    def server(self, release):
+        """This server is installed with a release of virtax, whose installer puts its own monitor in place."""
+        folder = tool.RUN
+        tool.MONITOR, tool.OWN, tool.RECORD = folder / "virtax-vmm", folder / "virtax-vmm.virtax", folder / "record"
+        tool.MONITOR.write_text(f"virtax {release}")
+        tool.RECORD.write_text(f"{release}\n{tool.digest(tool.MONITOR)} {tool.MONITOR}\n")
+
+    def build(self, release):
+        path = tool.RUN / f"build-{release}"
+        path.write_text(f"#!/bin/sh\necho '--orders'\necho 'Nine Lives, for virtax {release}.'\n")
+        path.chmod(0o755)
+        return path
+
+    def test_undo_puts_back_the_monitor_of_the_release_that_runs(self):
+        self.server("0.1.23")
+        tool.install(self.build("0.1.23"))
+        self.assertIn("Nine Lives", tool.MONITOR.read_text())
+        self.server("0.1.25")
+        tool.install(self.build("0.1.25"))
+        tool.install(self.build("0.1.25"))
+        tool.undo()
+        self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.25")
+        self.assertFalse(tool.OWN.exists())
+
+    def test_undo_after_an_upgrade_leaves_the_newer_monitor(self):
+        self.server("0.1.23")
+        tool.install(self.build("0.1.23"))
+        self.server("0.1.25")
+        tool.undo()
+        self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.25")
+        self.assertFalse(tool.OWN.exists())
+
+    def test_undo_says_so_when_virtax_s_own_monitor_was_not_kept(self):
+        self.server("0.1.25")
+        tool.MONITOR.write_bytes(self.build("0.1.25").read_bytes())
+        with self.assertRaises(tool.Refused):
+            tool.undo()
+
+    def test_undo_does_not_put_back_a_monitor_of_another_release(self):
+        self.server("0.1.23")
+        tool.install(self.build("0.1.23"))
+        self.server("0.1.25")
+        tool.MONITOR.write_bytes(self.build("0.1.25").read_bytes())  # As a tool that knew no releases left it.
+        with self.assertRaises(tool.Refused):
+            tool.undo()
+
+    def test_a_build_for_another_release_is_installed_only_if_asked_twice(self):
+        self.server("0.1.25")
+        with self.assertRaisesRegex(tool.Refused, "0.1.23.*0.1.25"):
+            tool.install(self.build("0.1.23"))
+        self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.25")
+        tool.install(self.build("0.1.23"), anyway=True)
+        self.assertIn("0.1.23", tool.MONITOR.read_text())
+
 
 if __name__ == "__main__":
     unittest.main()
