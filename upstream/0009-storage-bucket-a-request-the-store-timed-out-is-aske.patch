@@ -1,0 +1,163 @@
+From b714617325089b81a8e767ebe52f82cad8c37713 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 18:27:55 +0530
+Subject: [PATCH] storage/bucket: a request the store timed out is asked again
+
+---
+ worker/storage/bucket/src/client.rs    |  5 ++
+ worker/storage/bucket/src/xml.rs       |  2 +
+ worker/storage/bucket/tests/answers.rs | 91 ++++++++++++++++++++++++--
+ 3 files changed, 92 insertions(+), 6 deletions(-)
+
+diff --git a/worker/storage/bucket/src/client.rs b/worker/storage/bucket/src/client.rs
+index e8ec82ba..5e1a695c 100644
+--- a/worker/storage/bucket/src/client.rs
++++ b/worker/storage/bucket/src/client.rs
+@@ -914,6 +914,11 @@ impl Inner {
+             }
+             (StatusCode::SERVICE_UNAVAILABLE | StatusCode::TOO_MANY_REQUESTS, _)
+             | (_, Some(Code::SlowDown)) => Error::SlowDown { retry_after },
++            // The store gave up waiting for the request: S3 says it by its
++            // code, on a 400, others by the status alone.
++            (StatusCode::REQUEST_TIMEOUT, _) | (_, Some(Code::RequestTimeout)) => {
++                Error::Timeout(Phase::Stall)
++            }
+             (_, Some(Code::InvalidWriteOffset)) => Error::WrongOffset,
+             (_, Some(Code::TooManyParts)) => Error::TooManyParts,
+             (_, Some(Code::ExpiredToken)) => {
+diff --git a/worker/storage/bucket/src/xml.rs b/worker/storage/bucket/src/xml.rs
+index cc2efa4a..1e76d58d 100644
+--- a/worker/storage/bucket/src/xml.rs
++++ b/worker/storage/bucket/src/xml.rs
+@@ -16,6 +16,7 @@ pub enum Code {
+     InvalidWriteOffset,
+     TooManyParts,
+     ExpiredToken,
++    RequestTimeout,
+     Other(String),
+ }
+ 
+@@ -34,6 +35,7 @@ impl Code {
+             "InvalidWriteOffset" => Self::InvalidWriteOffset,
+             "TooManyParts" => Self::TooManyParts,
+             "ExpiredToken" => Self::ExpiredToken,
++            "RequestTimeout" => Self::RequestTimeout,
+             other => Self::Other(other.to_owned()),
+         }
+     }
+diff --git a/worker/storage/bucket/tests/answers.rs b/worker/storage/bucket/tests/answers.rs
+index f73c2d97..a845b6b8 100644
+--- a/worker/storage/bucket/tests/answers.rs
++++ b/worker/storage/bucket/tests/answers.rs
+@@ -35,11 +35,8 @@ async fn answering(answer: Vec<u8>) -> SocketAddr {
+     at
+ }
+ 
+-/// A read of `len` bytes from `at`, answered `answer`: what it gives and the
+-/// buffer after it.
+-async fn read(answer: &[u8], at: u64, len: usize) -> (Result<u64, Error>, Vec<u8>) {
+-    let served = answering(answer.to_vec()).await;
+-    let client = Client::connect(Config {
++async fn connected(served: SocketAddr) -> Client {
++    Client::connect(Config {
+         endpoint: Endpoint {
+             host: served.ip().to_string(),
+             port: served.port(),
+@@ -63,7 +60,14 @@ async fn read(answer: &[u8], at: u64, len: usize) -> (Result<u64, Error>, Vec<u8
+         },
+     })
+     .await
+-    .expect("connected");
++    .expect("connected")
++}
++
++/// A read of `len` bytes from `at`, answered `answer`: what it gives and the
++/// buffer after it.
++async fn read(answer: &[u8], at: u64, len: usize) -> (Result<u64, Error>, Vec<u8>) {
++    let served = answering(answer.to_vec()).await;
++    let client = connected(served).await;
+     let mut into = vec![0; len];
+     let got = client
+         .get_pieces(
+@@ -235,3 +239,78 @@ async fn a_head_answered_429_or_503_is_a_slow_down_with_the_wait_asked() {
+         );
+     }
+ }
++
++/// Serves `answers` in turn, one a connection, the last again after it; how
++/// many it gave.
++async fn answering_in_turn(
++    answers: Vec<Vec<u8>>,
++) -> (SocketAddr, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
++    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
++    let at = listener.local_addr().expect("an address");
++    let given = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
++    let counted = std::sync::Arc::clone(&given);
++    tokio::spawn(async move {
++        while let Ok((mut stream, _)) = listener.accept().await {
++            let mut asked = Vec::new();
++            let mut buffer = [0; 4096];
++            while !asked.windows(4).any(|end| end == b"\r\n\r\n") {
++                match stream.read(&mut buffer).await {
++                    Ok(0) | Err(_) => break,
++                    Ok(read) => asked.extend_from_slice(&buffer[..read]),
++                }
++            }
++            let turn = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++            let answer = &answers[turn.min(answers.len() - 1)];
++            let _ = stream.write_all(answer).await;
++            let _ = stream.shutdown().await;
++        }
++    });
++    (at, given)
++}
++
++/// A request the store gave up waiting for is asked again, as one that timed
++/// out here is: S3 says it by 400 `RequestTimeout`, Google Cloud Storage and
++/// the proxies before other stores by 408. Taken as a refusal, it fails a
++/// disk's read at once where a 500 is asked again for minutes.
++#[tokio::test(flavor = "multi_thread")]
++async fn a_read_the_store_timed_out_is_asked_again() {
++    use virtax_bucket::{Objects, Read};
++    let said = b"<Error><Code>RequestTimeout</Code><Message>Your socket connection to the server was not read from or written to within the timeout period.</Message></Error>";
++    let error = |status: &str, body: &[u8]| {
++        answer(
++            &format!("HTTP/1.1 {status}\r\nContent-Length: {}", body.len()),
++            body,
++        )
++    };
++    for (what, first) in [
++        ("500", error("500 Internal Server Error", b"")),
++        ("408", error("408 Request Timeout", b"")),
++        ("400 RequestTimeout", error("400 Bad Request", said)),
++    ] {
++        let (served, given) =
++            answering_in_turn(vec![first, ranged("0-15/16", &counting(16))]).await;
++        let client = connected(served).await;
++        let remote = virtax_bucket::Remote::on(
++            virtax_bucket::Fetcher::new(client, virtax_bucket::FetchSettings::default()),
++            tokio::runtime::Handle::current(),
++            false,
++        );
++        let (sent, came) = tokio::sync::oneshot::channel();
++        remote.read(
++            "p/a",
++            0,
++            vec![0; 16],
++            std::time::Instant::now() + Duration::from_secs(10),
++            Box::new(move |read| {
++                let _ = sent.send(read);
++            }),
++        );
++        let read = came.await.expect("answered");
++        assert!(
++            matches!(&read, Ok((into, Read::Bytes(16))) if *into == counting(16)),
++            "the store answered {what} once and would give the bytes next, and the read failed for good after {} request(s): {:?}",
++            given.load(std::sync::atomic::Ordering::SeqCst),
++            read.err(),
++        );
++    }
++}
+-- 
+2.56.1
+

@@ -1,0 +1,6 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ cargo test -p virtax-ingress --test hosts still_comes_whole
+test tail::an_answer_a_caller_pauses_in_for_a_minute_still_comes_whole has been running for over 60 seconds
+test tail::an_answer_a_caller_pauses_in_for_a_minute_still_comes_whole ... FAILED
+answers cut short: ["2619311 of 3407872 bytes", "2666927 of 2883584 bytes", "2716079 of 3145728 bytes"]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 55 filtered out; finished in 63.23s

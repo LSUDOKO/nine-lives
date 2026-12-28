@@ -1,0 +1,4 @@
+# with the mend
+$ cargo test -p virtax-ingress --test gateways forwards_to_localhost
+test forwards_to_localhost_reach_what_listens_on_either_loopback ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.25s

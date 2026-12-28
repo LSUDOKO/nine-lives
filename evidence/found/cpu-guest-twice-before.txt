@@ -1,0 +1,5 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ cargo test -p virtax-worker the_time_processors_run_machines_is_counted_once
+test measure::tests::the_time_processors_run_machines_is_counted_once ... FAILED
+the host's processors ran machines for half of the time and were idle for the other half, and the worker says they were busy 0.667 of it
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1185 filtered out; finished in 0.00s

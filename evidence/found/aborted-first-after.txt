@@ -1,0 +1,4 @@
+# with the mend
+$ bun test test/aborted-first.test.ts
+ 3 pass
+ 0 fail

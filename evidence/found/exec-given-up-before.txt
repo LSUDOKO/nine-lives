@@ -1,0 +1,9 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ bun test test/exec-given-up.test.ts
++     "code": 128,
+(fail) exec given up fails with the reason, not with an exit code the command never had [380.48ms]
++     "signal": "lost",
+(fail) a spawned process given up does not say it ended by a signal [309.19ms]
+(fail) a guest service's call given up does not answer the part that had come as the whole [308.39ms]
+ 0 pass
+ 3 fail

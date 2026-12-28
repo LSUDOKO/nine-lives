@@ -1,0 +1,4 @@
+# with the mend
+$ bun test test/exec-given-up.test.ts
+ 3 pass
+ 0 fail

@@ -1,0 +1,5 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ cargo test -p virtax-cluster --lib apply::
+test apply::disks_tests::a_disk_grown_while_it_is_made_keeps_the_size_it_was_grown_to ... FAILED
+assertion `left == right` failed: the grow was answered with 21474836480 bytes; once the disk is made, it has 1073741824 and its volume 1073741824
+  left: (1073741824, 1073741824)

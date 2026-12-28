@@ -1,0 +1,3 @@
+# with the mend
+$ cargo test -p virtax-cluster --lib apply::
+test apply::disks_tests::a_disk_grown_while_it_is_made_keeps_the_size_it_was_grown_to ... ok

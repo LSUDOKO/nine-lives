@@ -1,0 +1,150 @@
+From 9adb98632906f0ae090c009872e2c33ddf2d5824 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 18:32:55 +0530
+Subject: [PATCH] Drain a worker once the last start on it ends
+
+A start given up, a start stopped before it ran and a start whose point is gone all take the machine off its worker, but none of them looked whether a draining worker was empty by that. It stayed draining, refused to leave, and an installer that waited for it waited in vain.
+---
+ cluster/src/apply.rs                | 10 +++-
+ cluster/src/apply/given_up_tests.rs | 79 +++++++++++++++++++++++++++++
+ 2 files changed, 88 insertions(+), 1 deletion(-)
+
+diff --git a/cluster/src/apply.rs b/cluster/src/apply.rs
+index 8302fef7..b35e97ef 100644
+--- a/cluster/src/apply.rs
++++ b/cluster/src/apply.rs
+@@ -935,6 +935,7 @@ fn applied(state: &mut State, change: Change) -> Applied {
+                     None => answer,
+                 })
+             })?;
++            settle_drains(state);
+             match stopped {
+                 Some(answer) => Ok(answer),
+                 None => stop_hibernated(state, change.machine),
+@@ -4211,6 +4212,9 @@ fn stayed(state: &mut State, stayed: proto::reported::Stayed, by: &str) -> Appli
+             at: stayed.at,
+         },
+     ));
++    if given_up {
++        settle_drains(state);
++    }
+     Ok(Answer::of(machine_at(state, &id)?))
+ }
+ 
+@@ -5978,6 +5982,7 @@ fn fail_frozen(state: &mut State, id: &str, why: &str) {
+ /// A machine made from a point and waiting to start rests stopped, and says
+ /// why, once that point has failed or is gone: nothing can start it from it.
+ fn stop_unstartable(state: &mut State) {
++    let mut left = false;
+     let starting: Vec<(String, String)> = state
+         .table::<Machines>()
+         .by_in_order::<crate::state::MachineStartingFrom>(..)
+@@ -6000,7 +6005,7 @@ fn stop_unstartable(state: &mut State) {
+         };
+         let _ = change_machine(state, &id, |machine| {
+             machine.set_wanted(Phase::Stopped);
+-            machine.on = None;
++            left |= machine.on.take().is_some();
+             machine.moving = None;
+             machine.from = None;
+             machine.waiting = None;
+@@ -6021,6 +6026,9 @@ fn stop_unstartable(state: &mut State) {
+             },
+         ));
+     }
++    if left {
++        settle_drains(state);
++    }
+ }
+ 
+ fn settle_points(state: &mut State) {
+diff --git a/cluster/src/apply/given_up_tests.rs b/cluster/src/apply/given_up_tests.rs
+index fb73b5a2..ebb0b698 100644
+--- a/cluster/src/apply/given_up_tests.rs
++++ b/cluster/src/apply/given_up_tests.rs
+@@ -86,3 +86,82 @@ fn below_the_eleventh_rules_a_start_or_a_run_called_off_is_nothing() {
+         assert_eq!((placed.wanted(), placed.called_off), (Phase::Running, None));
+     }
+ }
++
++/// A worker that drains, and the one machine still on it, which has not run
++/// there yet.
++fn draining_with_a_start(from: Option<&str>) -> State {
++    let mut state = machine(crate::rules::THIRTEENTH, Phase::Stopped, Phase::Running);
++    held::change_of(&mut state, "mch_g", |machine| {
++        machine.from = from.map(String::from);
++    });
++    let Ok(_) = state.put::<Members>(proto::Member {
++        node: Some(proto::Learner {
++            kind: Some(proto::learner::Kind::Worker(proto::Worker {
++                name: String::from("w1"),
++                ..Default::default()
++            })),
++        }),
++        membership: proto::Membership::Draining as i32,
++        health: proto::Health::Alive as i32,
++        ..Default::default()
++    });
++    state
++}
++
++fn drained_and_leaves(mut state: State, how: &str) {
++    assert_eq!(held::machine(&state, 0).on, None, "{how}: nothing is on w1");
++    let membership = worker_at(&state, "w1").expect("the worker").membership();
++    let left = apply_to(
++        &mut state,
++        proto::Change {
++            change: Some(Change::Leave(proto::LeaveNode {
++                node: String::from("w1"),
++            })),
++        },
++    );
++    assert_eq!(
++        membership,
++        proto::Membership::Drained,
++        "{how}: no machine is on the draining worker, yet it is not drained; asked to leave, it answers {left:?}"
++    );
++    assert!(matches!(left, Outcome::Done(_)), "{how}: {left:?}");
++}
++
++#[test]
++fn a_draining_worker_is_drained_once_the_last_start_on_it_is_called_off() {
++    let mut state = draining_with_a_start(None);
++    called_off(&mut state, proto::Doing::Start, "the host had no memory");
++    drained_and_leaves(state, "a start given up");
++}
++
++#[test]
++fn a_draining_worker_is_drained_once_the_last_machine_starting_on_it_is_stopped() {
++    let mut state = draining_with_a_start(None);
++    let outcome = apply_to(
++        &mut state,
++        proto::Change {
++            change: Some(Change::StopMachine(proto::StopMachine {
++                machine: String::from("mch_g"),
++                ..Default::default()
++            })),
++        },
++    );
++    assert!(matches!(outcome, Outcome::Done(_)), "{outcome:?}");
++    drained_and_leaves(state, "a start stopped");
++}
++
++#[test]
++fn a_draining_worker_is_drained_once_the_point_of_the_last_start_on_it_is_gone() {
++    let mut state = draining_with_a_start(Some("pnt_gone"));
++    // Any change settles the machine that nothing can start.
++    let outcome = apply_to(
++        &mut state,
++        proto::Change {
++            change: Some(Change::Exclude(proto::ExcludeNode {
++                node: String::from("w1"),
++            })),
++        },
++    );
++    assert!(matches!(outcome, Outcome::Done(_)), "{outcome:?}");
++    drained_and_leaves(state, "a start from a point that is gone");
++}
+-- 
+2.56.1
+

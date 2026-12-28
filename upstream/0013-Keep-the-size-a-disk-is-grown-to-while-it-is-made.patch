@@ -1,0 +1,91 @@
+From 35db71da2e67cbf49e85bbdc029fc51b640e28ce Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 18:32:55 +0530
+Subject: [PATCH] Keep the size a disk is grown to while it is made
+
+The size the making reports was written over the one a grow had set and answered, so the disk went back to the size of its image.
+---
+ cluster/src/apply/disks_tests.rs | 56 ++++++++++++++++++++++++++++++++
+ cluster/src/apply/images.rs      |  2 ++
+ 2 files changed, 58 insertions(+)
+
+diff --git a/cluster/src/apply/disks_tests.rs b/cluster/src/apply/disks_tests.rs
+index a5e43003..1f2d3b39 100644
+--- a/cluster/src/apply/disks_tests.rs
++++ b/cluster/src/apply/disks_tests.rs
+@@ -456,3 +456,59 @@ fn the_settle_after_a_change_reads_only_the_settling_and_waiting_disks_and_walks
+         "the settling disks in the order they were made"
+     );
+ }
++
++/// A disk grown while it is still being made from its image is as large as it
++/// was grown to once it is made, and its volume with it.
++#[test]
++fn a_disk_grown_while_it_is_made_keeps_the_size_it_was_grown_to() {
++    let mut state = State::default();
++    let reported = |reported| {
++        Change::Reported(proto::Reported {
++            reported: Some(reported),
++            ..Default::default()
++        })
++    };
++    done(
++        &mut state,
++        Change::DiskFromImage(proto::DiskFromImage {
++            id: String::from("dsk_i"),
++            image: String::from("alpine:3.20"),
++            live: String::from("i-live"),
++            ..Default::default()
++        }),
++    );
++    done(
++        &mut state,
++        reported(Reported::Resolved(proto::reported::Resolved {
++            disk: String::from("dsk_i"),
++            digest: format!("sha256:{}", "ab".repeat(32)),
++        })),
++    );
++    done(
++        &mut state,
++        Change::GrowDisk(proto::GrowDisk {
++            disk: String::from("dsk_i"),
++            size: 20 << 30,
++        }),
++    );
++    let answered = disk_at(&state, "dsk_i").expect("the disk").size;
++    assert_eq!(answered, 20 << 30, "the grow is answered as done");
++    done(
++        &mut state,
++        reported(Reported::Ready(proto::ReadyDisk {
++            disk: String::from("dsk_i"),
++            size: 1 << 30,
++            ..Default::default()
++        })),
++    );
++    let disk = disk_at(&state, "dsk_i").expect("the disk");
++    let volume = volume(&state, "dsk_i").expect("its volume");
++    assert!(disk.ready);
++    assert_eq!(
++        (disk.size, volume.size),
++        (20 << 30, 20 << 30),
++        "the grow was answered with {answered} bytes; once the disk is made, it has {} and its volume {}",
++        disk.size,
++        volume.size
++    );
++}
+diff --git a/cluster/src/apply/images.rs b/cluster/src/apply/images.rs
+index b18df41f..18c0be3f 100644
+--- a/cluster/src/apply/images.rs
++++ b/cluster/src/apply/images.rs
+@@ -302,6 +302,8 @@ pub fn resolved(state: &mut State, resolved: proto::reported::Resolved) -> Appli
+ fn ready(state: &mut State, disk: &str, size: u64, says: Option<model::ImageSays>) -> Applied {
+     disk_at(state, disk)?;
+     state.delete::<Makings>(&disk.to_owned());
++    // One grown while it was made stays as large as it was grown to.
++    let size = size.max(disk_at(state, disk)?.size);
+     if size != 0 {
+         state.update::<Volumes, _>(&String::from(disk), |volume| volume.size = size);
+     }
+-- 
+2.56.1
+

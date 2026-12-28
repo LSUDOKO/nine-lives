@@ -1,0 +1,6 @@
+# virtax main (5d1c5bb3) as it is, with only the test added
+$ cargo test -p virtax-cli --test full_output
+test a_file_read_onto_a_full_disk_is_not_said_to_be_read ... FAILED
+test a_file_read_where_there_is_room_is_whole ... ok
+vx exited 0 though not one of the file's 1048576 bytes could be written; it said: ""
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s

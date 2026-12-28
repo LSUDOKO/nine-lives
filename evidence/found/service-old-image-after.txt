@@ -1,0 +1,9 @@
+# with the mend
+$ cargo test -p virtax-worker services::host::
+test services::host::tests::a_restarted_worker_replaces_a_copy_whose_secret_changed_and_keeps_no_value ... ok
+test services::host::tests::a_restarted_worker_replaces_a_copy_whose_config_changed ... ok
+test services::host::tests::a_restarted_worker_replaces_a_copy_whose_tag_moved ... ok
+test services::host::tests::a_copy_whose_new_image_cannot_be_pulled_runs_on_until_it_can ... ok
+test services::host::tests::a_copy_started_while_its_registry_was_down_takes_its_image_once_it_answers ... ok
+test services::host::tests::a_copy_whose_registry_did_not_answer_is_held_against_its_image_once_it_does ... ok
+test result: ok. 26 passed; 0 failed; 19 ignored; 0 measured; 1141 filtered out; finished in 16.22s

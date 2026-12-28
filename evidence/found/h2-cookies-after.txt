@@ -1,0 +1,4 @@
+# with the mend
+$ cargo test -p virtax-ingress --test hosts cookies_sent_apart
+test cookies_sent_apart_over_http2_reach_the_machine_as_one_field ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 55 filtered out; finished in 0.15s
