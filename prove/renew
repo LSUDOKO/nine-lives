@@ -27,6 +27,11 @@ def tool(*words):
     return done
 
 
+def put(file):
+    """Also one of another release of virtax, or one that does not say of which it is."""
+    return tool("install", "--anyway", file)
+
+
 def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("new", type=Path)
@@ -45,17 +50,17 @@ def main():
     time.sleep(3)
     before = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
 
-    installed = tool("install", given.new)
+    installed = put(given.new)
     renewed = tool("renew")
     after = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
     tool("status")
 
     back = {}
     if given.back:
-        tool("install", given.back)
+        put(given.back)
         went_back = tool("renew")
         back = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
-        tool("install", given.new)
+        put(given.new)
         tool("renew")
     # What is asked of a machine under its new monitor.
     vx("machine", "resize", first, "--cpus", "4")
@@ -68,9 +73,9 @@ def main():
         broken = Path(folder) / "virtax-vmm"
         broken.write_text(BROKEN)
         broken.chmod(0o755)
-        tool("install", broken)
+        put(broken)
         refused = tool("renew")
-        tool("install", given.new)
+        put(given.new)
     last = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
     failed = [said["deaths"][-1]["failed"] for said, _ in last.values()]
 
