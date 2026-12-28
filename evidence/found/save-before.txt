@@ -1,0 +1,8 @@
+# virtax main (28426232) as it is, with only the test added
+$ cargo test -p virtax-storage --test engine a_save_tried_again_after_a_failed_write
+running 1 test
+test a_save_tried_again_after_a_failed_write_goes_on_in_its_own_places ... FAILED
+one write failed once:
+a pool of 123 places, a layer that needs 41: the save took 82 places, read 272 MiB of the machine's 160 MiB, and ended Ok(())
+a pool of 41 places, a layer that needs 41: the save took 41 places, read 112 MiB of the machine's 160 MiB, and ended Err(PoolFull(PoolFull))
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 426 filtered out; finished in 5.62s

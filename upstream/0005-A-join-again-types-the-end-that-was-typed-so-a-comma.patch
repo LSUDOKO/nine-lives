@@ -1,0 +1,324 @@
+From 061f9d53dcd1a44a4be7d48850cad9a7b7a33933 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:17:29 +0530
+Subject: [PATCH] A join again types the end that was typed, so a command that
+ reads to its input's end goes on
+
+---
+ sdk/python/src/virtax/_async/inside.py  |  25 +++--
+ sdk/python/tests/test_join_again_end.py | 130 ++++++++++++++++++++++++
+ sdk/typescript/src/internal/machines.ts |  13 ++-
+ sdk/typescript/test/kept-join.test.ts   |  38 +++++++
+ 4 files changed, 198 insertions(+), 8 deletions(-)
+ create mode 100644 sdk/python/tests/test_join_again_end.py
+
+diff --git a/sdk/python/src/virtax/_async/inside.py b/sdk/python/src/virtax/_async/inside.py
+index 7db0e4df..e5fb25ef 100644
+--- a/sdk/python/src/virtax/_async/inside.py
++++ b/sdk/python/src/virtax/_async/inside.py
+@@ -137,11 +137,13 @@ _JOINED_WAIT = 5.0
+ 
+ 
+ class _Kept:
+-    """What was typed into a command, the last `_KEPT` bytes of it."""
++    """What was typed into a command, the last `_KEPT` bytes of it, and whether its end was."""
+ 
+-    def __init__(self) -> None:
++    def __init__(self, terminal: bool = False) -> None:
+         self._bytes = bytearray()
+         self._begins = 0
++        self._terminal = terminal
++        self.ended = False
+ 
+     def keep(self, typed: bytes) -> None:
+         self._bytes += typed
+@@ -154,6 +156,11 @@ class _Kept:
+         """What was typed from byte READ on, of what is kept."""
+         return bytes(self._bytes[max(0, read - self._begins) :])
+ 
++    def ends_after(self, read: int) -> bool:
++        """Whether the end is typed again to a command that read READ bytes: an input ended twice is ended once, but
++        a terminal takes each end for a key, so one that read all that was typed is not given a second."""
++        return self.ended and (not self._terminal or read < self._begins + len(self._bytes))
++
+ 
+ class AsyncCommand:
+     """A command running inside a machine, as exec started it or join took it up: `send` what is typed to it, `end`
+@@ -208,16 +215,19 @@ class AsyncCommand:
+         except StopAsyncIteration:
+             return joined
+         if isinstance(first, Joined):
+-            joined._replaying = io.spawn(joined._type_again(self._kept.since(first.read)))
++            joined._replaying = io.spawn(joined._type_again(first.read))
+         elif first is not io.TIMED_OUT:
+             joined._first = cast(Written, first)
+         return joined
+ 
+-    async def _type_again(self, typed: bytes) -> int:
+-        """Types again what the command had not read of what was kept, on its own while the caller reads: how many
+-        bytes."""
++    async def _type_again(self, read: int) -> int:
++        """Types again what the command, which read READ bytes, had not read of what was kept, and its end if that was
++        typed, on its own while the caller reads: how many bytes."""
++        typed, ends = self._kept.since(read), self._kept.ends_after(read)
+         for piece in pieces(typed):
+             await self._call.send(self._typed(inside_pb2.Typed(bytes=piece)))
++        if ends:
++            await self._call.send(self._typed(inside_pb2.Typed(end=True)))
+         return len(typed)
+ 
+     async def send(self, typed: Typed) -> None:
+@@ -234,6 +244,7 @@ class AsyncCommand:
+             return
+         await self._call.send(self._typed(_typed(typed)))
+         if isinstance(typed, End):
++            self._kept.ended = True
+             await self._call.end()
+ 
+     async def end(self) -> None:
+@@ -416,7 +427,7 @@ class AsyncInside:
+         start = inside_pb2.ExecStart(machine=ref(machine, "machine"), exec=exec_)
+         call = await self._wire.duplex(EXEC, inside_pb2.ExecRequest(start=start), _written)
+         again = (self, machine, as_) if keep and as_ is not None else None
+-        return AsyncCommand(call, lambda t: inside_pb2.ExecRequest(typed=t), again)
++        return AsyncCommand(call, lambda t: inside_pb2.ExecRequest(typed=t), again, _Kept(terminal is not None))
+ 
+     async def join(self, machine: MachineRef, exec: str, *, had: int | None = None) -> AsyncCommand:
+         """Takes up again, wherever the machine now runs, a command started in it with `keep` and the name EXEC, as
+diff --git a/sdk/python/tests/test_join_again_end.py b/sdk/python/tests/test_join_again_end.py
+new file mode 100644
+index 00000000..228c7a54
+--- /dev/null
++++ b/sdk/python/tests/test_join_again_end.py
+@@ -0,0 +1,130 @@
++"""A kept command whose call broke before the end of what was typed reached it is given that end by join_again, after
++the bytes it had not read: a command that reads its input to the end goes on to its own."""
++
++from __future__ import annotations
++
++import asyncio
++import contextlib
++import queue
++import threading
++from collections.abc import Iterable, Iterator
++
++import grpc
++
++import virtax
++from virtax._proto.virtax.control import inside_pb2
++
++from .fake import serving
++
++WITHIN = 5.0
++
++
++class Counts:
++    """`wc -c`, kept: it read the first line when its call broke, and says how much it read once its input ends. Its
++    call going away ends nothing, as with every kept command that has a name."""
++
++    def __init__(self) -> None:
++        self.read = 0
++
++    def exec(self, requests: Iterator[bytes], context: grpc.ServicerContext) -> Iterable[inside_pb2.Written]:
++        next(requests)
++        context.send_initial_metadata(())
++        first = inside_pb2.ExecRequest.FromString(next(requests))
++        self.read = len(first.typed.bytes)
++        # The rest was sent and is on its way when the machine's worker goes.
++        context.abort(grpc.StatusCode.UNAVAILABLE, "the machine moved")
++        yield inside_pb2.Written()
++
++    def join(self, requests: Iterator[bytes], context: grpc.ServicerContext) -> Iterable[inside_pb2.Written]:
++        next(requests)
++        yield inside_pb2.Written(joined=inside_pb2.Joined(read=self.read))
++        ended: queue.Queue[bool] = queue.Queue()
++
++        def typing() -> None:
++            for raw in requests:
++                typed = inside_pb2.JoinRequest.FromString(raw).typed
++                self.read += len(typed.bytes)
++                if typed.end:
++                    ended.put(True)
++
++        threading.Thread(target=typing, daemon=True).start()
++        try:
++            ended.get(timeout=2 * WITHIN)
++        except queue.Empty:
++            return
++        yield inside_pb2.Written(output=f"{self.read}\n".encode())
++        yield inside_pb2.Written(exited=inside_pb2.Exited(code=0))
++
++
++GOES_ON = [virtax.Output(bytes=b"8\n"), virtax.Exited(code=0)]
++
++
++def _stuck(counts: Counts) -> str:
++    return (
++        f"the command read all {counts.read} bytes typed and still waits for the end of its input {WITHIN} s after "
++        "join_again: the end the caller had typed was lost"
++    )
++
++
++def test_the_end_typed_before_the_call_broke_is_typed_again_by_join_again() -> None:
++    async def run(at: str) -> None:
++        async with virtax.AsyncClient(at) as client:
++            first = await client.inside.exec("mch_1", ["wc", "-c"], as_="count", keep=True)
++            await first.send(virtax.Chunk(bytes=b"one\n"))
++            await first.send(virtax.Chunk(bytes=b"two\n"))
++            await first.end()
++            try:
++                said = [one async for one in first]
++            except virtax.VirtaxError:
++                pass
++            else:
++                raise AssertionError(f"the call did not break: {said}")
++            joined = await first.join_again()
++
++            async def rest() -> list[virtax.Written]:
++                return [one async for one in joined]
++
++            try:
++                said = await asyncio.wait_for(rest(), WITHIN)
++            except asyncio.TimeoutError:
++                raise AssertionError(_stuck(counts)) from None
++            assert said == GOES_ON
++
++    counts = Counts()
++    with serving() as (fake, at):
++        fake.both_ways("virtax.control.inside.Inside/Exec", counts.exec)
++        fake.both_ways("virtax.control.inside.Inside/Join", counts.join)
++        asyncio.run(run(at))
++
++
++def test_the_blocking_client_types_the_end_again_too() -> None:
++    counts = Counts()
++    with serving() as (fake, at), virtax.Client(at) as client:
++        fake.both_ways("virtax.control.inside.Inside/Exec", counts.exec)
++        fake.both_ways("virtax.control.inside.Inside/Join", counts.join)
++        first = client.inside.exec("mch_1", ["wc", "-c"], as_="count", keep=True)
++        first.send(virtax.Chunk(bytes=b"one\n"))
++        first.send(virtax.Chunk(bytes=b"two\n"))
++        first.end()
++        with contextlib.suppress(virtax.VirtaxError):
++            list(first)
++        said: list[virtax.Written] = []
++        joined = first.join_again()
++        reading = threading.Thread(target=lambda: said.extend(joined), daemon=True)
++        reading.start()
++        reading.join(WITHIN)
++        stuck = reading.is_alive()
++        joined.close()
++        assert not stuck, _stuck(counts)
++        assert said == GOES_ON
++
++
++def test_a_terminal_that_read_all_that_was_typed_is_not_given_its_end_twice() -> None:
++    from virtax._async.inside import _Kept
++
++    for terminal, read, again in ((False, 4, True), (False, 8, True), (True, 4, True), (True, 8, False)):
++        kept = _Kept(terminal)
++        kept.keep(b"one\ntwo\n")
++        assert not kept.ends_after(read), "nothing ended"
++        kept.ended = True
++        assert kept.ends_after(read) is again, (terminal, read)
+diff --git a/sdk/typescript/src/internal/machines.ts b/sdk/typescript/src/internal/machines.ts
+index 5797700b..09e07822 100644
+--- a/sdk/typescript/src/internal/machines.ts
++++ b/sdk/typescript/src/internal/machines.ts
+@@ -839,7 +839,7 @@ export class Machines$ implements Machines {
+     await call.send({ start: { machine: id, exec: rest } });
+     const again =
+       options.keep === true && options.as !== undefined ? this.again(machine, options.as) : undefined;
+-    return started(call, new Kept(), 0, again);
++    return started(call, new Kept(options.terminal !== undefined), 0, again);
+   }
+ 
+   async join(machine: OciMachine | MachineId, as: string, options: { had?: number } & Cancel = {}): Promise<Process> {
+@@ -861,6 +861,7 @@ export class Machines$ implements Machines {
+       if (read !== undefined) {
+         const typed = kept.from(read);
+         await Promise.all([...pieces(typed)].map((part) => call.send({ typed: { bytes: part } })));
++        if (kept.endsAfter(read)) await call.send({ typed: { end: true } });
+       } else void process.read.then((late) => late !== undefined && console.warn(`virtax: the join of ${as} said what its command read after 5 s: what it had not read is not written again`));
+       return process;
+     };
+@@ -933,6 +934,10 @@ class Kept {
+   private size = 0;
+   /** Where in all that was written the bytes kept begin. */
+   private begins = 0;
++  /** Whether what is written was ended. */
++  ended = false;
++
++  constructor(private readonly terminal = false) {}
+ 
+   keep(bytes: Uint8Array): void {
+     this.chunks.push(bytes.slice());
+@@ -957,6 +962,11 @@ class Kept {
+     const all = concat(this.chunks);
+     return all.subarray(Math.min(all.length, Math.max(0, read - this.begins)));
+   }
++
++  /** Whether the end is written again to a command that read `read` bytes: an input ended twice is ended once, but a terminal takes each end for a key, so one that read all that was written is not given a second. */
++  endsAfter(read: number): boolean {
++    return this.ended && (!this.terminal || read < this.begins + this.size);
++  }
+ }
+ 
+ type Again = (had: number, kept: Kept, options?: Cancel) => Promise<Process>;
+@@ -1109,6 +1119,7 @@ function processOf(
+       await Promise.all([...pieces(typed)].map((part) => call.send({ typed: { bytes: part } })));
+     },
+     end: async () => {
++      kept.ended = true;
+       await call.send({ typed: { end: true } });
+       await call.end();
+     },
+diff --git a/sdk/typescript/test/kept-join.test.ts b/sdk/typescript/test/kept-join.test.ts
+index c713495a..f6bf65f8 100644
+--- a/sdk/typescript/test/kept-join.test.ts
++++ b/sdk/typescript/test/kept-join.test.ts
+@@ -145,3 +145,41 @@ test("joinAgain goes on after what the caller had and writes again, once, what t
+   expect(joined.missed()).toBe(3);
+   await joined.close();
+ });
++
++test("joinAgain writes again the end that was written, after what the command had not read, so a command that reads to its input's end goes on to its own", async () => {
++  const typed: string[] = [];
++  cluster = await control({
++    handlers: {
++      "Inside.Exec": async (call: grpc.ServerDuplexStream<any, any>) => {
++        call.sendMetadata(new grpc.Metadata());
++        await new Promise((resolve) => call.once("data", resolve));
++        // It reads the first line; the rest was sent and is on its way when the call breaks.
++        await new Promise((resolve) => call.on("data", (request: any) => request["typed"]?.["bytes"] && resolve(undefined)));
++        throw new Failed("unavailable", "the machine moved", {}, "virtax.control.Unavailable");
++      },
++      "Inside.Join": (call: grpc.ServerDuplexStream<any, any>) =>
++        new Promise<void>((resolve) => {
++          call.once("data", () => {
++            call.sendMetadata(new grpc.Metadata());
++            call.write({ joined: { read: "one\n".length } });
++            call.on("data", (request: any) => {
++              if (request["typed"]?.["bytes"]) typed.push(decoder.decode(request["typed"]["bytes"]));
++              if (request["typed"]?.["end"]) call.write({ exited: { code: 0 } });
++            });
++          });
++          call.on("cancelled", () => resolve());
++          call.on("finish", () => resolve());
++        }),
++    },
++  });
++  client = await connect({ endpoint: "api.virtax.example", apiKey: "key-1" });
++  const first = await client.machine.spawn("mch_m1", ["wc", "-c"], { keep: true, as: "count" });
++  await first.write("one\n");
++  await first.write("two\n");
++  await first.end();
++  expect(await first.exit.catch(() => "broken")).toBe("broken");
++  const joined = await within(first.joinAgain(), 3_000);
++  const ended = await within(joined.exit, 3_000).catch(() => "still waits for the end of its input, which was lost");
++  expect(typed.join("")).toBe("two\n");
++  expect(ended).toEqual({ code: 0 });
++});
+-- 
+2.56.1
+

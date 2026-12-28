@@ -1,0 +1,130 @@
+From 7e20ff667d6ac6d8bce76a58115a76ef57b8e62f Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:01:06 +0530
+Subject: [PATCH] A net's control queue asks its driver to kick for each
+ command, so a second change of pairs is answered
+
+---
+ worker/vmm/src/vm/virtio/net.rs | 97 ++++++++++++++++++++++++++-------
+ 1 file changed, 78 insertions(+), 19 deletions(-)
+
+diff --git a/worker/vmm/src/vm/virtio/net.rs b/worker/vmm/src/vm/virtio/net.rs
+index a1e7ed73..7adb292b 100644
+--- a/worker/vmm/src/vm/virtio/net.rs
++++ b/worker/vmm/src/vm/virtio/net.rs
+@@ -621,27 +621,37 @@ fn serve_control(
+         let _ = active.kick.read();
+         let queue = &mut active.queue;
+         let mut answered = false;
+-        if !ring::reachable(queue, memory) {
+-            continue;
+-        }
+-        let mut pass = ring::Pass::new(stop);
+-        while let Some(chain) = pass.next(queue, memory) {
+-            let head = chain.head_index();
+-            let Some(descriptors) = ring::parts(chain, queue.size()) else {
+-                ring::wrong(
+-                    queue,
+-                    "a request links more parts than the queue has places",
+-                );
++        loop {
++            if !ring::reachable(queue, memory) {
++                break;
++            }
++            let mut pass = ring::Pass::new(stop);
++            while let Some(chain) = pass.next(queue, memory) {
++                let head = chain.head_index();
++                let Some(descriptors) = ring::parts(chain, queue.size()) else {
++                    ring::wrong(
++                        queue,
++                        "a request links more parts than the queue has places",
++                    );
++                    break;
++                };
++                let written = match command(memory, &descriptors) {
++                    Some((said, at)) => {
++                        u32::from(memory.write_obj(commands.answer(&said), at).is_ok())
++                    }
++                    None => 0,
++                };
++                if queue.add_used(memory, head, written).is_err() {
++                    return active.queue;
++                }
++                answered = true;
++            }
++            // The driver is asked to kick for its next command: with event
++            // indexes it kicks only for the one it was asked to, and then
++            // spins on an answer.
++            if stop.is_set() || !queue.enable_notification(memory).unwrap_or(false) {
+                 break;
+-            };
+-            let written = match command(memory, &descriptors) {
+-                Some((said, at)) => u32::from(memory.write_obj(commands.answer(&said), at).is_ok()),
+-                None => 0,
+-            };
+-            if queue.add_used(memory, head, written).is_err() {
+-                return active.queue;
+             }
+-            answered = true;
+         }
+         if answered && queue.needs_notification(memory).unwrap_or(true) {
+             active.interrupt.trigger();
+@@ -945,6 +955,55 @@ mod tests {
+         net.quiesce().expect("quiet");
+     }
+ 
++    /// A driver with event indexes, as Linux is, kicks only for the command
++    /// the device asks a kick for, and spins on each answer: every command
++    /// it sends is asked for, not its first alone.
++    #[test]
++    #[ignore = "needs /dev/kvm"]
++    fn a_driver_that_kicks_only_when_asked_has_each_of_its_commands_answered() {
++        let vm = crate::vm::arch::machine_for_tests();
++        let routes = Arc::new(
++            crate::vm::interrupts::Routes::new(Arc::new(vm), Default::default()).expect("routes"),
++        );
++        let msix = Arc::new(crate::vm::interrupts::Msix::new(routes, 1, 0).expect("MSI-X"));
++        let memory = GuestMemoryMmap::<()>::from_ranges(&[(GuestAddress(0), 0x20000)]).unwrap();
++        let kick = vmm_sys_util::eventfd::EventFd::new(0).unwrap();
++        let mut queue = control_queue(&memory);
++        queue.set_event_idx(true);
++        let active = Active {
++            queue,
++            kick: kick.try_clone().unwrap(),
++            interrupt: super::super::Interrupt { msix, vector: 0 },
++        };
++        let commands = Commands {
++            used: Arc::new(Mutex::new(Used {
++                attached: vec![true; 4],
++                ..Used::new(Arc::new(Queues(Vec::new())))
++            })),
++            multi: true,
++        };
++        let stop = Stop::new().unwrap();
++        let serving = std::thread::spawn({
++            let (memory, stop) = (memory.clone(), stop.clone());
++            move || serve_control(&memory, active, &stop, &commands)
++        });
++        // A kick the driver does not make, since the device did not ask it.
++        let unmade = vmm_sys_util::eventfd::EventFd::new(0).unwrap();
++        for n in 0..5 {
++            // The thread has looked at its ring, found it empty and waits.
++            std::thread::sleep(std::time::Duration::from_millis(50));
++            // vring_need_event() of the one command put: the used ring's
++            // avail_event names it.
++            let asked: u16 = memory
++                .read_obj(GuestAddress(USED + 4 + 8 * u64::from(SIZE)))
++                .unwrap();
++            let kick = if asked == n { &kick } else { &unmade };
++            assert_eq!(send(&memory, kick, n, &[4, 0, 4, 0]), OK, "command {n}");
++        }
++        stop.set();
++        serving.join().unwrap();
++    }
++
+     /// A driver that changes its pairs over and over, as fast as it is
+     /// answered, gets through no more than one change in [`APART`]: what its
+     /// changes cost the host is bounded, and it is the one that waits. One
+-- 
+2.56.1
+

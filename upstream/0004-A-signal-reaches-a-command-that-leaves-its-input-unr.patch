@@ -1,0 +1,225 @@
+From f746e06d2845bc3efb4e67ad09256a532aeb23d9 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:43:04 +0530
+Subject: [PATCH] A signal reaches a command that leaves its input unread
+
+---
+ guest/init/src/exec.rs   |  64 ++++++++++++++++++----
+ guest/init/tests/exec.rs | 112 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 166 insertions(+), 10 deletions(-)
+
+diff --git a/guest/init/src/exec.rs b/guest/init/src/exec.rs
+index 945aca8e..a0b6b105 100644
+--- a/guest/init/src/exec.rs
++++ b/guest/init/src/exec.rs
+@@ -920,6 +920,40 @@ pub async fn join(mut requests: Streaming<JoinRequest>) -> Result<BoxStream<Writ
+     Ok(Box::pin(ReceiverStream::new(receive)))
+ }
+ 
++/// The most of what was typed that is taken off the queue while the command
++/// leaves its input unread, to look for a signal behind it.
++const WAITING_MOST: usize = 64;
++
++/// Writes `bytes` to the command's input. While they wait to be read, a
++/// signal typed after them is sent at once, for the command that reads
++/// nothing may be the one it is to end; what else is typed is left in
++/// `waiting`, in its order.
++async fn write_beside_signals(
++    pid: i32,
++    to: &AsyncFd<OwnedFd>,
++    bytes: &[u8],
++    counted: &std::sync::atomic::AtomicU64,
++    typed: &mut mpsc::Receiver<Input>,
++    waiting: &mut VecDeque<Input>,
++) -> std::io::Result<()> {
++    let writing = channel::write_counting(to, bytes, counted);
++    tokio::pin!(writing);
++    loop {
++        tokio::select! {
++            biased;
++            written = &mut writing => return written,
++            Some(next) = typed.recv(), if waiting.len() < WAITING_MOST => match next {
++                Input::Typed(Typed { typed: Some(typed::Typed::Signal(sent)) }) => {
++                    if let Ok(sent) = Signal::try_from(sent) {
++                        signal(pid, sent);
++                    }
++                }
++                other => waiting.push_back(other),
++            },
++        }
++    }
++}
++
+ async fn type_in(
+     pid: i32,
+     (input, copy): (Option<AsyncFd<OwnedFd>>, InputCopy),
+@@ -935,9 +969,14 @@ async fn type_in(
+         *input = None;
+         copy.lock().unwrap_or_else(PoisonError::into_inner).take();
+     };
++    let mut waiting = VecDeque::new();
+     loop {
+-        let typed = match typed.recv().await {
+-            Some(Input::Typed(typed)) => typed,
++        let next = match waiting.pop_front() {
++            Some(next) => Some(next),
++            None => typed.recv().await,
++        };
++        let said = match next {
++            Some(Input::Typed(said)) => said,
+             Some(Input::Handing) => return,
+             Some(Input::Gone) if named => continue,
+             Some(Input::Gone) | None => {
+@@ -952,16 +991,21 @@ async fn type_in(
+                 return;
+             }
+         };
+-        match typed.typed {
++        match said.typed {
+             Some(typed::Typed::Chunk(chunk)) => {
+-                let written = match (&input, &terminal) {
+-                    (_, Some(terminal)) => {
+-                        channel::write_counting(terminal, &chunk.bytes, counted).await
+-                    }
+-                    (Some(input), None) => {
+-                        channel::write_counting(input, &chunk.bytes, counted).await
++                let written = match terminal.as_deref().or(input.as_ref()) {
++                    Some(to) => {
++                        write_beside_signals(
++                            pid,
++                            to,
++                            &chunk.bytes,
++                            counted,
++                            &mut typed,
++                            &mut waiting,
++                        )
++                        .await
+                     }
+-                    (None, None) => Ok(()),
++                    None => Ok(()),
+                 };
+                 if let Err(error) = written {
+                     tracing::debug!(%error, "the command takes no more input");
+diff --git a/guest/init/tests/exec.rs b/guest/init/tests/exec.rs
+index 66575b1d..a374937f 100644
+--- a/guest/init/tests/exec.rs
++++ b/guest/init/tests/exec.rs
+@@ -490,3 +490,115 @@ async fn a_command_kept_with_a_terminal_reads_on_when_its_caller_goes_away() {
+     unsafe { libc::kill(pid, libc::SIGKILL) };
+     assert!(running.stop().await.success());
+ }
++
++/// Runs `sleep 60`, which reads none of its input, types this much and then
++/// a signal: how it ended, or none when it still runs five seconds later.
++async fn signalled_behind(input: usize, terminal: Option<Terminal>) -> Option<exited::Exited> {
++    let assets = assets();
++    let (running, channel) = start(&assets).await;
++    let (send, receive) = mpsc::channel(256);
++    let mut request = exec(&["sleep", "60"]);
++    request.terminal = terminal;
++    send.send(request).await.unwrap();
++    let mut answers = InitClient::new(channel)
++        .exec(ReceiverStream::new(receive))
++        .await
++        .unwrap()
++        .into_inner();
++    let piece = 64 * 1024;
++    for _ in 0..input / piece {
++        send.send(typed(typed::Typed::Chunk(Chunk {
++            bytes: vec![b'x'; piece],
++            ended: false,
++            cut: false,
++        })))
++        .await
++        .unwrap();
++    }
++    send.send(typed(typed::Typed::Signal(Signal::Term.into())))
++        .await
++        .unwrap();
++    let ended = tokio::time::timeout(std::time::Duration::from_secs(5), async {
++        loop {
++            match answers.message().await.unwrap()?.written? {
++                written::Written::Exited(exited) => return exited.exited,
++                _ => {}
++            }
++        }
++    })
++    .await
++    .ok()
++    .flatten();
++    drop((send, answers));
++    assert!(running.stop().await.success());
++    ended
++}
++
++#[tokio::test]
++async fn a_signal_reaches_a_command_that_leaves_its_input_unread() {
++    for (input, terminal) in [
++        (0, None),
++        (1 << 20, None),
++        (
++            1 << 20,
++            Some(Terminal {
++                columns: 80,
++                rows: 24,
++            }),
++        ),
++    ] {
++        assert_eq!(
++            signalled_behind(input, terminal).await,
++            Some(exited::Exited::Signal("term".into())),
++            "`sleep 60` was sent {input} bytes of input it does not read and then SIGTERM (terminal: {}), and 5 s later it still runs: the signal never reached it",
++            terminal.is_some()
++        );
++    }
++}
++
++#[tokio::test]
++async fn what_is_typed_while_a_command_reads_slowly_arrives_whole_and_in_order() {
++    let assets = assets();
++    let (running, channel) = start(&assets).await;
++    let (send, receive) = mpsc::channel(256);
++    send.send(exec(&[
++        "sh",
++        "-c",
++        "trap 'echo told' TERM; sleep 1; sha256sum",
++    ]))
++    .await
++    .unwrap();
++    let mut whole = Vec::new();
++    for piece in 0..100u8 {
++        let bytes = vec![piece; 60_000 + usize::from(piece)];
++        whole.extend_from_slice(&bytes);
++        send.send(typed(typed::Typed::Chunk(Chunk {
++            bytes,
++            ended: false,
++            cut: false,
++        })))
++        .await
++        .unwrap();
++    }
++    send.send(typed(typed::Typed::End(true))).await.unwrap();
++    let mut answers = InitClient::new(channel)
++        .exec(ReceiverStream::new(receive))
++        .await
++        .unwrap()
++        .into_inner();
++    let mut output = String::new();
++    while let Some(Written {
++        written: Some(said),
++    }) = answers.message().await.unwrap()
++    {
++        if let written::Written::Output(bytes) = said {
++            output += &String::from_utf8_lossy(&bytes);
++        }
++    }
++    let digest: String = <sha2::Sha256 as sha2::Digest>::digest(&whole)
++        .iter()
++        .map(|byte| format!("{byte:02x}"))
++        .collect();
++    assert_eq!(output, format!("{digest}  -\n"));
++    assert!(running.stop().await.success());
++}
+-- 
+2.56.1
+

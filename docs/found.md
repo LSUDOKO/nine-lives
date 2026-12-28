@@ -1,13 +1,15 @@
 # Found in virtax on the way
 
-Four faults of virtax itself. The proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. The first three are reported, and the fourth is written up to be:
+Ten faults of virtax itself: four that the proofs met, and [six more](#six-more-found-by-reading) that came from reading its code.
 
-| Fault | Issue | What virtax says, as of 27 December 2026 |
+Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
+
+| Fault | Issue | What virtax says, as of 28 December 2026 |
 | --- | --- | --- |
-| [An interrupt that comes while its vector is masked is lost](#an-interrupt-that-comes-while-its-vector-is-masked-is-lost) | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | Confirmed, for the net's data queues and every disk, on x86-64 and arm64. A fix is to come in the next release |
-| [A dead monitor's session can end the next one's](#a-dead-monitors-session-can-end-the-next-ones) | [boxd-sh/virtax#2421](https://github.com/boxd-sh/virtax/issues/2421) | Being checked in `blocks.rs`, also for a machine that virtax itself starts again |
-| [An NMI that KVM gives and does not take back](#an-nmi-that-kvm-gives-and-does-not-take-back) | [boxd-sh/virtax#2422](https://github.com/boxd-sh/virtax/issues/2422) | Confirmed against KVM's own code: a hypervisor under KVM can report such an NMI, a processor never does. The mend here is "KVM's own for that case". virtax adds that a hibernation or a point saved at such a moment by 0.1.22 or 0.1.23 cannot be carried on, and fixed both ends: the fix is merged and comes in the next release |
-| [A storage server killed while it makes a file of a log leaves a volume that is never served again](#a-killed-storage-server-can-leave-a-volume-that-is-never-served-again) | [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448) | Confirmed with a test of virtax's own on its main branch: "Your reading of the cause is right." Its fix is merged and comes in the next release: a part of a log that was made and not yet sized, or cut short, when its server ended reads as the end of the log, a machine's own read of a short file stays an error, and a volume that is stuck already is served again by the fixed build. Going through the other steps on the worker's own disk, virtax also made a new part's name safe on disk, and stopped several places from taking a file that could not be read for one that is not there |
+| [An interrupt that comes while its vector is masked is lost](#an-interrupt-that-comes-while-its-vector-is-masked-is-lost) | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | Confirmed, for the net's data queues and every disk, on x86-64 and arm64. Fixed in 0.1.24 |
+| [A dead monitor's session can end the next one's](#a-dead-monitors-session-can-end-the-next-ones) | [boxd-sh/virtax#2421](https://github.com/boxd-sh/virtax/issues/2421) | Fixed in 0.1.24: deleting the old socket and binding the new one are ordered by one lock |
+| [An NMI that KVM gives and does not take back](#an-nmi-that-kvm-gives-and-does-not-take-back) | [boxd-sh/virtax#2422](https://github.com/boxd-sh/virtax/issues/2422) | Confirmed against KVM's own code: a hypervisor under KVM can report such an NMI, a processor never does. The mend here is "KVM's own for that case". virtax adds that a hibernation or a point saved at such a moment by 0.1.22 or 0.1.23 cannot be carried on, and fixed both ends, in 0.1.24 |
+| [A storage server killed while it makes a file of a log leaves a volume that is never served again](#a-killed-storage-server-can-leave-a-volume-that-is-never-served-again) | [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448) | Confirmed with a test of virtax's own on its main branch: "Your reading of the cause is right." Fixed in 0.1.24: a part of a log that was made and not yet sized, or cut short, when its server ended reads as the end of the log, a machine's own read of a short file stays an error, and a volume that is stuck already is served again by the fixed build. Going through the other steps on the worker's own disk, virtax also made a new part's name safe on disk, and stopped several places from taking a file that could not be read for one that is not there |
 
 ## A dead monitor's session can end the next one's
 
@@ -65,3 +67,40 @@ Nothing that was answered is lost by it, as far as the code says: the write that
 
 Nine Lives does not build the storage server, so nothing is mended here. The proof does what an operator would: while the server is down it gives a file that is too short its 64 MiB, and keeps each such file and its length in the result (`storage.segments_lengthened`). The mend that the server needs is to take the end of a file for the end of the log while it replays its own log, and to let `cut_past` do the rest. [`upstream/`](../upstream) has it as a patch for virtax 0.1.23, with tests that fail without it, and says what it does not cover.
 
+## Six more, found by reading
+
+These six were not met by the proofs. They were found by reading virtax's code, on its main branch of 28 December 2026 (28426232), and the same code is in 0.1.25. Each has a test that fails there and passes with the mend. No test ran on a real cluster, and each report says what was a stand-in. They are not faults of machines that die, so Nine Lives does not carry these mends.
+
+| Fault | Where | What it was shown on | Mend | Reported |
+| --- | --- | --- | --- | --- |
+| **`vx machine exec --input` and `vx machine tunnel` stand still for good when much data goes both ways** | `cli/src/inside.rs`: while standard input waits for room to send, nothing takes the output or the signals | the real `vx`, against a stand-in for the control node | [0003](../upstream/0003-vx-takes-what-a-command-or-a-tunnel-sends-while-its-.patch) | [#2817](https://github.com/boxd-sh/virtax/issues/2817) |
+| **A signal never reaches a command that is not reading its input** | `guest/init/src/exec.rs`: the signal waits in one queue behind the input | virtax's init, run on a laptop | [0004](../upstream/0004-A-signal-reaches-a-command-that-leaves-its-input-unr.patch) | [#2818](https://github.com/boxd-sh/virtax/issues/2818) |
+| **`join_again` and `joinAgain` lose the end of a command's input, and the command waits for good** | `inside.py` of the Python SDK and `machines.ts` of the TypeScript one: the bytes are kept, and not that the input was ended | both SDKs, against a stand-in for the control node | [0005](../upstream/0005-A-join-again-types-the-end-that-was-typed-so-a-comma.patch) | [#2819](https://github.com/boxd-sh/virtax/issues/2819) |
+| **A guest's `ethtool -L` never returns, and holds the lock that every change of a net needs** | `worker/vmm/src/vm/virtio/net.rs`: the control queue asks for no kick after its first command | a real guest on virtax's monitor | [0006](../upstream/0006-A-net-s-control-queue-asks-its-driver-to-kick-for-ea.patch) | [#2820](https://github.com/boxd-sh/virtax/issues/2820) |
+| **A disk grown while its storage server restarts keeps its old size in the running machine** | `worker/vmm/src/vm/virtio/vhost_user.rs`: the new size is read as the link comes back, and the guest is not told | a real guest on virtax's monitor, with a stand-in for the storage server | [0007](../upstream/0007-A-disk-that-grew-while-its-storage-server-was-away-i.patch) | [#2821](https://github.com/boxd-sh/virtax/issues/2821) |
+| **A save of memory tried again after one failed write starts over in a second set of places** | `worker/storage/src/engine/memory.rs`: the list of places the layer holds is read once, before the first try | virtax's storage engine, with a pool that refuses one write | [0008](../upstream/0008-A-save-tried-again-goes-on-in-the-places-its-first-t.patch) | [#2822](https://github.com/boxd-sh/virtax/issues/2822) |
+
+<p align="center">
+  <img src="media/found/found-both-ways.png" alt="A terminal: the test for #2817 fails on virtax's main as it is and passes with the mend" width="100%">
+  <br><sub>#2817, without the mend and with it. <a href="../evidence/found/both-ways-before.txt">Before</a>, <a href="../evidence/found/both-ways-after.txt">after</a></sub>
+</p>
+<p align="center">
+  <img src="media/found/found-signal.png" alt="A terminal: the test for #2818 fails on virtax's main as it is and passes with the mend" width="100%">
+  <br><sub>#2818, without the mend and with it. <a href="../evidence/found/signal-before.txt">Before</a>, <a href="../evidence/found/signal-after.txt">after</a></sub>
+</p>
+<p align="center">
+  <img src="media/found/found-join-again.png" alt="A terminal: the test for #2819 fails on virtax's main as it is and passes with the mend" width="100%">
+  <br><sub>#2819, without the mend and with it. <a href="../evidence/found/join-again-before.txt">Before</a>, <a href="../evidence/found/join-again-after.txt">after</a></sub>
+</p>
+<p align="center">
+  <img src="media/found/found-channels.png" alt="A terminal: the test for #2820 fails on virtax's main as it is and passes with the mend" width="100%">
+  <br><sub>#2820, without the mend and with it. <a href="../evidence/found/channels-before.txt">Before</a>, <a href="../evidence/found/channels-after.txt">after</a></sub>
+</p>
+<p align="center">
+  <img src="media/found/found-grown.png" alt="A terminal: the test for #2821 fails on virtax's main as it is and passes with the mend" width="100%">
+  <br><sub>#2821, without the mend and with it. <a href="../evidence/found/grown-before.txt">Before</a>, <a href="../evidence/found/grown-after.txt">after</a></sub>
+</p>
+<p align="center">
+  <img src="media/found/found-save.png" alt="A terminal: the test for #2822 fails on virtax's main as it is and passes with the mend" width="100%">
+  <br><sub>#2822, without the mend and with it. <a href="../evidence/found/save-before.txt">Before</a>, <a href="../evidence/found/save-after.txt">after</a></sub>
+</p>

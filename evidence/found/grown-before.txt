@@ -1,0 +1,18 @@
+# virtax main (28426232) as it is, with only the test added
+# a real guest, Linux 7.3.6, that reads /sys/block/vda/size once a second
+guest: size 1 131072
+guest: size 2 131072
+--- the storage server goes; the disk grows from 64 MiB (131072 sectors) to 128 MiB (262144); the server is back
+guest: size 3 131072
+guest: size 4 131072
+guest: size 11 131072
+assertion `left == right` failed: the bytes the machine sees 10 s after its block was joined again
+  left: 67108864
+ right: 134217728
+test a_disk_grown_while_its_storage_server_is_away_is_seen_at_its_new_size ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 41.66s
+
+# the unit test
+$ cargo test -p virtax-vmm --lib a_block_that_grew_while -- --ignored
+test vm::virtio::vhost_user::tests::a_block_that_grew_while_its_link_was_down_tells_its_driver_once_it_is_joined_again ... FAILED
+assertion `left != right` failed: the driver is told that the block's configuration changed

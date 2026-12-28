@@ -1,0 +1,159 @@
+From cf6ea7e491a61c87a7bdb6dd66a11c8e1f0c3a21 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:42:36 +0530
+Subject: [PATCH] A save tried again goes on in the places its first try was
+ granted
+
+A save of a layer of memory is tried again within one order when a write
+of it fails. Since #2603 it carries on only in places it knows the cluster
+holds for the layer, but that list was read before the first try and never
+told of the places the first try was granted. So a new layer's second try
+found its own places not held, started again at byte 0 and asked for a
+second set of places, which a pool with room for one copy refuses.
+---
+ worker/storage/src/engine/memory.rs |  8 ++-
+ worker/storage/tests/engine.rs      | 93 +++++++++++++++++++++++++++++
+ 2 files changed, 98 insertions(+), 3 deletions(-)
+
+diff --git a/worker/storage/src/engine/memory.rs b/worker/storage/src/engine/memory.rs
+index 5ab17988..f2f6ed9d 100644
+--- a/worker/storage/src/engine/memory.rs
++++ b/worker/storage/src/engine/memory.rs
+@@ -325,10 +325,10 @@ impl Engine {
+             InThePool::Begun(places, strays) => (places, strays),
+             InThePool::Nothing(strays) => (BTreeMap::new(), strays),
+         };
+-        let (begun, mut strays) = begun;
++        let (mut begun, mut strays) = begun;
+         let mut tries = 0;
+         loop {
+-            match self.save_memory_once(layer, source, &begun, &mut strays) {
++            match self.save_memory_once(layer, source, &mut begun, &mut strays) {
+                 Err(EngineError::Pool(failure)) if tries < 3 => {
+                     tracing::warn!(%layer, %failure, "saving a layer of memory failed; carrying on from what is safe");
+                     tries += 1;
+@@ -436,7 +436,7 @@ impl Engine {
+         &self,
+         layer: &MemoryLayerName,
+         source: &dyn PageSource,
+-        begun: &BTreeMap<u32, PoolPlace>,
++        begun: &mut BTreeMap<u32, PoolPlace>,
+         strays: &mut Vec<PoolPlace>,
+     ) -> Result<(), EngineError> {
+         let started = Instant::now();
+@@ -505,6 +505,8 @@ impl Engine {
+                         }
+                     }
+                 };
++                // The layer's from here on, for a try after this one too.
++                begun.insert(ordinal, place.clone());
+                 vacant.insert(place);
+                 self.save_saving(layer, sum, done, &places)?;
+             }
+diff --git a/worker/storage/tests/engine.rs b/worker/storage/tests/engine.rs
+index 31f9bb68..207165cc 100644
+--- a/worker/storage/tests/engine.rs
++++ b/worker/storage/tests/engine.rs
+@@ -3489,6 +3489,99 @@ fn a_save_carries_on_only_in_places_the_cluster_holds_for_its_layer() {
+     brought_whole(&place.worker("worker-1"), &layer, &memory);
+ }
+ 
++/// A pool whose write that brings what was written past `refused_past` bytes
++/// fails, once: every write before it and after it is taken.
++struct OneWriteRefused {
++    pool: Arc<dyn PoolIo>,
++    written: AtomicU64,
++    refused_past: u64,
++}
++
++impl Through for OneWriteRefused {
++    fn inner(&self) -> &dyn PoolIo {
++        &*self.pool
++    }
++
++    fn write_then(&self, at: u64, data: Arc<[u8]>, done: WriteDone) {
++        let len = data.len() as u64;
++        let before = self.written.fetch_add(len, Ordering::SeqCst);
++        if before < self.refused_past && before + len >= self.refused_past {
++            done(Err(PoolFailure(String::from(
++                "the pool refuses this write",
++            ))));
++        } else {
++            self.pool.write_then(at, data, done);
++        }
++    }
++}
++
++through!(OneWriteRefused);
++
++/// A save of a layer of memory tried again after one write of it failed goes
++/// on in the places it was granted and from what it made safe: it asks for no
++/// second set of places, which a pool with room for the layer alone has not,
++/// and reads no more than what was not safe yet again.
++#[test]
++fn a_save_tried_again_after_a_failed_write_goes_on_in_its_own_places() {
++    let size = 160 * MIB;
++    let segment = 4 * MIB;
++    let memory = pattern(43, size as usize);
++    let source = || Source {
++        pages: vec![Pages {
++            from: Bytes(0),
++            size: Bytes(size),
++        }],
++        memory: memory.clone(),
++        fail_after: None,
++        reads: AtomicU64::new(0),
++    };
++    let layer = MemoryLayerName::try_from("point-1").expect("a name");
++    let any = AnyLayer::Memory(layer.clone());
++    // What a save no write of which fails takes.
++    let calm = Place::new(512 * MIB, segment, 2 * MIB);
++    calm.worker("worker-0")
++        .save_memory(&layer, &source())
++        .expect("a save with every write taken");
++    let needed = calm.record.places_of(&any).len() as u64;
++    let mut wrong = Vec::new();
++    for room in [3 * needed, needed] {
++        let place = Place::new(room * segment, segment, 2 * MIB);
++        let pool = Arc::new(OneWriteRefused {
++            pool: place.base(),
++            written: AtomicU64::new(0),
++            refused_past: 100 * MIB,
++        });
++        let engine = place.worker_on("worker-0", pool as Arc<dyn PoolIo>);
++        let source = source();
++        let saved = engine.save_memory(&layer, &source);
++        let read = source.reads.load(Ordering::SeqCst) / MIB;
++        let given_back: usize = place
++            .record
++            .told()
++            .iter()
++            .map(|told| match told {
++                Told::GivenBack { segments, .. } => segments.len(),
++                _ => 0,
++            })
++            .sum();
++        let taken = place.record.places_of(&any).len() + given_back;
++        // 64 MiB of it were safe as the write failed.
++        if saved.is_err() || taken as u64 != needed || read >= 2 * size / MIB - 64 {
++            wrong.push(format!(
++                "a pool of {room} places, a layer that needs {needed}: the save took {taken} places, read {read} MiB of the machine's {} MiB, and ended {saved:?}",
++                size / MIB
++            ));
++            continue;
++        }
++        brought_whole(&place.worker("worker-1"), &layer, &memory);
++    }
++    assert!(
++        wrong.is_empty(),
++        "one write failed once:\n{}",
++        wrong.join("\n")
++    );
++}
++
+ #[test]
+ fn an_imported_file_is_a_base_layer() {
+     let place = Place::small();
+-- 
+2.56.1
+

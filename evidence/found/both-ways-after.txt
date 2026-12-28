@@ -1,0 +1,7 @@
+# with the mend
+$ cargo test -p virtax-cli --test both_ways
+running 3 tests
+test a_tunnel_carries_both_ways_at_once ... ok
+test a_filter_given_a_large_input_runs_to_its_end ... ok
+test a_command_that_writes_before_it_reads_runs_to_its_end ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.60s

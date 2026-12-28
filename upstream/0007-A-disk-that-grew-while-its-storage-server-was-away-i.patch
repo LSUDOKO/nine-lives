@@ -1,0 +1,261 @@
+From cf5cadf41eb40bfd5f85a9d8ff64eaa80fcf62de Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:13:35 +0530
+Subject: [PATCH] A disk that grew while its storage server was away is told to
+ its machine once it is joined again
+
+---
+ worker/vmm/src/vm/virtio/mod.rs        |  11 +-
+ worker/vmm/src/vm/virtio/vhost_user.rs | 174 +++++++++++++++++++++++++
+ 2 files changed, 184 insertions(+), 1 deletion(-)
+
+diff --git a/worker/vmm/src/vm/virtio/mod.rs b/worker/vmm/src/vm/virtio/mod.rs
+index 197a5922..2be79c2b 100644
+--- a/worker/vmm/src/vm/virtio/mod.rs
++++ b/worker/vmm/src/vm/virtio/mod.rs
+@@ -215,6 +215,11 @@ pub trait Backend: Send {
+     fn adopt(&mut self, _saved: &[u8]) -> bool {
+         false
+     }
++    /// Whether the device's configuration changed as its backend was joined
++    /// again, with nothing else to tell its driver: said once.
++    fn changed(&mut self) -> bool {
++        false
++    }
+     fn save_more(&self, _device: &mut saved::Device) {}
+     fn restore_more(&mut self, _device: &saved::Device) -> anyhow::Result<()> {
+         Ok(())
+@@ -698,7 +703,11 @@ impl Transport {
+                 features: self.driver_features,
+                 queues,
+             })
+-            .map_err(Unstarted::Backend)
++            .map_err(Unstarted::Backend)?;
++        if self.backend.changed() {
++            self.config_changed();
++        }
++        Ok(())
+     }
+ 
+     fn queues_from(
+diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
+index febea6f1..7a318317 100644
+--- a/worker/vmm/src/vm/virtio/vhost_user.rs
++++ b/worker/vmm/src/vm/virtio/vhost_user.rs
+@@ -633,6 +633,12 @@ fn let_go(watched: &UnixStream, leaving: &Leaving) -> bool {
+ 
+ pub struct VhostUserBlock {
+     link: Option<Link>,
++    /// The configuration of the last link, which the driver was told of.
++    shown: Option<Arc<Shown>>,
++    /// Set when a new link shows another size than the last did, until the
++    /// driver is told: the storage server tells only of what grows while the
++    /// link is up.
++    changed: bool,
+     /// Kept from the device's first start in this vmm until it resets.
+     region: Option<Region>,
+     /// Set when a stop was given up on: refused again until a new session.
+@@ -668,6 +674,8 @@ impl VhostUserBlock {
+                 cpus,
+                 queues: link.queues,
+             },
++            shown: Some(link.shown.clone()),
++            changed: false,
+             link: Some(link),
+             region: None,
+             in_flight: None,
+@@ -692,6 +700,8 @@ impl VhostUserBlock {
+     ) -> Self {
+         Self {
+             link: None,
++            shown: None,
++            changed: false,
+             region: None,
+             in_flight: None,
+             given_up: Arc::default(),
+@@ -738,6 +748,13 @@ impl VhostUserBlock {
+             tracing::warn!(volume = %self.volume, error = format!("{error:#}"), "cannot listen for the block's changes");
+         }
+         tracing::info!(volume = %self.join.volume, took_us = started.elapsed().as_micros(), "a block is joined to the storage server");
++        if let Some(last) = self.shown.replace(link.shown.clone()) {
++            let (from, to) = (last.capacity(), link.shown.capacity());
++            if from != to {
++                tracing::info!(volume = %self.volume, from = from * SECTOR, to = to * SECTOR, "the block's size changed while its link was down");
++                self.changed = true;
++            }
++        }
+         self.link = Some(link);
+         self.lease = Some(lease);
+         self.in_flight = None;
+@@ -1062,6 +1079,10 @@ impl Backend for VhostUserBlock {
+         was != now
+     }
+ 
++    fn changed(&mut self) -> bool {
++        std::mem::take(&mut self.changed)
++    }
++
+     fn class(&self) -> u32 {
+         0x01_80_00
+     }
+@@ -2527,4 +2548,157 @@ mod tests {
+         drop(root);
+         serving.join().unwrap();
+     }
++
++    /// A storage server that answers every attach.
++    struct Attaching;
++
++    #[tonic::async_trait]
++    impl virtax_storage::storage_server::Storage for Attaching {
++        async fn attach(
++            &self,
++            request: tonic::Request<virtax_storage::AttachRequest>,
++        ) -> Result<tonic::Response<virtax_storage::AttachAnswer>, tonic::Status> {
++            Ok(tonic::Response::new(virtax_storage::AttachAnswer {
++                attached: request.into_inner().volume,
++                attachment: 1,
++            }))
++        }
++
++        async fn detach(
++            &self,
++            request: tonic::Request<virtax_storage::DetachRequest>,
++        ) -> Result<tonic::Response<virtax_storage::DetachAnswer>, tonic::Status> {
++            Ok(tonic::Response::new(virtax_storage::DetachAnswer {
++                detached: request.into_inner().volume,
++                superseded: false,
++            }))
++        }
++    }
++
++    /// A volume that grew while its storage server was away, as while it
++    /// starts again: that server opens it at its new size and has nothing to
++    /// tell, so the driver is told once the block is joined again, and not
++    /// again when it is joined at the same size.
++    #[test]
++    #[ignore = "needs /dev/kvm"]
++    fn a_block_that_grew_while_its_link_was_down_tells_its_driver_once_it_is_joined_again() {
++        let runtime = tokio::runtime::Builder::new_multi_thread()
++            .enable_all()
++            .build()
++            .unwrap();
++        let directory = tempfile::tempdir().unwrap();
++        let blocks = directory.path().join("blocks.sock");
++        let vhost = directory.path().join("vhost");
++        std::fs::create_dir(&vhost).unwrap();
++        let stop = tokio_util::sync::CancellationToken::new();
++        runtime.block_on(async {
++            let router = tonic::transport::Server::builder().add_service(
++                virtax_storage::storage_server::StorageServer::new(Attaching),
++            );
++            let (at, stopping) = (blocks.clone(), stop.clone());
++            tokio::spawn(async move { virtax_program::serve_unix(router, &at, stopping).await });
++            while !blocks.exists() {
++                tokio::time::sleep(Duration::from_millis(10)).await;
++            }
++        });
++        let volume = VolumeName::from("growing");
++        let listener =
++            std::os::unix::net::UnixListener::bind(crate::storage::socket(&vhost, &volume))
++                .unwrap();
++        let sectors = Arc::new(AtomicU64::new(2048));
++        let (serving, served) = mpsc::channel();
++        std::thread::spawn({
++            let sectors = sectors.clone();
++            move || {
++                for stream in listener.incoming().map(Result::unwrap) {
++                    serving.send(stream.try_clone().unwrap()).unwrap();
++                    let sectors = sectors.clone();
++                    std::thread::spawn(move || {
++                        let (giving, _given) = mpsc::channel();
++                        serve(stream, sectors, giving);
++                    });
++                }
++            }
++        });
++        let root = virtax_machine::BlockName::from("root");
++        let lease = crate::storage::Storage::new(&blocks, runtime.handle().clone())
++            .attach(&volume, &root)
++            .unwrap();
++        let block = VhostUserBlock::new(lease, root, 1).unwrap();
++        let vm = crate::vm::arch::machine_for_tests();
++        let routes = Arc::new(
++            crate::vm::interrupts::Routes::new(Arc::new(vm), Default::default()).expect("routes"),
++        );
++        let backing = vmm_sys_util::tempfile::TempFile::new().unwrap().into_file();
++        backing.set_len(0x10000).unwrap();
++        let memory = GuestMemoryMmap::from_ranges_with_files([(
++            GuestAddress(0),
++            0x10000,
++            Some(vm_memory::FileOffset::new(backing, 0)),
++        )])
++        .unwrap();
++        let mut device = super::super::Transport::new(
++            super::super::Label {
++                kind: crate::proto::saved::Kind::Block,
++                name: String::from("root"),
++            },
++            Box::new(block),
++            routes,
++            Arc::new(super::super::Windows(Vec::new())),
++            memory,
++            0xe000_0000,
++            0,
++        )
++        .expect("a transport");
++        for (offset, value) in [
++            (0x14, 1 | 2),
++            (0x14, 1 | 2 | 8),
++            (0x10, 0),
++            (0x18, 16),
++            (0x20, 0x1000),
++            (0x28, 0x2000),
++            (0x30, 0x3000),
++            (0x1c, 1),
++            (0x14, 1 | 2 | 8 | 4),
++        ] {
++            device.write_common(offset, value);
++        }
++        let generation = |device: &mut super::super::Transport| device.read_common(0x15);
++        let before = generation(&mut device);
++        // Its vector is masked: an interrupt raised on it stays pending.
++        assert!(!device.msix.save().vectors[0].pending);
++
++        let again = |device: &mut super::super::Transport| {
++            served
++                .recv_timeout(PATIENT)
++                .unwrap()
++                .shutdown(Shutdown::Both)
++                .unwrap();
++            device.repair();
++            assert!(!device.lost(), "the block is joined again");
++        };
++        again(&mut device);
++        assert_eq!(generation(&mut device), before, "nothing changed");
++
++        sectors.store(8192, Ordering::SeqCst);
++        again(&mut device);
++        let mut size = [0u8; 8];
++        device.backend.read_config(0, &mut size);
++        assert_eq!(
++            u64::from_le_bytes(size),
++            8192,
++            "the device has its new size"
++        );
++        assert_ne!(
++            generation(&mut device),
++            before,
++            "the driver is told that the block's configuration changed"
++        );
++        assert!(
++            device.msix.save().vectors[0].pending,
++            "its configuration interrupt is raised"
++        );
++        drop(device);
++        stop.cancel();
++    }
+ }
+-- 
+2.56.1
+

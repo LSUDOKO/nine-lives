@@ -1,0 +1,14 @@
+# with the mend
+# a real guest, Linux 7.3.6, that reads /sys/block/vda/size once a second
+guest: size 1 131072
+guest: size 2 131072
+--- the storage server goes; the disk grows from 64 MiB (131072 sectors) to 128 MiB (262144); the server is back
+guest: size 3 262144
+guest: size 4 262144
+guest: size 11 262144
+test a_disk_grown_while_its_storage_server_is_away_is_seen_at_its_new_size ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 41.70s
+
+# the unit test
+$ cargo test -p virtax-vmm --lib a_block_that_grew_while -- --ignored
+test vm::virtio::vhost_user::tests::a_block_that_grew_while_its_link_was_down_tells_its_driver_once_it_is_joined_again ... ok

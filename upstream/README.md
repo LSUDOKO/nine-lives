@@ -1,6 +1,6 @@
 # Mends offered to virtax
 
-Nine Lives does not build what is in this folder. There are two patches here, each for virtax's storage server, which is a program of its own and is taken as virtax ships it. They are here because the proofs found the faults, and virtax takes reports and not pull requests from outside ([CONTRIBUTING.md](https://github.com/boxd-sh/virtax/blob/main/CONTRIBUTING.md): "Issues, not pull requests"). The report is [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448), and it points here. virtax confirmed the fault with a test of its own and has merged its own fix for its next release, on the same line: a log that was cut short reads as its end, and a machine's own read of a short file stays an error. The patch here is kept as what was offered.
+Nine Lives does not build what is in this folder. There are eight patches here. The first two are for faults of the storage server that the proofs met, and are for virtax 0.1.23. The other six are for faults found by reading, [below](#3-to-8-six-found-by-reading), and are for its main branch. They are here because virtax takes reports and not pull requests from outside ([CONTRIBUTING.md](https://github.com/boxd-sh/virtax/blob/main/CONTRIBUTING.md): "Issues, not pull requests"). The report of the first is [boxd-sh/virtax#2448](https://github.com/boxd-sh/virtax/issues/2448), and it points here. virtax confirmed the fault with a test of its own and has its own fix in 0.1.24, on the same line: a log that was cut short reads as its end, and a machine's own read of a short file stays an error. The patch here is kept as what was offered.
 
 # 1. A volume that a killed storage server leaves stuck
 
@@ -56,7 +56,7 @@ Someone who had not written the mend read it against every caller of the replay.
 
 # 2. A session that ends late deletes the next one's socket
 
-The report is [boxd-sh/virtax#2421](https://github.com/boxd-sh/virtax/issues/2421), which virtax is checking. Nine Lives itself only waits the fault out: a new monitor waits until the old socket is gone. This is a mend at the place of the fault.
+The report is [boxd-sh/virtax#2421](https://github.com/boxd-sh/virtax/issues/2421), and virtax fixed it in 0.1.24 with one lock that orders the two steps. The patch here is kept as what was offered. Nine Lives itself only waits the fault out: a new monitor waits until the old socket is gone. This is a mend at the place of the fault.
 
 ## The fault
 
@@ -92,8 +92,35 @@ The report had proposed that the watcher hold the lock of attach and detach unti
 
 ```
 git clone --depth 1 --branch v0.1.23 https://github.com/boxd-sh/virtax && cd virtax
-git am ../nine-lives/upstream/*.patch
+git am ../nine-lives/upstream/000[12]-*.patch
 cargo test --locked -p virtax-storage --test engine _logs_
 cargo test --locked -p virtax-storage --lib short_local_file
 cargo test --locked -p virtax-storage --lib a_session_that_ends_after_the_next_one_began
 ```
+
+# 3 to 8. Six found by reading
+
+These six were not met by the proofs. They were found by reading virtax's code, on its main branch of 28 December 2026 (28426232), and the same code is in 0.1.25. Each has a test that fails there and passes with the mend. No test ran on a real cluster, and each report says what was a stand-in. They are not faults of machines that die, so Nine Lives does not carry these mends.
+
+| Fault | Where | What it was shown on | Mend | Reported |
+| --- | --- | --- | --- | --- |
+| **`vx machine exec --input` and `vx machine tunnel` stand still for good when much data goes both ways** | `cli/src/inside.rs`: while standard input waits for room to send, nothing takes the output or the signals | the real `vx`, against a stand-in for the control node | [0003](0003-vx-takes-what-a-command-or-a-tunnel-sends-while-its-.patch) | [#2817](https://github.com/boxd-sh/virtax/issues/2817) |
+| **A signal never reaches a command that is not reading its input** | `guest/init/src/exec.rs`: the signal waits in one queue behind the input | virtax's init, run on a laptop | [0004](0004-A-signal-reaches-a-command-that-leaves-its-input-unr.patch) | [#2818](https://github.com/boxd-sh/virtax/issues/2818) |
+| **`join_again` and `joinAgain` lose the end of a command's input, and the command waits for good** | `inside.py` of the Python SDK and `machines.ts` of the TypeScript one: the bytes are kept, and not that the input was ended | both SDKs, against a stand-in for the control node | [0005](0005-A-join-again-types-the-end-that-was-typed-so-a-comma.patch) | [#2819](https://github.com/boxd-sh/virtax/issues/2819) |
+| **A guest's `ethtool -L` never returns, and holds the lock that every change of a net needs** | `worker/vmm/src/vm/virtio/net.rs`: the control queue asks for no kick after its first command | a real guest on virtax's monitor | [0006](0006-A-net-s-control-queue-asks-its-driver-to-kick-for-ea.patch) | [#2820](https://github.com/boxd-sh/virtax/issues/2820) |
+| **A disk grown while its storage server restarts keeps its old size in the running machine** | `worker/vmm/src/vm/virtio/vhost_user.rs`: the new size is read as the link comes back, and the guest is not told | a real guest on virtax's monitor, with a stand-in for the storage server | [0007](0007-A-disk-that-grew-while-its-storage-server-was-away-i.patch) | [#2821](https://github.com/boxd-sh/virtax/issues/2821) |
+| **A save of memory tried again after one failed write starts over in a second set of places** | `worker/storage/src/engine/memory.rs`: the list of places the layer holds is read once, before the first try | virtax's storage engine, with a pool that refuses one write | [0008](0008-A-save-tried-again-goes-on-in-the-places-its-first-t.patch) | [#2822](https://github.com/boxd-sh/virtax/issues/2822) |
+
+What each mend leaves open is in its report. All six apply together to virtax's main of 28 December 2026 (28426232, and 08f62091):
+
+```
+git clone https://github.com/boxd-sh/virtax && cd virtax && git checkout 28426232
+git am ../nine-lives/upstream/000[3-8]-*.patch
+cargo test -p virtax-cli --test both_ways
+cargo build -p virtax-init && cargo test -p virtax-init --test exec
+cargo test -p virtax-vmm --lib a_driver_that_kicks_only_when_asked -- --ignored
+cargo test -p virtax-vmm --lib a_block_that_grew_while -- --ignored
+cargo test -p virtax-storage --test engine a_save_tried_again_after_a_failed_write
+```
+
+The tests of the two SDKs are `sdk/python/tests/test_join_again_end.py`, with pytest, and `sdk/typescript/test/kept-join.test.ts`, with `bun test`. [`evidence/found/rig`](../evidence/found/rig) has the programs that ran the two real guests.

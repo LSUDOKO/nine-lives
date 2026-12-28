@@ -63,7 +63,7 @@ monitor in the format in which virtax moves machines between servers. In 4,000 i
 still for 14.2 to 18.3\ms{} in the median and 62.3\ms{} at the longest on nested, shared hardware; 795,521 answers over TCP and 831,530 disk
 blocks were checked, and none was lost, repeated or wrong. Deaths forced at 26 named places between steps that are not atomic added 237 more,
 all survived. The same path puts a new build of the monitor under running guests without draining them. On the way the proofs met four faults
-in virtax itself, three of which its maintainers have confirmed.
+in virtax itself, all of which its maintainers have since fixed.
 \end{minipage}
 \vspace{5mm}
 
@@ -105,7 +105,7 @@ compare-and-swap, and holds when the new monitor is killed as well.
 \item \textbf{Live replacement} of the monitor's build by the very same path (\S\ref{sec:build}), so that every kill also tests the update.
 \item \textbf{An evaluation by killing} (\S\ref{sec:eval}): 4,000 random deaths, 237 deaths at chosen instructions, the storage server
 killed in the same instant, fifteen harder moments of a guest's life, and the cost for a guest that nobody kills.
-\item \textbf{Four faults found in virtax} (\S\ref{sec:found}), three confirmed upstream, with tested patches offered for two.
+\item \textbf{Four faults found in virtax} (\S\ref{sec:found}), all fixed upstream in virtax 0.1.24, and six more found by reading its code, each reported with a test and a mend.
 \end{itemize}
 
 Everything here can be run again: the patches, the proofs and the data of every run, including those that failed, are public~\cite{repo}.
@@ -506,7 +506,7 @@ Killing a system thousands of times exercises paths that its ordinary tests do n
 (Table~\ref{tab:found}). All were reported with the lines of code, the runs and what a terminal showed.
 
 \begin{table*}[t]
-\caption{Four faults of virtax that the proofs met. Status as of 27 December 2026.}\label{tab:found}
+\caption{Four faults of virtax that the proofs met. virtax fixed all four in 0.1.24, of 27 December 2026.}\label{tab:found}
 \footnotesize
 \begin{tabularx}{\textwidth}{@{}>{\RaggedRight}p{50mm}>{\RaggedRight}p{37mm}>{\RaggedRight}p{37mm}L@{}}
 \toprule
@@ -514,17 +514,17 @@ Fault & When it shows & What was done here & Upstream\\
 \midrule
 An interrupt raised by an eventfd while its vector is masked is lost; the device can then stay silent & When a guest moves interrupts,
 as when a processor is taken away. Needs no death & Patch 0004, with a unit test that fails without it & \#2419: confirmed, for the net's
-data queues and every disk, on x86-64 and arm64. Fix to come\\
+data queues and every disk, on x86-64 and arm64. Fixed in 0.1.24\\
 \addlinespace
 An NMI that KVM reports as an exception cannot be set again (\code{EINVAL}) & On Intel under Hyper-V, when a processor's state is read at an
-NMI that was cut short & Patch 0005, with a unit test & \#2422: confirmed against KVM's own code; it broke hibernation too. Fix merged\\
+NMI that was cut short & Patch 0005, with a unit test & \#2422: confirmed against KVM's own code; it broke hibernation too. Fixed in 0.1.24\\
 \addlinespace
 A dead monitor's storage session can delete the socket of the next one & When a machine starts again within milliseconds of its monitor's
-death & The new monitor waits until the old socket is gone. A tested patch for the storage server is offered & \#2421: being checked\\
+death & The new monitor waits until the old socket is gone. A tested patch for the storage server is offered & \#2421: fixed in 0.1.24; one lock orders the two steps\\
 \addlinespace
 A storage server killed while it makes a file of a log leaves a volume that is never served again & When the storage server dies between
-two calls. Needs no monitor to die & A tested patch for the storage engine is offered & \#2448: confirmed with a test of virtax's own. Fix
-merged; two more windows of the kind were mended\\
+two calls. Needs no monitor to die & A tested patch for the storage engine is offered & \#2448: confirmed with a test of virtax's own. Fixed
+in 0.1.24; two more windows of the kind were mended\\
 \bottomrule
 \end{tabularx}
 \end{table*}
@@ -532,6 +532,14 @@ merged; two more windows of the kind were mended\\
 virtax takes reports and not pull requests from outside, so the two mends for its storage server are offered as patch files with tests that
 fail on virtax 0.1.23 and pass with the patch. Both were tested on a laptop only: the first was not tried on a server that runs, the second not with a monitor that dies with a write in flight. A second reading of the first found it right for a killed server but pointed out that after a power loss it can turn a refusal into a truncation.
 These limits are written beside the patches.
+
+\textbf{Six more, found by reading.} The proofs did not meet these. They came from reading virtax's main branch of 28 December 2026, and the same
+code is in 0.1.25. \code{vx machine exec} and \code{tunnel} stand still for good when much data goes both ways (\#2817). A signal never reaches a
+command that is not reading its input (\#2818). Joining a command again loses the end of its input (\#2819). A guest's \code{ethtool -L} never
+returns and holds the kernel's lock for net changes (\#2820). A disk grown while its storage server restarts keeps its old size in the running
+guest (\#2821). A save of memory tried again after one failed write starts over in a second set of places (\#2822). Each was reported with a test
+that fails on virtax as it is and passes with the mend offered. \#2820 and \#2821 were shown in a real guest. None was tried on a real cluster, and
+virtax had not answered these reports when this was written.
 
 The first fault deserves a note on evidence. \code{prove/shrink} resized machines and killed nothing: with virtax's own monitor one machine
 of 16 gave no answer for 15 seconds, and with the patch none of 16 did. One against none is too few to prove anything, so a unit test on KVM
