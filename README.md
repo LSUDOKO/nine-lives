@@ -411,6 +411,25 @@ These are all nine CI runs that finished with the patches as released, each with
 
 ## Faults found in virtax
 
+### Every report
+
+As of 28 December 2026: ten reports, four of them fixed by virtax. [All of them on GitHub](https://github.com/boxd-sh/virtax/issues?q=is%3Aissue+author%3ALSUDOKO).
+
+| Report | Fault | State |
+| --- | --- | --- |
+| [#2419](https://github.com/boxd-sh/virtax/issues/2419) | An interrupt raised while its vector is masked is lost | Fixed in 0.1.24 |
+| [#2421](https://github.com/boxd-sh/virtax/issues/2421) | A dead monitor's storage session can delete the next one's socket | Fixed in 0.1.24 |
+| [#2422](https://github.com/boxd-sh/virtax/issues/2422) | An NMI that KVM says as an exception cannot be set again | Fixed in 0.1.24 |
+| [#2448](https://github.com/boxd-sh/virtax/issues/2448) | A storage server killed while it makes a file of a log leaves a volume that is never served again | Fixed in 0.1.24 |
+| [#2817](https://github.com/boxd-sh/virtax/issues/2817) | `vx machine exec --input` and `vx machine tunnel` stand still when much data goes both ways | Open, mend offered |
+| [#2818](https://github.com/boxd-sh/virtax/issues/2818) | A signal never reaches a command that is not reading its input | Open, mend offered |
+| [#2819](https://github.com/boxd-sh/virtax/issues/2819) | `join_again` and `joinAgain` lose the end of a command's input | Open, mend offered |
+| [#2820](https://github.com/boxd-sh/virtax/issues/2820) | A guest's `ethtool -L` never returns | Open, mend offered |
+| [#2821](https://github.com/boxd-sh/virtax/issues/2821) | A disk grown while its storage server restarts keeps its old size in the machine | Open, mend offered |
+| [#2822](https://github.com/boxd-sh/virtax/issues/2822) | A save of memory tried again after one failed write starts over | Open, mend offered |
+
+### Four that the proofs met
+
 The proofs met four faults that are in virtax itself. All were reported, and virtax fixed all four in 0.1.24, of 27 December 2026. [docs/found.md](docs/found.md) has the lines of code and the runs, and [evidence/found](evidence/found) what a terminal showed of each.
 
 | Fault | When it shows | What was done here | Reported |
