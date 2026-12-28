@@ -32,7 +32,7 @@
 
 **With Nine Lives the machine goes on.** Same memory, same boot, same TCP connections, every disk block as it was written. It stands still for some tens of milliseconds, and a new monitor has it. The same way puts a new build of the monitor under running machines, with no draining and no second server.
 
-It is a patch to virtax 0.1.23 of eleven commits, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [Six more](#six-more-found-by-reading), found by reading its code, are reported with a test and a mend each.
+It is a patch to virtax 0.1.23 of eleven commits, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [21 more](#every-report), found by reading its code, are reported with a test and a mend each.
 
 <p align="center">
   <img src="docs/media/kill.gif" alt="Terminal recording: a client gets thousands of answers over one connection while ninelives kill ends the machine's monitor twice. The machine stands still for 17.7 and 19.1 ms, and the count of answers goes on." width="100%">
@@ -54,7 +54,7 @@ It is a patch to virtax 0.1.23 of eleven commits, two small tools, and the proof
 | 5 min | [Death at 26 places](#death-at-each-of-26-places) | Why "at any instruction" is more than luck |
 | 5 min | [patches/](patches) | Eleven commits, each with one purpose |
 | 10 min | [`./try`](#try-it) on an empty server | All of it, on your own hardware |
-| Any time | [docs/found.md](docs/found.md) | Four faults of virtax that the proofs met and virtax fixed, and six more, with the lines and the runs |
+| Any time | [docs/found.md](docs/found.md) | Four faults of virtax that the proofs met and virtax fixed, and 21 more, with the lines and the runs |
 
 **What it does with virtax.** It changes the monitor itself: 38 files, 4,142 lines added and 103 taken away. The new monitor builds the machine with virtax's own `prepare` and `restore`, the code that moves machines between servers. The worker, the storage server, the control plane and the kernel module are as virtax ships them.
 
@@ -413,7 +413,7 @@ These are all nine CI runs that finished with the patches as released, each with
 
 ### Every report
 
-As of 28 December 2026: ten reports, four of them fixed by virtax. [All of them on GitHub](https://github.com/boxd-sh/virtax/issues?q=is%3Aissue+author%3ALSUDOKO).
+As of 28 December 2026: 25 reports. virtax has fixed four, confirmed six more and is mending those for its next release. The last 15 are new. [All of them on GitHub](https://github.com/boxd-sh/virtax/issues?q=is%3Aissue+author%3ALSUDOKO).
 
 | Report | Fault | State |
 | --- | --- | --- |
@@ -421,12 +421,27 @@ As of 28 December 2026: ten reports, four of them fixed by virtax. [All of them 
 | [#2421](https://github.com/boxd-sh/virtax/issues/2421) | A dead monitor's storage session can delete the next one's socket | Fixed in 0.1.24 |
 | [#2422](https://github.com/boxd-sh/virtax/issues/2422) | An NMI that KVM says as an exception cannot be set again | Fixed in 0.1.24 |
 | [#2448](https://github.com/boxd-sh/virtax/issues/2448) | A storage server killed while it makes a file of a log leaves a volume that is never served again | Fixed in 0.1.24 |
-| [#2817](https://github.com/boxd-sh/virtax/issues/2817) | `vx machine exec --input` and `vx machine tunnel` stand still when much data goes both ways | Open, mend offered |
-| [#2818](https://github.com/boxd-sh/virtax/issues/2818) | A signal never reaches a command that is not reading its input | Open, mend offered |
-| [#2819](https://github.com/boxd-sh/virtax/issues/2819) | `join_again` and `joinAgain` lose the end of a command's input | Open, mend offered |
-| [#2820](https://github.com/boxd-sh/virtax/issues/2820) | A guest's `ethtool -L` never returns | Open, mend offered |
-| [#2821](https://github.com/boxd-sh/virtax/issues/2821) | A disk grown while its storage server restarts keeps its old size in the machine | Open, mend offered |
-| [#2822](https://github.com/boxd-sh/virtax/issues/2822) | A save of memory tried again after one failed write starts over | Open, mend offered |
+| [#2817](https://github.com/boxd-sh/virtax/issues/2817) | `vx machine exec --input` and `vx machine tunnel` stand still when much data goes both ways | Confirmed, being mended by virtax |
+| [#2818](https://github.com/boxd-sh/virtax/issues/2818) | A signal never reaches a command that is not reading its input | Confirmed, being mended by virtax |
+| [#2819](https://github.com/boxd-sh/virtax/issues/2819) | `join_again` and `joinAgain` lose the end of a command's input | Confirmed, being mended by virtax |
+| [#2820](https://github.com/boxd-sh/virtax/issues/2820) | A guest's `ethtool -L` never returns | Confirmed, being mended by virtax |
+| [#2821](https://github.com/boxd-sh/virtax/issues/2821) | A disk grown while its storage server restarts keeps its old size in the machine | Confirmed, being mended by virtax |
+| [#2822](https://github.com/boxd-sh/virtax/issues/2822) | A save of memory tried again after one failed write starts over | Confirmed, being mended by virtax |
+| [#2843](https://github.com/boxd-sh/virtax/issues/2843) | A request that the object store timed out, HTTP 408 or S3's 400 RequestTimeout, is taken for a refusal and not asked again | Open, mend offered |
+| [#2844](https://github.com/boxd-sh/virtax/issues/2844) | At a short pool, a loan with one header that cannot be written leaves the rest of its places held: the reserve drains and the disk stops being pushed | Open, mend offered |
+| [#2845](https://github.com/boxd-sh/virtax/issues/2845) | The cookies of an HTTP/2 request go on to the machine as several Cookie fields: an app behind an http host can lose the session cookie | Open, mend offered |
+| [#2846](https://github.com/boxd-sh/virtax/issues/2846) | TypeScript SDK: an exec that is given up answers code 128 and part of the output, as if the command had ended | Open, mend offered |
+| [#2847](https://github.com/boxd-sh/virtax/issues/2847) | A disk that is grown while it is still made from its image is answered with the new size, and has the image's size once it is made | Open, mend offered |
+| [#2848](https://github.com/boxd-sh/virtax/issues/2848) | The ingress cuts a download short when the caller stops reading for more than 60 s near its end | Open, mend offered |
+| [#2849](https://github.com/boxd-sh/virtax/issues/2849) | A memory shrink asked a second time, and again not given up whole by the guest, leaves the record at what was asked and not at what the machine has | Open, mend offered |
+| [#2850](https://github.com/boxd-sh/virtax/issues/2850) | vx exits 0 and says nothing when its output cannot be written, as on a full disk: vx machine fs read m /srv/dump.sql > dump.sql leaves no whole file | Open, mend offered |
+| [#2851](https://github.com/boxd-sh/virtax/issues/2851) | TypeScript SDK: a signal that is aborted already is not looked at: the call is made, and a follow or a wait under it does not end | Open, mend offered |
+| [#2852](https://github.com/boxd-sh/virtax/issues/2852) | ssh -L 5173:localhost:5173 through a gateway is refused when the server in the machine listens on ::1 only | Open, mend offered |
+| [#2853](https://github.com/boxd-sh/virtax/issues/2853) | A draining worker stays draining when the last machine on it leaves before it ran there, as when its start is given up | Open, mend offered |
+| [#2854](https://github.com/boxd-sh/virtax/issues/2854) | A host service whose registry does not answer while the worker starts keeps its old image until the worker is started again | Open, mend offered |
+| [#2855](https://github.com/boxd-sh/virtax/issues/2855) | A machine started from a point, or renamed, loses every other 127.0.0.1 line of its /etc/hosts | Open, mend offered |
+| [#2856](https://github.com/boxd-sh/virtax/issues/2856) | virtax.worker.cpu.busy counts the time spent running machines twice: a host that is half idle is shown as 67% busy | Open, mend offered |
+| [#2857](https://github.com/boxd-sh/virtax/issues/2857) | Certificates for example.com and &#42;.example.com that are issued at the same time by dns-01: the first to be proven deletes the other's proof | Open, mend offered |
 
 ### Four that the proofs met
 
