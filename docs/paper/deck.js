@@ -62,14 +62,14 @@ const chartText = { catAxisLabelColor: T.lt2, valAxisLabelColor: T.lt2, catAxisL
 begin("Opening");
 {
   const s = slide("Nine Lives", "Nine Lives is a patch to virtax after which a running machine survives the death of its own monitor. Made for the virtax holiday hackathon.", "Cover");
-  kicker(s, "VIRTAX HOLIDAY HACKATHON   ·   v0.2.0   ·   DECEMBER 2026", 0.6, 1.75, 7.6);
+  kicker(s, "VIRTAX HOLIDAY HACKATHON   ·   v0.3.0   ·   DECEMBER 2026", 0.6, 1.75, 7.6);
   txt(s, "Kill it. It goes on.", { x: 0.6, y: 3.55, w: 7.6, h: 0.7, fontSize: 32, color: EMBER, bold: true });
   s.addText("A running virtax machine that survives kill -9 of its own monitor. Same memory, same boot, same TCP connections, every disk block as it was written.", { placeholder: "body" });
 }
 {
   const s = slide("When the monitor dies, the machine dies", "virtax runs each machine in one process, its monitor. On stock virtax the machine is gone with it. The right column is what changes.");
   card(s, 8.3, 1.55, 4.43, 5.2, "With Nine Lives", OXBLOOD);
-  kicker(s, "WHAT HAPPENS", 0.6, 1.75, 3.5, SMOKE); kicker(s, "VIRTAX 0.1.23", 4.4, 1.75, 3.7, ASH); kicker(s, "WITH NINE LIVES", 8.55, 1.75, 3.9);
+  kicker(s, "WHAT HAPPENS", 0.6, 1.75, 3.5, SMOKE); kicker(s, "VIRTAX 0.1.25", 4.4, 1.75, 3.7, ASH); kicker(s, "WITH NINE LIVES", 8.55, 1.75, 3.9);
   const rows = [
     ["The monitor crashes or is killed", "The machine is gone", "Stands still for some tens of milliseconds and goes on"],
     ["Memory and running processes", "Lost", "Kept"],
@@ -85,21 +85,21 @@ begin("Opening");
   });
 }
 {
-  const s = slide("4,000 deaths, and nothing lost", "One run on GitHub's shared runners with nested KVM, 27 December 2026. Four machines, a thousand deaths each. The times are those of that server.");
+  const s = slide("4,000 deaths, and nothing lost", "One run on GitHub's shared runners with nested KVM, 28 December 2026. Four machines, a thousand deaths each. The times are those of that server.");
   const stats = [
     ["4,000", "of 4,000 induced deaths survived", "killed, killed at random among four victims, killed young, crashed"],
-    ["16.3 ms", "median standstill when the monitor is killed", "the longest of any kind was 62.3 ms"],
-    ["0", "answers or disk blocks lost, repeated or wrong", "795,521 answers and 831,530 blocks were checked"],
+    ["14.4 ms", "median standstill when the monitor is killed", "the longest of any kind was 361.7 ms"],
+    ["0", "answers or disk blocks lost, repeated or wrong", "746,036 answers and 813,234 blocks were checked"],
     ["237", "deaths forced at 26 named places", "by SIGKILL, a bad address, abort and a panic"],
   ];
   stats.forEach(([big, what, more], n) => {
     const x = 0.6 + n * 3.09;
     card(s, x, 1.75, 2.85, 3.75, "Stat " + (n + 1));
-    txt(s, big, { x: x + 0.25, y: 2.0, w: 2.4, h: 0.9, fontSize: 44, bold: true, color: EMBER, valign: "middle" });
+    txt(s, big, { x: x + 0.25, y: 2.0, w: 2.5, h: 0.9, fontSize: 38, bold: true, color: EMBER, valign: "middle" });
     txt(s, what, { x: x + 0.25, y: 3.05, w: 2.4, h: 1.0, fontSize: 16, bold: true });
     txt(s, more, { x: x + 0.25, y: 4.2, w: 2.4, h: 1.1, fontSize: 12, color: ASH });
   });
-  txt(s, "One run of 27 December 2026 on GitHub's runners: KVM is nested and the server is shared, so read the times as those of that server.", { x: 0.6, y: 5.85, w: 12.13, h: 0.7, fontSize: 14, color: ASH });
+  txt(s, "One run of 28 December 2026 on GitHub's runners: KVM is nested and the server is shared, so read the times as those of that server.", { x: 0.6, y: 5.85, w: 12.13, h: 0.7, fontSize: 14, color: ASH });
 }
 
 // --- Design --------------------------------------------------------------------------------------
@@ -142,9 +142,9 @@ begin("Design");
   pic(s, "middle", 7.75, 1.55, 4.98, 412 / 400, "Flow chart: a read is dropped; a write the journal has is left alone; a write it does not have is made once, unless the monitor crashed at it, in which case it is left out.");
 }
 {
-  const s = slide("A takeover takes 17 milliseconds", "Mean of a thousand kills of the monitor, read from the monitors' own log. The new monitor builds the machine with virtax's own prepare and restore, the code that moves machines between servers.");
-  pic(s, "stages", 0.6, 1.75, 12.13, 292 / 840, "Timeline: the keeper reads the machine for 4.3 ms and stops what served it for 0.8 ms; the new process starts in 4.0 ms, prepares for 2.9 ms and restores for 5.1 ms. The machine stands still for 17.0 ms.");
-  txt(s, "Mean of 1,000 kills, from the monitors' own log. The new monitor builds the machine with virtax's own prepare and restore, and no stage waits for the disk.", { x: 0.6, y: 6.05, w: 12.13, h: 0.7, fontSize: 14, color: ASH });
+  const s = slide("A takeover takes 14 milliseconds", "Mean of the 100 middle ones of a thousand kills of the monitor, read from the monitors' own log. The new monitor builds the machine with virtax's own prepare and restore, the code that moves machines between servers.");
+  pic(s, "stages", 0.6, 1.75, 12.13, 292 / 840, "Timeline: the keeper reads the machine for 4.3 ms and stops what served it for 0.6 ms; the new process starts in 3.1 ms, prepares for 2.4 ms and restores for 4.0 ms. The machine stands still for 14.4 ms.");
+  txt(s, "Mean of the 100 middle ones of 1,000 kills, from the monitors' own log. The new monitor builds the machine with virtax's own prepare and restore, and no stage waits for the disk.", { x: 0.6, y: 6.05, w: 12.13, h: 0.7, fontSize: 14, color: ASH });
 }
 {
   const s = slide("One owner, and another try", "One compare-and-swap in shared memory says whose the machine is. Before it the keeper has the machine and tries another monitor if this one fails. After it the new monitor has a keeper of its own.");
@@ -158,13 +158,13 @@ begin("Proof");
   const s = slide("Every kind of death, survived", "A thousand deaths to each of four machines. In the second kind one of four victims is drawn each time: the monitor, the keeper, the new monitor at its work, or just after.");
   const kinds = ["Monitor killed", "One of four at random", "New monitor killed young", "Monitor crashed"];
   s.addChart(pres.charts.BAR, [
-    { name: "Median", labels: kinds, values: [16.3, 14.2, 15.1, 18.3] },
-    { name: "99 of 100 within", labels: kinds, values: [32.4, 49.9, 41.4, 34.7] },
-    { name: "Longest", labels: kinds, values: [43.1, 62.3, 51.3, 50.7] },
+    { name: "Median", labels: kinds, values: [14.4, 18.6, 17.1, 17.3] },
+    { name: "99 of 100 within", labels: kinds, values: [156.8, 60.4, 40.2, 79.6] },
+    { name: "Longest", labels: kinds, values: [226.7, 82.0, 49.2, 361.7] },
   ], Object.assign({}, chartText, { x: 0.6, y: 1.55, w: 8.3, h: 5.25, barDir: "col", barGrouping: "clustered", barGapWidthPct: 60,
     chartColors: [T.accent1, T.accent2, T.accent5], showLegend: true, legendPos: "b", legendColor: T.lt1, legendFontFace: "+mn-lt", legendFontSize: 12,
-    title: "How long the machine stood still, in milliseconds", valAxisMaxVal: 70, valAxisMajorUnit: 10 }));
-  const notes = [["1,000 of 1,000", "survived, in each of the four kinds"], ["62.3 ms", "the longest standstill of any kind"], ["0 of 1", "on virtax's own monitor: the first kill ends the machine"]];
+    title: "How long the machine stood still, in milliseconds", valAxisMaxVal: 400, valAxisMajorUnit: 100 }));
+  const notes = [["1,000 of 1,000", "survived, in each of the four kinds"], ["30 of 4,000", "took over 100 ms, mostly before the new process was up"], ["0 of 1", "on virtax's own monitor: the first kill ends the machine"]];
   notes.forEach(([big, what], n) => {
     const y = 1.75 + n * 1.65;
     card(s, 9.2, y, 3.53, 1.45, "Note " + (n + 1));
@@ -204,15 +204,15 @@ begin("Proof");
 {
   const s = slide("A new build, with no draining", "An update takes the way of a death, so each kill proves it as well. If the new build cannot take a machine on, the machine goes on under the build it had.");
   const names = ["1", "2", "3", "4", "5", "6"];
-  s.addChart(pres.charts.BAR, [{ name: "Standstill", labels: names, values: [22.3, 23.5, 31.2, 39.2, 40.9, 43.9] }],
+  s.addChart(pres.charts.BAR, [{ name: "Standstill", labels: names, values: [36.0, 54.5, 82.0, 89.9, 180.3, 364.9] }],
     Object.assign({}, chartText, { x: 0.6, y: 1.55, w: 6.2, h: 5.2, barDir: "col", barGapWidthPct: 70, chartColors: [T.accent1], showLegend: false,
-      title: "Six machines put under a new build: standstill in milliseconds", valAxisMaxVal: 50, valAxisMajorUnit: 10, showCatAxisTitle: true,
+      title: "Six machines put under a new build: standstill in milliseconds", valAxisMaxVal: 400, valAxisMajorUnit: 100, showCatAxisTitle: true,
       catAxisTitle: "machine", catAxisTitleColor: T.lt2, catAxisTitleFontSize: 11, catAxisTitleFontFace: "+mn-lt" }));
   const points = [
     ["ninelives renew", "Machines at work go on under the build that is installed, one after the other. None is started again."],
     ["A broken build", "The first machine went on under the build before it, and the others were left alone."],
-    ["Across releases", "From v0.1.1 on virtax 0.1.22 to this build, back, and on again: 21.9 to 42.4 ms."],
-    ["A command that goes on", "tools/exec carried 8,338,532 bytes through 50 deaths, every line once and in order."],
+    ["Across releases", "From v0.2.0 on virtax 0.1.23 to this build, back, and on again: 20.3 to 115.5 ms."],
+    ["A command that goes on", "tools/exec carried 8,191,654 bytes through 50 deaths, every line once and in order."],
   ];
   points.forEach(([head, body], n) => {
     const y = 1.6 + n * 1.3;
@@ -221,7 +221,7 @@ begin("Proof");
   });
 }
 {
-  const s = slide("What it costs a machine that nobody kills", "The patched monitor against virtax's own, over all nine CI runs that finished with the released patches. The run behind the other numbers had synced writes 23% slower, another had them 18% faster. The 95% interval of each mean includes zero.");
+  const s = slide("What it costs a machine that nobody kills", "The patched monitor against virtax's own, over all nine CI runs that finished with the patches of v0.2.0. One run had synced writes 23% slower, another had them 18% faster. The 95% interval of each mean includes zero.");
   pic(s, "cost", 0.6, 1.7, 7.0, 232 / 400, "Dot chart: the patched monitor against stock over nine runs in five measures. The means are plus 1.2, plus 1.2, minus 2.0, minus 0.9 and plus 3.3 percent.");
   const stats = [["+0.2 MiB", "of memory for the monitor, in every run"], ["No steady cost", "in speed: the means of nine runs are within 3.3% of stock"]];
   stats.forEach(([big, what], n) => {
@@ -248,10 +248,10 @@ const border = { type: "solid", pt: 1, color: T.dk1 };
   ];
   s.addTable([[head("FAULT"), head("SHOWS WHEN"), head("UPSTREAM")]].concat(rows.map(([a, b, c, colour]) => [cell(a, { bold: true }), cell(b, { color: ASH }), cell(c, { color: colour, bold: true })])),
     { x: 0.6, y: 1.6, w: 12.13, colW: [5.2, 3.8, 3.13], rowH: [0.4, 0.95, 0.95, 0.95, 0.95], border, objectName: "Faults" });
-  txt(s, "Six more came from reading virtax's code of 0.1.25: #2817 to #2822. Each is reported with a test that fails on virtax as it is, and a mend in upstream/ with which it passes.", { x: 0.6, y: 6.05, w: 12.13, h: 0.7, fontSize: 14, color: ASH });
+  txt(s, "21 more came from reading virtax's code of 0.1.25; six of them are confirmed. Each is reported with a test that fails on virtax as it is, and a mend in upstream/ with which it passes.", { x: 0.6, y: 6.05, w: 12.13, h: 0.7, fontSize: 14, color: ASH });
 }
 {
-  const s = slide("What still ends a machine", "The limits, said plainly. Only x86-64 and virtax 0.1.23 are supported, and all times are from nested KVM on shared runners.");
+  const s = slide("What still ends a machine", "The limits, said plainly. Only x86-64 and virtax 0.1.25 are supported, and all times are from nested KVM on shared runners.");
   const limits = ["Monitor and keeper killed in the same instant", "The kernel's out-of-memory killer, which kills all that share a memory", "The host's kernel",
     "Nine monitors in a row that live under 250 ms each", "A death while the machine is being made or restarts itself"];
   limits.forEach((what, n) => {
@@ -265,7 +265,7 @@ const border = { type: "solid", pt: 1, color: T.dk1 };
   txt(s, [
     { text: "Connections over vsock end at a death, vx machine exec among them.", options: { bullet: true, breakLine: true } },
     { text: "An order that was under way may have to be given again.", options: { bullet: true, breakLine: true } },
-    { text: "Only x86-64, and only virtax 0.1.23.", options: { bullet: true, breakLine: true } },
+    { text: "Only x86-64, and only virtax 0.1.25.", options: { bullet: true, breakLine: true } },
     { text: "All times are from nested KVM on shared runners.", options: { bullet: true } },
   ], { x: 8.18, y: 2.45, w: 4.3, h: 3.4, fontSize: 14, paraSpaceAfter: 8 });
 }

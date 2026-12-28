@@ -13,7 +13,7 @@ from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[3]
 out = root / "docs/media"
-run = root / "evidence/2026-12-27-crashes"
+run = root / "evidence/2026-12-28-moved"
 casts = root / "evidence/2026-12-27-recorded-again"
 fonts = root / "site/node_modules"
 
@@ -309,7 +309,7 @@ STILLS = {
     "proof-points": ("points", r"^\$|^\d+ deaths|deaths at|^ ok", "prove/points: death at each of 26 places"),
     "proof-renew": ("renew", r"^\$|^mch|^It is|^The rest|^MACHINE|^ ok", "prove/renew: a new build, then a broken one"),
     "proof-try": ("try", None, "./try on an empty server"),
-    "proof-tests": ("unit-tests", r"^running|test lives|an_nmi_said|dead_vmm_is_waited|carried_out_is_known|by_the_event_alone|^test result", "tools/build test"),
+    "proof-tests": ("unit-tests", r"^running|test lives|masked_as_its_vmm|dead_vmm_is_waited|carried_out_is_known|^test result", "tools/build test"),
 }
 DRAWN = {"chart-kills": kills, "chart-stages": stages, "chart-cost": cost, "architecture": architecture, "takeover": takeover,
          "banner": lambda: banner(1600, 640), "social": lambda: banner(1280, 640)}

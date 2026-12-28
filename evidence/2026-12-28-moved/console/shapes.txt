@@ -1,0 +1,33 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/shapes
+│ Waiting for the disk dsk_0f97ebf00a1cc2d41ab3…
+│ Waiting for the disk dsk_73a9e99f3409a55fb4aa…
+│ Creating machine mch_206e8f0bfbb6456783f1
+│ Creating machine mch_cc335c0d2f22ac45cb52
+ ok  killed as it was made
+│ Pausing machine mch_206e8f0bfbb6456783f1
+│ Resuming machine mch_206e8f0bfbb6456783f1
+ ok  killed while paused: it stays paused, and goes on when it is resumed
+ ok  killed after it was given processors
+ ok  killed after a processor was taken away
+ ok  killed after it was given memory
+│ Waiting for the disk dsk_3ea099c2b42860c280fb…
+ ok  killed after it was given a disk
+ ok  killed after the disk was taken away
+ ok  killed after it was given a net
+ ok  killed eight times while processors came and went
+ ok  killed eight times while a disk came and went
+     its disk stood still for up to 1.5 s
+ ok  killed while the storage server was started again
+ ok  a point captured after a death
+│ Hibernating machine mch_206e8f0bfbb6456783f1
+│ Waking machine mch_206e8f0bfbb6456783f1
+ ok  hibernated and woken after a death, and killed again
+│ Stopping machine mch_206e8f0bfbb6456783f1
+│ Starting machine mch_206e8f0bfbb6456783f1
+ ok  restarted by itself after a death, and killed again
+│ Starting machine mch_206e8f0bfbb6456783f1
+│ Starting machine mch_206e8f0bfbb6456783f1
+│ Starting machine mch_206e8f0bfbb6456783f1
+│ Starting machine mch_206e8f0bfbb6456783f1
+│ Starting machine mch_206e8f0bfbb6456783f1
+ ok  killed five times as it switched itself off: it is off, and not left running with nothing in it

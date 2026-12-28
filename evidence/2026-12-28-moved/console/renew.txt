@@ -1,0 +1,46 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm.new
+│ Waiting for the disk dsk_8874589d1ddd55249e0b…
+│ Waiting for the disk dsk_e26db9c99950f395a990…
+│ Creating machine mch_74bb37aa5d58a4aa7aba
+│ Creating machine mch_4c4ffdc5ad6b6f549ee8
+│ Waiting for the disk dsk_178d1856088ba7566f5e…
+│ Creating machine mch_2b39f7dd6742fc575a65
+│ Waiting for the disk dsk_28787b194ca974605731…
+│ Creating machine mch_17c39df0e5d33058d1de
+│ Waiting for the disk dsk_ef0082eff1aea326933a…
+│ Creating machine mch_97b118147de2f2a1551e
+│ Waiting for the disk dsk_2714430be9c027dd9fdf…
+│ Creating machine mch_050fe7df19e47f188f9a
+│ Waiting for the disk dsk_5f28be8cf645c151af2a…
+│ Creating machine mch_fd62b4eb6e7de71ab553
+$ ninelives install --anyway out/virtax-vmm.new
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew
+mch_74bb37aa5d58a4aa7aba: renewed, stood still for 180.3 ms
+mch_4c4ffdc5ad6b6f549ee8: renewed, stood still for 32.6 ms
+mch_2b39f7dd6742fc575a65: renewed, stood still for 36.0 ms
+mch_17c39df0e5d33058d1de: renewed, stood still for 364.9 ms
+mch_97b118147de2f2a1551e: renewed, stood still for 89.9 ms
+mch_050fe7df19e47f188f9a: renewed, stood still for 82.0 ms
+mch_fd62b4eb6e7de71ab553: renewed, stood still for 54.5 ms
+$ ninelives status
+MACHINE                   LIFE  MONITOR  KEEPER  LAST DEATH       STOOD STILL  BUILD
+mch_74bb37aa5d58a4aa7aba  2     7486     7520    renewed 1 s ago  180.3 ms     installed
+mch_4c4ffdc5ad6b6f549ee8  2     7536     7579    renewed 1 s ago  32.6 ms      installed
+mch_2b39f7dd6742fc575a65  2     7613     7636    renewed 1 s ago  36.0 ms      installed
+mch_17c39df0e5d33058d1de  2     7651     7703    renewed 1 s ago  364.9 ms     installed
+mch_97b118147de2f2a1551e  2     7720     7759    renewed 0 s ago  89.9 ms      installed
+mch_050fe7df19e47f188f9a  2     7768     7813    renewed 0 s ago  82.0 ms      installed
+mch_fd62b4eb6e7de71ab553  2     7814     7856    renewed 0 s ago  54.5 ms      installed
+$ ninelives install --anyway /tmp/tmpqgn_uubb/virtax-vmm
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew
+mch_74bb37aa5d58a4aa7aba: the build that is installed did not take it on, and the one before went on with it after 73.2 ms
+The rest are left as they are.
+$ ninelives install --anyway out/virtax-vmm.new
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+ ok  every machine went on under the new build
+ ok  a machine takes processors under its new monitor
+ ok  none was started again
+ ok  none lost a block of its disk
+ ok  a build that fails is given up at the first machine

@@ -1,0 +1,28 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/kills --kills '1000' --target 'young' --every '0.4'  --out kills.json
+│ Waiting for the disk dsk_08f5fb11b6328b6f88c4…
+│ Waiting for the disk dsk_18b1bad42593026ed604…
+│ Creating machine mch_5d3a702be0601517acba
+│ Creating machine mch_56fb6d457e32dd884837
+machine mch_5d3a702be0601517acba at 10.64.0.2, monitor 7179, lives {'machine': 'mch_5d3a702be0601517acba', 'monitor': 7179, 'keeper': 7258, 'life': 1, 'deaths': []}
+{"kills": 1000, "survived": 1000, "standstill_ms": {"p50": 17.103, "p99": 40.154, "max": 49.156}, "waited_ms": {"p50": 61.54, "p99": 131.71, "max": 139.72}, "disk_ms": {"p50": 19.003, "p99": 44.389, "max": 55.19}}
+228554 questions, the slowest took 139.72 ms; 30255000 steps counted; {'writes': 257626, 'reads': 257625, 'wrong': 0, 'errors': []}; its phase is running; broken: None
+life 3: 79 descriptors, 1544 KiB of its own, stood still for 16.949 ms
+life 203: 74 descriptors, 1536 KiB of its own, stood still for 14.225 ms
+life 403: 79 descriptors, 1552 KiB of its own, stood still for 30.76 ms
+life 603: 79 descriptors, 1588 KiB of its own, stood still for 13.93 ms
+life 803: 79 descriptors, 1592 KiB of its own, stood still for 12.908 ms
+life 1003: 79 descriptors, 1564 KiB of its own, stood still for 19.639 ms
+life 1203: 79 descriptors, 1580 KiB of its own, stood still for 26.191 ms
+life 1403: 79 descriptors, 1576 KiB of its own, stood still for 42.911 ms
+life 1603: 79 descriptors, 1540 KiB of its own, stood still for 36.257 ms
+life 1803: 74 descriptors, 1528 KiB of its own, stood still for 12.705 ms
+ ok  a later life has no more descriptors than an earlier one
+ ok  every kill was survived
+ ok  no monitor hung
+ ok  the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+ ok  its disk went on after the last kill
+ ok  the same boot
+ ok  the count in its memory is right
+ ok  every block of its disk read back as written
