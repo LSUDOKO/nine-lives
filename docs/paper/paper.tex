@@ -31,7 +31,7 @@
 \pagestyle{fancy}\fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
 \fancyhead[L]{\sffamily\footnotesize\color{muted}Nine Lives: a virtual machine that outlives its monitor}
-\fancyhead[R]{\sffamily\footnotesize\color{muted}v0.2.0, December 2026}
+\fancyhead[R]{\sffamily\footnotesize\color{muted}v0.3.0, December 2026}
 \fancyfoot[C]{\sffamily\footnotesize\color{muted}\thepage}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\ms}{\,ms}
@@ -42,7 +42,7 @@
 \begin{document}
 \twocolumn[{%
 \thispagestyle{empty}
-{\sffamily\footnotesize\color{ember}\addfontfeature{LetterSpace=9.0}TECHNICAL WHITE PAPER\quad·\quad VERSION 0.2.0\quad·\quad 27 DECEMBER 2026\par}
+{\sffamily\footnotesize\color{ember}\addfontfeature{LetterSpace=9.0}TECHNICAL WHITE PAPER\quad·\quad VERSION 0.3.0\quad·\quad 28 DECEMBER 2026\par}
 \vspace{7mm}
 {\sffamily\bfseries\fontsize{27}{31}\selectfont Nine Lives: A Virtual Machine\\That Outlives Its Monitor\par}
 \vspace{3.5mm}
@@ -55,12 +55,12 @@
 \begin{minipage}{\textwidth}
 \small\noindent{\sffamily\bfseries Abstract.}\enspace
 A userspace virtual machine monitor is a single point of failure for the guest it runs: when the process crashes, is killed or has to be
-updated, the guest dies with it. Nine Lives is a patch to the monitor of virtax, eleven commits and 4,142 added lines, after which a running
+updated, the guest dies with it. Nine Lives is a patch to the monitor of virtax, ten commits and 4,120 added lines, after which a running
 KVM guest survives the death of its own monitor at any instruction. A \emph{keeper}, a second process made with
 \code{clone(CLONE\_VM | CLONE\_FILES)}, shares the monitor's address space and descriptors, so KVM still answers it when the monitor is gone.
 A double-buffered \emph{journal} records what the virtio devices were told, and names the VM exit that each page was written for. That settles whether a device had the write that a processor was stopped at, so that it is made exactly once. After a death the keeper hands the guest to a new
 monitor in the format in which virtax moves machines between servers. In 4,000 induced deaths of four kinds every guest survived, standing
-still for 14.2 to 18.3\ms{} in the median and 62.3\ms{} at the longest on nested, shared hardware; 795,521 answers over TCP and 831,530 disk
+still for 14.4 to 18.6\ms{} in the median and 361.7\ms{} at the longest on nested, shared hardware; 746,036 answers over TCP and 813,234 disk
 blocks were checked, and none was lost, repeated or wrong. Deaths forced at 26 named places between steps that are not atomic added 237 more,
 all survived. The same path puts a new build of the monitor under running guests without draining them. On the way the proofs met four faults
 in virtax itself, all of which its maintainers have since fixed.
@@ -68,7 +68,7 @@ in virtax itself, all of which its maintainers have since fixed.
 \vspace{5mm}
 
 \noindent\stat{4,000 of 4,000}{induced deaths survived, of four kinds}\hfill
-\stat{16.3\,ms}{median standstill when the monitor is killed}\hfill
+\stat{14.4\,ms}{median standstill when the monitor is killed}\hfill
 \stat{0}{answers or disk blocks lost, repeated or wrong}\hfill
 \stat{237}{deaths forced at 26 named places between two stores, all survived}
 \vspace{4mm}
@@ -92,7 +92,7 @@ This paper starts from an observation: when a monitor dies, almost all of its gu
 the disks and even the packets on their way are held by the kernel or by other processes (Table~\ref{tab:made}). What is lost is small:
 somebody who is entitled to use the descriptors, and the few things that the guest told its devices.
 
-Nine Lives supplies both, as a patch to virtax 0.1.23. Its contributions are these.
+Nine Lives supplies both, as a patch to virtax 0.1.25. Its contributions are these.
 
 \begin{itemize}
 \item \textbf{A keeper} (\S\ref{sec:keeper}): a process that shares the monitor's address space, so that KVM accepts it, and yet is not
@@ -105,7 +105,7 @@ compare-and-swap, and holds when the new monitor is killed as well.
 \item \textbf{Live replacement} of the monitor's build by the very same path (\S\ref{sec:build}), so that every kill also tests the update.
 \item \textbf{An evaluation by killing} (\S\ref{sec:eval}): 4,000 random deaths, 237 deaths at chosen instructions, the storage server
 killed in the same instant, fifteen harder moments of a guest's life, and the cost for a guest that nobody kills.
-\item \textbf{Four faults found in virtax} (\S\ref{sec:found}), all fixed upstream in virtax 0.1.24, and six more found by reading its code, each reported with a test and a mend.
+\item \textbf{Four faults found in virtax} (\S\ref{sec:found}), all fixed upstream in virtax 0.1.24, and 21 more found by reading its code, each reported with a test and a mend.
 \end{itemize}
 
 Everything here can be run again: the patches, the proofs and the data of every run, including those that failed, are public~\cite{repo}.
@@ -205,7 +205,7 @@ A part of the journal has two pages and a selector (Figure~\ref{fig:journal}). T
 store of a number puts it in use. A monitor that dies at any instruction leaves each part as it was or as it is, never half of each.
 
 Processors may write to the same part at the same time, one after the other under the part's lock. So a page names the exits of every
-processor that still waits, and each processor has one place in it, however often the page is written during one exit (patch 0007 mended
+processor that still waits, and each processor has one place in it, however often the page is written during one exit (patch 0005 mended
 a first design that got this wrong; no kill had found it, see \S\ref{sec:failed}). Two devices change state on threads of their own, the
 memory that is plugged and the queue pairs of a net. They have parts of their own, written before the guest has its answer.
 
@@ -267,8 +267,8 @@ Because the new monitor makes a new KVM machine and restores into it, the keeper
 \subsection{The disks follow the machine}\label{sec:disks}
 
 The storage server may still have requests of the dead monitor's session in hand, and the next session can begin only when that one is
-over. In the slowest takeovers nearly all of the time was this wait. So the machine runs before its disks are joined
-(patch 0010). Only the disk waits: the guest's new requests stay in the queue, which is in the guest's own memory, and a disk that is not
+over. In the slowest takeovers of the early runs nearly all of the time was this wait. So the machine runs before its disks are joined
+(patch 0008). Only the disk waits: the guest's new requests stay in the queue, which is in the guest's own memory, and a disk that is not
 joined yet says what the guest knew of it. No write of the old session can land over a new one, for the new session begins when the old
 one has ended. A machine's state is never taken, to move or to sleep, while a disk is still to come; what the old session had in hand
 would be missing from it.
@@ -279,14 +279,14 @@ would be missing from it.
 
 \textbf{The core dump.} The kernel tells nobody of a death before the dump is written, and the guest would stand still for as long: a
 program of 256\,MB took 1.3\,s on a laptop. So a monitor whose machine is to outlive it writes none. It writes the signal, the instruction
-and the address to its log, without the allocator, for that may be what is broken (patch 0008).
+and the address to its log, without the allocator, for that may be what is broken (patch 0006).
 
 \textbf{A panic} ends one thread. If that was a processor's thread, the monitor would live on with a machine that hangs, and the keeper
 would sleep on. So a panic of a thread that serves the machine ends the monitor.
 
 \textbf{The cause may come again.} If the monitor broke at a write of the guest's, that write was not journaled, and the next monitor
 would make it and break as well, and so would each one after it, until the machine is given up. Each monitor therefore notes which of these writes it is at. If
-the thread that makes it \emph{crashes} there, the keeper leaves the write out for the next monitor (patch 0009). A kill, or the crash of
+the thread that makes it \emph{crashes} there, the keeper leaves the write out for the next monitor (patch 0007). A kill, or the crash of
 another thread, says nothing about the write. A guest that has found a write which crashes its monitor loses that one write and lives.
 
 \subsection{Which build takes over}\label{sec:build}
@@ -309,17 +309,17 @@ machine whose state was given out, to move or to sleep, does not outlive its mon
 
 \section{Implementation}
 
-The change to virtax is 38 files, 4,142 lines added and 103 taken away, as eleven commits (Table~\ref{tab:patches}), each with one purpose.
+The change to virtax is 39 files, 4,120 lines added and 98 taken away, as ten commits (Table~\ref{tab:patches}), each with one purpose.
 The worker, the storage server, the control plane and the kernel module are as virtax ships them. Two small tools come with it.
-\code{ninelives} is one Python file of 250 lines for the operator: \code{status}, \code{watch}, \code{history}, \code{kill}, \code{install},
+\code{ninelives} is one Python file of 277 lines for the operator: \code{status}, \code{watch}, \code{history}, \code{kill}, \code{install},
 \code{renew} and \code{undo}. \code{tools/exec}, 98 lines, starts a command in a guest through virtax's own init, which keeps a command that
 was given a name and counts the bytes of each direction, and joins it again after each death.
 
-The places at which a proof has the monitor die (\S\ref{sec:points}) are in a build of their own (patch 0011). Nothing that runs machines
+The places at which a proof has the monitor die (\S\ref{sec:points}) are in a build of their own (patch 0009). Nothing that runs machines
 should have a way to be told to crash.
 
 \begin{table}[t]
-\caption{The eleven commits of the patch.}\label{tab:patches}
+\caption{The ten commits of the patch.}\label{tab:patches}
 \footnotesize
 \begin{tabularx}{\linewidth}{@{}l@{\hspace{2mm}}R@{\hspace{2mm}}R@{\hspace{3mm}}L@{}}
 \toprule
@@ -328,14 +328,13 @@ should have a way to be told to crash.
 1 & 25 & 1 & Serves on a listener that listens already\\
 2 & 56 & 0 & Says a machine's fittings as they were ordered\\
 3 & 25 & 9 & Reads a processor's state without a log line\\
-4 & 38 & 0 & Raises an interrupt that came while its vector was masked (virtax \#2419)\\
-5 & 56 & 10 & Takes back an NMI that KVM says as an exception (virtax \#2422)\\
-6 & 2,914 & 73 & The keeper, the journal and the new monitor\\
-7 & 60 & 14 & One place for each processor in a page of the journal\\
-8 & 281 & 2 & A crash ends the monitor at once, with no core dump\\
-9 & 102 & 8 & Leaves out the write that crashes its monitor\\
-10 & 347 & 32 & Lets the machine run before its disks are joined\\
-11 & 285 & 1 & The 26 places, only in the build for the proof\\
+4 & 2,955 & 76 & The keeper, the journal and the new monitor\\
+5 & 60 & 14 & One place for each processor in a page of the journal\\
+6 & 281 & 2 & A crash ends the monitor at once, with no core dump\\
+7 & 102 & 8 & Leaves out the write that crashes its monitor\\
+8 & 348 & 32 & Lets the machine run before its disks are joined\\
+9 & 285 & 1 & The 26 places, only in the build for the proof\\
+10 & 30 & 2 & Raises a vector that was masked as its monitor died\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -349,7 +348,7 @@ where does that time go? And what does a guest pay that nobody kills?
 
 All runs are on GitHub's hosted runners (Ubuntu 26.04, x86-64): KVM is nested and the server is shared, so \textbf{the times are those of
 that server} and will differ on hardware of one's own. The results of \S\ref{sec:kills} to \S\ref{sec:stream} are from one run of
-27~December 2026~\cite{run}, with the patches released as v0.2.0.
+28~December 2026~\cite{run}, with the patches released as v0.3.0.
 
 \code{prove/kills} makes two machines. One counts steps in its memory, writes blocks to its disk and reads them back, and answers requests;
 the other asks it over a single TCP connection. Only what holds the first is killed, at random intervals of 0.4\,s in the mean (0.7\,s in the second and third rows of Table~\ref{tab:kills}). Each run ends with ten checks, among them:
@@ -369,10 +368,10 @@ slowly until they are filled. We expect that to be most of the difference and ha
 \cmidrule(lr){3-5}\cmidrule(l){6-8}
 What was killed & Survived & median & 99\% within & longest & median & 99\% within & longest\\
 \midrule
-The monitor, by \code{SIGKILL} & 1,000 of 1,000 & 16.3 & 32.4 & 43.1 & 36.7 & 128.7 & 177.3\\
-One of four at random: monitor, keeper, the new monitor at its work, or just after & 1,000 of 1,000 & 14.2 & 49.9 & 62.3 & 39.8 & 69.4 & 87.0\\
-Each new monitor within 3\ms{} of having the machine & 1,000 of 1,000 & 15.1 & 41.4 & 51.3 & 52.1 & 121.5 & 132.3\\
-The monitor, by the signal of a fault of its own & 1,000 of 1,000 & 18.3 & 34.7 & 50.7 & 37.1 & 123.6 & 174.7\\
+The monitor, by \code{SIGKILL} & 1,000 of 1,000 & 14.4 & 156.8 & 226.7 & 30.5 & 168.9 & 255.8\\
+One of four at random: monitor, keeper, the new monitor at its work, or just after & 1,000 of 1,000 & 18.6 & 60.4 & 82.0 & 59.2 & 131.9 & 146.6\\
+Each new monitor within 3\ms{} of having the machine & 1,000 of 1,000 & 17.1 & 40.2 & 49.2 & 61.5 & 131.7 & 139.7\\
+The monitor, by the signal of a fault of its own & 1,000 of 1,000 & 17.3 & 79.6 & 361.7 & 32.6 & 119.0 & 373.9\\
 \midrule
 \emph{virtax's own monitor, for comparison} & 0 of 1 \\
 \emph{Monitor and keeper in the same instant} & 0 of 1 \\
@@ -383,32 +382,36 @@ The monitor, by the signal of a fault of its own & 1,000 of 1,000 & 18.3 & 34.7 
 \begin{figure*}[t]
 \centering\includegraphics[width=\textwidth]{cdf.pdf}
 \caption{Cumulative shares of the standstill (a) and of the client's wait (b) for the four kinds of death of Table~\ref{tab:kills}. In the
-second kind 224 kills hit the keeper alone, for which the machine does not stand still; both of its curves are of the other 776.}\label{fig:cdf}
+second kind 224 kills hit the keeper alone, for which the machine does not stand still; both of its curves are of the other 776.
+The axes end at 100 and 200\ms: 30 of the standstills are longer, of up to 361.7\ms{} (\S\ref{sec:tail}).}\label{fig:cdf}
 \end{figure*}
 
 \subsection{Survival and standstill}\label{sec:kills}
 
 Table~\ref{tab:kills} and Figure~\ref{fig:cdf} give the result. Each of four machines lived through all of its 1,000 deaths. In the median
-a machine stood still for 14.2 to 18.3\ms, and no standstill was longer than 62.3\ms. On virtax's own monitor the first kill
+a machine stood still for 14.4 to 18.6\ms{} and at the longest for 361.7\ms; \S\ref{sec:tail} says where the long ones come from. On virtax's own monitor the first kill
 ends the machine, as does killing monitor and keeper in the same instant, which is the limit of the design.
 
 The second row draws one of four victims each time. The 224 kills that hit the keeper alone cost the machine nothing. In the third row two
 monitors die shortly after one another; the standstill told is that of the second death, and the wait is for both. In the fourth row the
-time includes the 5.5\ms{} (median) that the kernel takes to stop a program that crashed, before anybody can hear of it.
+time includes the 4.7\ms{} (median) that the kernel takes to stop a program that crashed, before anybody can hear of it.
+
+A fifth machine was bigger: 4 processors and 4\,GiB, 1.5\,GiB of them written with random bytes before the first kill. It survived 1,000
+deaths of its monitor as well, with a median of 18.0\ms{} and 41.6\ms{} at the longest, and read the 1.5\,GiB back with the same digest.
 
 \subsection{Nothing lost}
 
 Table~\ref{tab:lost} counts what the four machines did during their 4,000 deaths, and what they lost: nothing. Each machine booted once.
-The monitor's descriptors after the first death and after the last were 77 and 79, 72 and 81, 79 and 79, and 74 and 79.
+The monitor's descriptors after the first death and after the last were 79 and 79 in three of them, and 79 and 72 in the third row.
 
 \begin{table}[t]
 \caption{What the four machines of Table~\ref{tab:kills} did while they were killed, together.}\label{tab:lost}
 \footnotesize
 \begin{tabularx}{\linewidth}{@{}Lr@{}}
 \toprule
-Answers over one TCP connection, in order & 795,521\\
-Disk blocks written, read back and compared & 831,530\\
-Steps counted in memory & 101,339,500\\
+Answers over one TCP connection, in order & 746,036\\
+Disk blocks written, read back and compared & 813,234\\
+Steps counted in memory & 98,440,000\\
 \midrule
 Answers lost, repeated or out of order & \textbf{0}\\
 Blocks that differed & \textbf{0}\\
@@ -418,15 +421,24 @@ Blocks that differed & \textbf{0}\\
 
 \begin{figure*}[t]
 \centering\includegraphics[width=\textwidth]{stages.pdf}
-\caption{Where the standstill goes: the mean of 1,000 kills of the monitor, read from the monitors' own log. The disk's time is the median of
+\caption{Where the standstill goes: the mean of the 100 middle ones of 1,000 kills of the monitor, read from the monitors' own log. The disk's time is the median of
 the same run and is not part of the standstill.}\label{fig:stages}
 \end{figure*}
 
 \subsection{Where the time goes}
 
-Figure~\ref{fig:stages} divides the standstill of the first row. The keeper reads the machine for 4.3\ms{} and stops what served it for
-0.8\ms. The new process takes 4.0\ms{} to start, 2.9\ms{} to prepare and 5.1\ms{} to restore. No single stage dominates, and none waits for
-the disk: in that run the disk went on 17.1\ms{} after the kill in the median, 33.3\ms{} for 99 of 100 and 42.6\ms{} at the longest.
+Figure~\ref{fig:stages} divides a standstill of the usual length, from the first row. The keeper reads the machine for 4.3\ms{} and stops what
+served it for 0.6\ms. The new process takes 3.1\ms{} to start, 2.4\ms{} to prepare and 4.0\ms{} to restore. No single stage dominates, and
+none waits for the disk: in that run the disk went on 16.7\ms{} after the kill in the median, and 229.1\ms{} at the longest.
+
+\subsection{The long ones}\label{sec:tail}
+
+Of the 4,000 deaths 30 took more than 100\ms, 23 of them in the first row and seven in the fourth. The monitors' log gives
+the stages. In each of the 30 the time went between the keeper's work and the first order that the new process hears, where the kernel starts that
+process: some 90 to 353\ms, against 2.9\ms{} in
+the median of the first row, and all other stages together less than 20\ms. This stage is not measured by itself but is what the logs leave over; the deaths were noticed within 8.1\ms. They are not new with virtax 0.1.25: of 1,000 killed
+monitors two older runs had 11 and 16 such deaths, and the run behind v0.2.0 had none. They vary from job to job. We suspect the shared host and
+have not shown it: both slow jobs ran on an AMD EPYC 9V74, and so did the bigger machine, which had none. A monitor that is started before it is needed might avoid the wait; that is not built.
 
 \begin{figure}[t]
 \centering\includegraphics[width=0.97\linewidth]{places.pdf}
@@ -450,8 +462,8 @@ instant after the machine had changed hands (\S\ref{sec:failed}).
 \subsection{The storage server killed as well}
 
 virtax's storage server is a process too. \code{prove/kills --target storage} killed it and the monitor at once, 60 times, with writes to
-the disk in flight. All 60 were survived. The machine went on after 13.7\ms{} in the median and 26.2\ms{} at the longest, and its disk when
-the new storage server was up, 404.3\ms{} after the death in the median. 16,471 blocks were read back and none was wrong.
+the disk in flight. All 60 were survived. The machine went on after 14.9\ms{} in the median and 21.7\ms{} at the longest, and its disk when
+the new storage server was up, 553.1\ms{} after the death in the median. 12,164 blocks were read back and none was wrong.
 
 \subsection{Fifteen harder moments}
 
@@ -463,33 +475,34 @@ switched itself off, after which it is off and not left running with nothing in 
 
 \subsection{A new build, and a broken one}
 
-Six machines at work went on under a new build after 22.3, 23.5, 31.2, 39.2, 40.9 and 43.9\ms. None was started again and none lost a block.
+Six machines at work went on under a new build after 36.0, 54.5, 82.0, 89.9, 180.3 and 364.9\ms. None was started again and none lost a block.
 Then a build that cannot run was installed: the first machine went on under the build before it, and the others were left alone.
 
-The same was done across releases. Six machines under Nine Lives v0.1.1 on virtax 0.1.22 went on under this build on virtax 0.1.23 after
-21.9 to 42.4\ms, then back to the old build, and on to the new one again. CI does this for every change to the patch.
+The same was done across releases. Six machines under Nine Lives v0.2.0 on virtax 0.1.23 went on under this build on virtax 0.1.25 after
+20.3 to 115.5\ms, then back to the old build, and on to the new one again. CI does this for every change to the patch.
 
 \subsection{A command that goes on}\label{sec:stream}
 
 Connections over vsock do not survive a death, and \code{vx machine exec} is such a connection. The command itself need not end.
-\code{prove/stream} typed 8,338,532 bytes to one command through 50 deaths of the monitor, with \code{tools/exec}, and read 1,441,205 back.
+\code{prove/stream} typed 8,191,654 bytes to one command through 50 deaths of the monitor, with \code{tools/exec}, and read 1,411,527 back.
 Every line was answered once and in order by one process, whose exit code came through at the end. \code{vx machine exec} beside it ended at
 the first death.
 
 \begin{figure}[t]
 \centering\includegraphics[width=0.97\linewidth]{cost.pdf}
-\caption{The patched monitor against virtax's own for a machine that nobody kills: a dot for each of the nine CI runs that finished with the released patches, a bar for their mean.}\label{fig:cost}
+\caption{The patched monitor against virtax's own for a machine that nobody kills: a dot for each of the nine CI runs that finished with the patches of v0.2.0, a bar for their mean.}\label{fig:cost}
 \end{figure}
 
 \subsection{What it costs}
 
 For a machine that nobody kills, \code{prove/cost} measures both monitors in turns. The monitor's own memory grows by 0.2\,MiB (182 to
-249\,KiB over the runs). Figure~\ref{fig:cost} shows the rest, for all nine CI runs that finished with the patches as released, each with four
+249\,KiB over the runs). Figure~\ref{fig:cost} shows the rest, for all nine CI runs that finished with the patches of v0.2.0, each with four
 machines of either kind. The mean differences are $+1.2$\% for disk reads, $+1.2$\% for synced writes, $-2.0$\% for network round trips,
 $-0.9$\% for compute and $+3.3$\% for the time until a machine is ready, where less is better. No steady cost shows, for the 95\% interval of
-each mean includes zero. But the runs are few and the servers shared: synced writes were 22.7\% slower in the very run that the rest of this
-section reports, and 18.2\% faster in another. The intervals reach from $-8$ to $+11$\% for synced writes and from $-5$ to $+11$\% for the time
-until ready, so a cost of some percent could hide there.
+each mean includes zero. But the runs are few and the servers shared: synced writes were 22.7\% slower in one run
+and 18.2\% faster in another. The intervals reach from $-8$ to $+11$\% for synced writes and from $-5$ to $+11$\% for the time
+until ready, so a cost of some percent could hide there. Five runs with the patches of v0.3.0 show no steady cost either: $+1.9$\%, $-2.6$\%, $0.0$\%,
+$-2.3$\% and $+1.2$\% in the same order, with zero within the 95\% interval of each, single runs up to 28\% apart and 167 to 266\,KiB more memory.
 
 \subsection{Other hosts, and unit tests}
 
@@ -497,8 +510,8 @@ Intel hosts under Hyper-V showed a fault that others did not (\S\ref{sec:found})
 3\ms{} of the new monitor's having the machine. All were survived, with medians of 10.7 to 16.9\ms. That run is older and counted from
 the kernel's notice, some 4\ms{} after the kill, so its times are not to be compared with Table~\ref{tab:kills}.
 
-The patched monitor passes 254 unit tests in CI; 63 more need \code{/dev/kvm} and are left out there, as virtax marks them. The patches
-add 30, of which two are run by hand. The tool has 9 tests and the website with its data 37.
+The patched monitor passes 284 unit tests in CI; 83 more need \code{/dev/kvm} and are left out there, as virtax marks them. The patches
+add 28, of which two are run by hand. The tool has 14 tests and the website with its data 37.
 
 \section{Faults found in virtax}\label{sec:found}
 
@@ -513,11 +526,11 @@ Killing a system thousands of times exercises paths that its ordinary tests do n
 Fault & When it shows & What was done here & Upstream\\
 \midrule
 An interrupt raised by an eventfd while its vector is masked is lost; the device can then stay silent & When a guest moves interrupts,
-as when a processor is taken away. Needs no death & Patch 0004, with a unit test that fails without it & \#2419: confirmed, for the net's
+as when a processor is taken away. Needs no death & A patch of v0.2.0, with a unit test that fails without it & \#2419: confirmed, for the net's
 data queues and every disk, on x86-64 and arm64. Fixed in 0.1.24\\
 \addlinespace
 An NMI that KVM reports as an exception cannot be set again (\code{EINVAL}) & On Intel under Hyper-V, when a processor's state is read at an
-NMI that was cut short & Patch 0005, with a unit test & \#2422: confirmed against KVM's own code; it broke hibernation too. Fixed in 0.1.24\\
+NMI that was cut short & A patch of v0.2.0, with a unit test & \#2422: confirmed against KVM's own code; it broke hibernation too. Fixed in 0.1.24\\
 \addlinespace
 A dead monitor's storage session can delete the socket of the next one & When a machine starts again within milliseconds of its monitor's
 death & The new monitor waits until the old socket is gone. A tested patch for the storage server is offered & \#2421: fixed in 0.1.24; one lock orders the two steps\\
@@ -533,13 +546,12 @@ virtax takes reports and not pull requests from outside, so the two mends for it
 fail on virtax 0.1.23 and pass with the patch. Both were tested on a laptop only: the first was not tried on a server that runs, the second not with a monitor that dies with a write in flight. A second reading of the first found it right for a killed server but pointed out that after a power loss it can turn a refusal into a truncation.
 These limits are written beside the patches.
 
-\textbf{Six more, found by reading.} The proofs did not meet these. They came from reading virtax's main branch of 28 December 2026, and the same
-code is in 0.1.25. \code{vx machine exec} and \code{tunnel} stand still for good when much data goes both ways (\#2817). A signal never reaches a
+\textbf{21 more, found by reading.} The proofs did not meet these. They came from reading virtax's main branch of 28 December 2026, and the same
+code is in 0.1.25. virtax has confirmed the first six. \code{vx machine exec} and \code{tunnel} stand still for good when much data goes both ways (\#2817). A signal never reaches a
 command that is not reading its input (\#2818). Joining a command again loses the end of its input (\#2819). A guest's \code{ethtool -L} never
 returns and holds the kernel's lock for net changes (\#2820). A disk grown while its storage server restarts keeps its old size in the running
-guest (\#2821). A save of memory tried again after one failed write starts over in a second set of places (\#2822). Each was reported with a test
-that fails on virtax as it is and passes with the mend offered. \#2820 and \#2821 were shown in a real guest. None was tried on a real cluster, and
-virtax had not answered these reports when this was written.
+guest (\#2821). A save of memory tried again after one failed write starts over in a second set of places (\#2822). Fifteen more, \#2843 to \#2857, are new. Each was reported with a test
+that fails on virtax as it is and passes with the mend offered. \#2820 and \#2821 were shown in a real guest. None was tried on a real cluster.
 
 The first fault deserves a note on evidence. \code{prove/shrink} resized machines and killed nothing: with virtax's own monitor one machine
 of 16 gave no answer for 15 seconds, and with the patch none of 16 did. One against none is too few to prove anything, so a unit test on KVM
@@ -547,13 +559,13 @@ shows the lost interrupt directly.
 
 \section{Runs that failed}\label{sec:failed}
 
-The committed runs hold 14,268 deaths on the patched monitor, from the first build to the last. Three machines were lost on the way, and one
+The committed runs hold 19,619 deaths on the patched monitor, from the first build to the last. Three machines were lost on the way, and one
 miscounted its lives. Table~\ref{tab:failed} lists what went wrong and what it mended; the data of each run is kept. Three lessons stand out.
 
 \emph{Random kills are not enough.} Release v0.1.1 passed thousands of kills with two holes in it, which only reading the code found: a part
 of the journal written eight times in one exit forgot the other processors, and a crash waited for its core dump. That is why the 26 places exist, and they found a fault that the kills had not.
 
-\emph{The slow path is somebody else's.} In the slowest takeovers nearly all of the time was the storage server's, ending the old session,
+\emph{The slow path is somebody else's.} In the slowest takeovers of the early runs nearly all of the time was the storage server's, ending the old session,
 and the kernel's own notice of a death comes milliseconds late. Both were designed around rather than tuned.
 
 \emph{A proof must not hang.} After the release one job that kills the storage server never ended: its runner stopped answering and left
@@ -577,9 +589,11 @@ A device fell silent in two shapes & The interrupt lost while masked is mended\\
 \addlinespace
 The count of lives fell by 64 & The list of deaths is handed over before the machine is\\
 \addlinespace
-Nothing failed, but two holes were read in the code & Patches 0007 and 0008, and the 26 places\\
+Nothing failed, but two holes were read in the code & Patches 0005 and 0006, and the 26 places\\
 \addlinespace
 \textbf{A machine lost} at a panic right after it changed hands & A monitor that fails there ends, and the next takes over\\
+\addlinespace
+No run failed, but a test of the move to virtax 0.1.25 lost an interrupt on a vector masked as the monitor died & Patch 0010\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -596,7 +610,7 @@ was under way, which may have to be given again.
 \textbf{Security.} A guest that can crash its monitor gets a new one each time, so it may try more often than on stock virtax. Only lives
 under 250\ms{} are counted against it.
 
-\textbf{Scope.} Only x86-64 and only virtax 0.1.23 are supported. All times are from nested KVM on shared runners. The cost is measured
+\textbf{Scope.} Only x86-64 and only virtax 0.1.25 are supported. All times are from nested KVM on shared runners. The cost is measured
 there too, with noise far above the means. The split between standstill and client's wait is explained but not measured. The search for
 prior work took some hours and is no proof that none exists.
 
@@ -650,7 +664,7 @@ Host updates~\cite{vmphu}, HyperFresh~\cite{hyperfresh}, HyperTP~\cite{hypertp},
 
 A userspace monitor need not be the single point of failure of its guest. Most of a guest already lives outside the monitor; a keeper that
 shares the monitor's address space and a journal of what the devices were told supply the rest. With them a guest survived every one of
-4,000 random deaths and 237 chosen ones, lost no answer and no block, and stood still for about 16\ms. A crash is survived as a kill is, and
+4,000 random deaths and 237 chosen ones, lost no answer and no block, and stood still for 14 to 19\ms{} in the median. A crash is survived as a kill is, and
 a new build comes in by the same road, so that the rare path is the common one and is tested by every kill.
 
 The work rests on what virtax built: a storage server that is a process of its own, guest memory that has a name in the kernel, and
@@ -659,7 +673,7 @@ machines that can be moved in a versioned format. A monitor with these three pro
 \subsection*{Availability}
 
 The patches, tools, proofs, the data of every run and this paper's sources are at \url{https://github.com/LSUDOKO/nine-lives}, release
-v0.2.0. A replay of the 4,000 deaths from the committed data is at \url{https://nine-lives.adoranto737.workers.dev/runs}. The patches are
+v0.3.0. A replay of the 4,000 deaths from the committed data is at \url{https://nine-lives.adoranto737.workers.dev/runs}. The patches are
 under virtax's own licences, PolyForm Noncommercial 1.0.0 with the Virtax Small Company Exception, and Apache-2.0 for the part that virtax
 has under it. Nine Lives was made for the virtax holiday hackathon. It is not part of virtax and not made by boxd.
 
@@ -668,7 +682,7 @@ has under it. Nine Lives was made for the virtax holiday hackathon. It is not pa
 \setlength{\itemsep}{1.5pt}
 \bibitem{virtax} virtax. \url{https://virtax.dev}
 \bibitem{repo} Nine Lives: patches, proofs and evidence. \url{https://github.com/LSUDOKO/nine-lives}
-\bibitem{run} The run behind \S\ref{sec:eval}, GitHub Actions run 52088839983, 27 December 2026. \url{https://github.com/LSUDOKO/nine-lives/actions/runs/52088839983}
+\bibitem{run} The run behind \S\ref{sec:eval}, GitHub Actions run 52325081580, 28 December 2026. \url{https://github.com/LSUDOKO/nine-lives/actions/runs/52325081580}
 \bibitem{rehype} Le and Tamir. ReHype: Enabling VM Survival Across Hypervisor Failures. VEE 2011. \url{https://web.cs.ucla.edu/~tamir/papers/vee11.pdf}
 \bibitem{zhou} Zhou and Tamir. Fast Hypervisor Recovery Without Reboot. DSN 2018. \url{http://web.cs.ucla.edu/~tamir/papers/dsn18.pdf}
 \bibitem{otherworld} Depoutovitch and Stumm. Otherworld: Giving Applications a Chance to Survive OS Kernel Crashes. EuroSys 2010. \url{https://www.eecg.toronto.edu/~stumm/Papers/Depoutovitch-EuroSys10.pdf}

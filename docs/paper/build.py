@@ -10,7 +10,7 @@ import collections, html, json, pathlib, statistics, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-RUN = ROOT / "evidence/2026-12-27-crashes"
+RUN = ROOT / "evidence/2026-12-28-moved"
 FONT, MONO = "Outfit", "JetBrains Mono"
 
 # The four series colours of each theme pass the dataviz validator on that theme's surface.
@@ -178,7 +178,7 @@ DASHES = ("", "7 3", "2 3", "9 3 2 3")
 
 def stages():
     data = json.loads((RUN / "stages.json").read_text())
-    mean = [statistics.mean(c) / 1000 for c in zip(*data["kills"])]
+    mean = [statistics.mean(c) / 1000 for c in zip(*sorted(data["kills"], key=sum)[450:550])]
     at = [sum(mean[:n]) for n in range(6)]
     left, right, lo, hi = 132, 820, -1.6, 19.0
     x = lambda t: left + (t - lo) * (right - left) / (hi - lo)
@@ -207,7 +207,7 @@ def stages():
     b += f'<path d="M{x(0):.1f} 30V262" stroke="{P["accent"]}" stroke-width="1.6"/>' + text(x(0) + 6, 38, "SIGKILL", 10, P["accent"], mono=True, more='letter-spacing=".04em"')
     b += f'<path d="M{x(at[5]):.1f} 30V200" stroke="{P["ink"]}" stroke-width="1.2" stroke-dasharray="3 3"/>' + text(x(at[5]) - 6, 38, "THE PROCESSORS RUN", 10, anchor="end", mono=True, more='letter-spacing=".04em"')
     return svg("stages", 840, 292, "Where the time of a takeover goes",
-               f"Mean of 1,000 kills: the keeper reads the machine for {mean[0]:.1f} ms and stops what served it for {mean[1]:.1f} ms, the new process starts in "
+               f"Mean of the 100 middle ones of 1,000 kills: the keeper reads the machine for {mean[0]:.1f} ms and stops what served it for {mean[1]:.1f} ms, the new process starts in "
                f"{mean[2]:.1f} ms, prepares for {mean[3]:.1f} ms and restores for {mean[4]:.1f} ms. The machine stands still for {at[5]:.1f} ms.", b)
 
 
@@ -218,7 +218,7 @@ def cdf():
         b += f'<path d="M{x0} 20h26" stroke="{P["series"][n]}" stroke-width="2.2"' + (f' stroke-dasharray="{DASHES[n]}"' if DASHES[n] else "") + "/>"
         b += text(x0 + 33, 24, name, 11.5)
         x0 += 33 + len(name) * 6.0 + 26
-    for panel, (field, title, most, step) in enumerate((("standstill_ms", "(a)  How long the machine stood still", 70, 10), ("waited_ms", "(b)  How long the client waited for the answer that was held up", 180, 30))):
+    for panel, (field, title, most, step) in enumerate((("standstill_ms", "(a)  How long the machine stood still", 100, 20), ("waited_ms", "(b)  How long the client waited for the answer that was held up", 200, 50))):
         left, right, top, bottom = 56 + panel * 420, 400 + panel * 420, 70, 262
         x = lambda v: left + v * (right - left) / most
         y = lambda share: bottom - share * (bottom - top)
@@ -231,11 +231,11 @@ def cdf():
         b += text(right, bottom + 32, "milliseconds", 10.5, P["muted"], "end") + text(left - 36, bottom + 32, "share of deaths within", 10.5, P["muted"])
         for n, (key, name) in enumerate(KINDS):
             seen = sorted(k[field] for k in kills(key) if k.get(field) is not None)
-            dots = [(x(0), y(0))] + [(x(min(v, most)), y((i + 1) / len(seen))) for i, v in enumerate(seen)]
+            dots = [(x(0), y(0))] + [(x(min(v, most)), y((i + 1) / len(seen))) for i, v in enumerate(seen) if v <= most]
             b += (f'<polyline points="{" ".join(f"{a:.1f},{c:.1f}" for a, c in dots)}" fill="none" stroke="{P["series"][n]}" stroke-width="1.8" stroke-linejoin="round"'
                   + (f' stroke-dasharray="{DASHES[n]}"' if DASHES[n] else "") + "/>")
     return svg("cdf", 840, 300, "The standstill and the client's wait of 4,000 deaths",
-               "Cumulative shares for the four kinds of death. Every standstill is under 63 ms and every wait under 178 ms.", b)
+               "Cumulative shares for the four kinds of death. The curves end where the axis does; the longest standstill is 361.7 ms.", b)
 
 
 def places():

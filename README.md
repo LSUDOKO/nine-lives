@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/media/banner.png" alt="Nine Lives. Kill it. It goes on. A running virtax machine that survives kill -9 of its own monitor: 4,000 of 4,000 deaths survived, 16.3 ms median standstill, no answer or disk block lost." width="100%">
+  <img src="docs/media/banner.png" alt="Nine Lives. Kill it. It goes on. A running virtax machine that survives kill -9 of its own monitor: 4,000 of 4,000 deaths survived, 14.4 ms median standstill, no answer or disk block lost." width="100%">
 </p>
 
 <p align="center">
@@ -8,9 +8,9 @@
   <a href="https://github.com/LSUDOKO/nine-lives/actions/workflows/try.yml"><img alt="./try on an empty server" src="https://img.shields.io/github/actions/workflow/status/LSUDOKO/nine-lives/try.yml?style=for-the-badge&label=./try&labelColor=000000"></a>
   <a href="https://github.com/LSUDOKO/nine-lives/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/LSUDOKO/nine-lives?style=for-the-badge&color=ff5a36&labelColor=000000"></a>
   <br>
-  <a href="evidence/2026-12-27-crashes"><img alt="4,000 of 4,000 deaths survived" src="https://img.shields.io/badge/deaths%20survived-4%2C000%20of%204%2C000-ff5a36?style=for-the-badge&labelColor=000000"></a>
-  <a href="#unit-tests"><img alt="254 monitor tests pass" src="https://img.shields.io/badge/monitor%20tests-254%20pass-ffb454?style=for-the-badge&labelColor=000000"></a>
-  <a href="https://github.com/boxd-sh/virtax/releases/tag/v0.1.23"><img alt="For virtax 0.1.23" src="https://img.shields.io/badge/virtax-0.1.23-bfad9f?style=for-the-badge&labelColor=000000"></a>
+  <a href="evidence/2026-12-28-moved"><img alt="4,000 of 4,000 deaths survived" src="https://img.shields.io/badge/deaths%20survived-4%2C000%20of%204%2C000-ff5a36?style=for-the-badge&labelColor=000000"></a>
+  <a href="#unit-tests"><img alt="284 monitor tests pass" src="https://img.shields.io/badge/monitor%20tests-284%20pass-ffb454?style=for-the-badge&labelColor=000000"></a>
+  <a href="https://github.com/boxd-sh/virtax/releases/tag/v0.1.25"><img alt="For virtax 0.1.25" src="https://img.shields.io/badge/virtax-0.1.25-bfad9f?style=for-the-badge&labelColor=000000"></a>
   <a href="https://virtax.dev/hackathon"><img alt="virtax holiday hackathon" src="https://img.shields.io/badge/virtax-holiday%20hackathon-4a150c?style=for-the-badge&labelColor=000000"></a>
   <a href="#licence"><img alt="Licence: PolyForm Noncommercial and Apache-2.0" src="https://img.shields.io/badge/licence-PolyForm%20NC%20%2B%20Apache--2.0-8a766b?style=for-the-badge&labelColor=000000"></a>
 </p>
@@ -32,7 +32,7 @@
 
 **With Nine Lives the machine goes on.** Same memory, same boot, same TCP connections, every disk block as it was written. It stands still for some tens of milliseconds, and a new monitor has it. The same way puts a new build of the monitor under running machines, with no draining and no second server.
 
-It is a patch to virtax 0.1.23 of eleven commits, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [21 more](#every-report), found by reading its code, are reported with a test and a mend each.
+It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [21 more](#every-report), found by reading its code, are reported with a test and a mend each.
 
 <p align="center">
   <img src="docs/media/kill.gif" alt="Terminal recording: a client gets thousands of answers over one connection while ninelives kill ends the machine's monitor twice. The machine stands still for 17.7 and 19.1 ms, and the count of answers goes on." width="100%">
@@ -52,11 +52,11 @@ It is a patch to virtax 0.1.23 of eleven commits, two small tools, and the proof
 | 5 min | [docs/design.md](docs/design.md) | The keeper, the journal, and the write in the middle |
 | 2 min | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | A fault of virtax that these proofs found, with virtax's answer: confirmed, for the net and every disk, on both architectures, and fixed in 0.1.24 |
 | 5 min | [Death at 26 places](#death-at-each-of-26-places) | Why "at any instruction" is more than luck |
-| 5 min | [patches/](patches) | Eleven commits, each with one purpose |
+| 5 min | [patches/](patches) | Ten commits, each with one purpose |
 | 10 min | [`./try`](#try-it) on an empty server | All of it, on your own hardware |
 | Any time | [docs/found.md](docs/found.md) | Four faults of virtax that the proofs met and virtax fixed, and 21 more, with the lines and the runs |
 
-**What it does with virtax.** It changes the monitor itself: 38 files, 4,142 lines added and 103 taken away. The new monitor builds the machine with virtax's own `prepare` and `restore`, the code that moves machines between servers. The worker, the storage server, the control plane and the kernel module are as virtax ships them.
+**What it does with virtax.** It changes the monitor itself: 39 files, 4,120 lines added and 98 taken away. The new monitor builds the machine with virtax's own `prepare` and `restore`, the code that moves machines between servers. The worker, the storage server, the control plane and the kernel module are as virtax ships them.
 
 **What was hard.**
 
@@ -77,7 +77,7 @@ The same kill on virtax's own monitor. The next answer never comes, and the mach
   <img src="docs/media/stock.gif" alt="Terminal recording on stock virtax: kill -9 of the monitor. Answer 1701 never came, timed out. vx machine get says Phase: stopped." width="100%">
 </p>
 
-| | virtax 0.1.23 | With Nine Lives |
+| | virtax 0.1.25 | With Nine Lives |
 | --- | --- | --- |
 | The monitor crashes or is killed | The machine is gone | The machine stands still for some tens of ms and goes on |
 | Memory and running processes | Lost | Kept |
@@ -91,32 +91,32 @@ The same kill on virtax's own monitor. The next answer never comes, and the mach
 
 > **Read the times as those of this server.** All runs are on GitHub's runners: KVM is nested and the server is shared. On hardware of your own they will differ.
 
-All of this is from [one run](https://github.com/LSUDOKO/nine-lives/actions/runs/52088839983) of 27 December 2026, with the patches that are released as v0.2.0. Each row is one machine that lived through all of its 1,000 deaths.
+All of this is from [one run](https://github.com/LSUDOKO/nine-lives/actions/runs/52325081580) of 28 December 2026, with the patches that are released as v0.3.0. Each row is one machine that lived through all of its 1,000 deaths.
 
 | What was killed | Survived | Standstill: half within | 99 of 100 within | Longest | Client's wait: half within | 99 of 100 within | Longest |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| The monitor | **1,000 of 1,000** | **16.3 ms** | 32.4 ms | 43.1 ms | 36.7 ms | 128.7 ms | 177.3 ms |
-| One of four at random: monitor, keeper, the new monitor at its work, or just after | **1,000 of 1,000** | **14.2 ms** | 49.9 ms | 62.3 ms | 39.8 ms | 69.4 ms | 87.0 ms |
-| Each new monitor within 3 ms of having the machine | **1,000 of 1,000** | **15.1 ms** | 41.4 ms | 51.3 ms | 52.1 ms | 121.5 ms | 132.3 ms |
-| The monitor, by the signal of a fault: SIGSEGV, SIGBUS, SIGILL or SIGABRT | **1,000 of 1,000** | **18.3 ms** | 34.7 ms | 50.7 ms | 37.1 ms | 123.6 ms | 174.7 ms |
+| The monitor | **1,000 of 1,000** | **14.4 ms** | 156.8 ms | 226.7 ms | 30.5 ms | 168.9 ms | 255.8 ms |
+| One of four at random: monitor, keeper, the new monitor at its work, or just after | **1,000 of 1,000** | **18.6 ms** | 60.4 ms | 82.0 ms | 59.2 ms | 131.9 ms | 146.6 ms |
+| Each new monitor within 3 ms of having the machine | **1,000 of 1,000** | **17.1 ms** | 40.2 ms | 49.2 ms | 61.5 ms | 131.7 ms | 139.7 ms |
+| The monitor, by the signal of a fault: SIGSEGV, SIGBUS, SIGILL or SIGABRT | **1,000 of 1,000** | **17.3 ms** | 79.6 ms | 361.7 ms | 32.6 ms | 119.0 ms | 373.9 ms |
 | *virtax's own monitor, for comparison* | 0 of 1 | | | | | | |
 | *Monitor and keeper in the same instant* | 0 of 1 | | | | | | |
 
 <p align="center">
-  <img src="docs/media/chart-kills.png" alt="Four scatter charts of 1,000 deaths each, with the standstill of each. The medians are 16.3 ms, 14.2 ms, 15.1 ms and 18.3 ms." width="100%">
+  <img src="docs/media/chart-kills.png" alt="Four scatter charts of 1,000 deaths each, with the standstill of each. The medians are 14.4 ms, 18.6 ms, 17.1 ms and 17.3 ms." width="100%">
 </p>
 
 What the four machines did meanwhile, and what they lost:
 
 | | Monitor | Mixed | Young | Crash | Together |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Answers over one TCP connection, in order | 126,244 | 289,297 | 244,681 | 135,299 | **795,521** |
-| Disk blocks written, read back and compared | 136,008 | 278,060 | 259,596 | 157,866 | **831,530** |
-| Steps counted in memory | 16,766,000 | 34,068,500 | 32,144,000 | 18,361,000 | **101,339,500** |
+| Answers over one TCP connection, in order | 135,748 | 236,523 | 228,554 | 145,211 | **746,036** |
+| Disk blocks written, read back and compared | 138,358 | 259,363 | 257,625 | 157,888 | **813,234** |
+| Steps counted in memory | 17,986,500 | 30,978,000 | 30,255,000 | 19,220,500 | **98,440,000** |
 | Answers lost, repeated or out of order | 0 | 0 | 0 | 0 | **0** |
 | Blocks that differed | 0 | 0 | 0 | 0 | **0** |
 | Boots | 1 | 1 | 1 | 1 | |
-| Descriptors of the monitor after the first death, and after the last | 77, 79 | 72, 81 | 79, 79 | 74, 79 | |
+| Descriptors of the monitor after the first death, and after the last | 79, 79 | 79, 79 | 79, 72 | 79, 79 | |
 
 <details>
 <summary><b>How to read these times</b></summary>
@@ -126,19 +126,19 @@ What the four machines did meanwhile, and what they lost:
 - **The client's wait** is for the one answer that the kill held up. It is longer than the standstill: the machine starts in a new KVM machine whose page tables are empty. I expect that to be most of the difference, and have not measured it apart.
 - In the second row 224 kills hit the keeper alone. The machine does not stand still for those, and a new keeper is made.
 - In the third row two monitors die shortly after one another. The standstill is that of the second death, and the wait is for both.
-- In the fourth row the time includes the 5.5 ms (median) that the kernel takes to stop a program that crashed, before anybody can hear of it.
-- **The disk** comes later than the machine where the storage server still has requests of the dead monitor in hand. In the first row it goes on after 17.1 ms in the median, after 33.3 ms in 99 of 100 and after 42.6 ms at the longest.
-- None of the 4,000 deaths took more than 100 ms.
+- In the fourth row the time includes the 4.7 ms (median) that the kernel takes to stop a program that crashed, before anybody can hear of it.
+- **The disk** comes later than the machine where the storage server still has requests of the dead monitor in hand. In the first row it goes on after 16.7 ms in the median, after 158.6 ms in 99 of 100 and after 229.1 ms at the longest.
+- **The tail** is in one stage. 30 of the 4,000 deaths took more than 100 ms, 23 of them in the first row and 7 in the fourth. In each of the 30 the time went between the keeper's work and the first order that the new process hears, where the kernel starts that process: 90 to 353 ms. That stage is not measured by itself but is what the logs leave over; each death was noticed within 8.1 ms. In the median of the first row it is 2.9 ms, and the other stages took no longer than they do otherwise. It is not new with virtax 0.1.25: of 1,000 killed monitors in each of two older runs, [one](evidence/2026-12-27-thousand) had 11 such deaths and [the other](evidence/2026-12-27-clock) 16, and the run behind v0.2.0 had none. It varies from job to job. I suspect the shared host, and have not shown it: both slow jobs ran on an AMD EPYC 9V74, and so did the bigger machine of this run, which had none.
 </details>
 
 <p align="center">
   <img src="docs/media/proof-kills.png" alt="Console output of prove/kills: 1,000 kills, 1,000 survived, and nine checks that say ok" width="100%">
-  <br><sub>What the proof itself printed: <a href="evidence/2026-12-27-crashes/console/kills-monitor.txt">whole output</a>, <a href="evidence/2026-12-27-crashes/nine-monitor.json">each kill as JSON</a>. The pictures of terminals on this page are drawn from such output and from <a href="evidence/2026-12-27-recorded-again">recorded sessions</a>.</sub>
+  <br><sub>What the proof itself printed: <a href="evidence/2026-12-28-moved/console/kills-monitor.txt">whole output</a>, <a href="evidence/2026-12-28-moved/nine-monitor.json">each kill as JSON</a>. The pictures of terminals on this page are drawn from such output and from <a href="evidence/2026-12-27-recorded-again">recorded sessions</a>, which are of v0.2.0.</sub>
 </p>
 
 <p align="center">
   <img src="docs/media/film-thousand.gif" alt="From the film: a bar for each of 1,000 kills, and the words 1,000 of 1,000" width="720">
-  <br><sub>The same 1,000 kills in the project's film: a bar for each, drawn from the data.</sub>
+  <br><sub>1,000 kills in the project's film, which is of v0.2.0: a bar for each, drawn from <a href="evidence/2026-12-27-crashes">that run's data</a>.</sub>
 </p>
 
 ## Try it
@@ -157,7 +157,7 @@ git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
   <br><sub>From <a href="https://github.com/LSUDOKO/nine-lives/actions/runs/52039144102">a clean server with the released build</a>. The boot id stays, and the count goes on.</sub>
 </p>
 
-### On a server that runs virtax 0.1.23 already
+### On a server that runs virtax 0.1.25 already
 
 ```sh
 git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
@@ -202,7 +202,7 @@ sudo ./ninelives undo                 # Puts virtax's own monitor back.
 
 An update takes the way of a death, so each kill proves it as well. If the new build cannot take a machine on, the machine goes on under the build it had, and `renew` leaves the others alone.
 
-**From the release before.** Six machines at work under Nine Lives v0.1.1 on virtax 0.1.22 went on under this build on virtax 0.1.23, after 21.9, 23.0, 24.9, 27.4, 27.7 and 42.4 ms, then back to the old build, and on to the new one again. None was started again, and none lost a block of its disk. CI does this for each change ([data](evidence/2026-12-27-crashes/upgrade.json)).
+**From the release before.** Six machines at work under Nine Lives v0.2.0 on virtax 0.1.23 went on under this build on virtax 0.1.25, after 20.3, 20.4, 22.1, 23.8, 27.1 and 115.5 ms, then back to the old build, and on to the new one again. None was started again, and none lost a block of its disk. CI does this for each change ([data](evidence/2026-12-28-moved/upgrade.json)).
 
 ### A command that goes on
 
@@ -217,7 +217,7 @@ tools/exec MACHINE -- COMMAND     # As vx machine exec, with uv or the Python pa
   <br><sub>First through <code>vx</code>, then through <code>tools/exec</code>. Same command, same kills.</sub>
 </p>
 
-[`prove/stream`](prove/stream) typed 8,338,532 bytes to one command through 50 deaths of the monitor and read 1,441,205 back. Every line was answered once and in order, by one process, whose exit code came through at the end. `vx machine exec` beside it ended at the first death.
+[`prove/stream`](prove/stream) typed 8,191,654 bytes to one command through 50 deaths of the monitor and read 1,411,527 back. Every line was answered once and in order, by one process, whose exit code came through at the end. `vx machine exec` beside it ended at the first death.
 
 The patch leaves streams alone. This is 100 lines of Python on virtax's own feature, and it works only for commands that are started this way.
 
@@ -244,12 +244,12 @@ When a monitor dies, most of its machine is still there. Guest memory has a name
 6. **The disks follow.** The storage server may still write for the dead monitor. Only the disk waits for that: the machine runs, and its requests wait in its own memory.
 
 <p align="center">
-  <img src="docs/media/takeover.png" alt="Sequence of a takeover: SIGKILL at 0 ms, read the machine from 0.0 ms, stop what served it from 4.3 ms, start the new process from 5.1 ms, prepare from 9.1 ms, restore from 11.9 ms, the processors run at 17.0 ms" width="100%">
+  <img src="docs/media/takeover.png" alt="Sequence of a takeover: SIGKILL at 0 ms, read the machine from 0.0 ms, stop what served it from 4.3 ms, start the new process from 4.8 ms, prepare from 8.0 ms, restore from 10.4 ms, the processors run at 14.4 ms" width="100%">
 </p>
 
 <p align="center">
-  <img src="docs/media/chart-stages.png" alt="Where 17.0 ms go: read the machine 4.3, stop what served it 0.8, start the new process 4.0, prepare 2.9, restore 5.1" width="100%">
-  <br><sub>Drawn from <a href="evidence/2026-12-27-crashes/stages.json">stages.json</a>, which <a href="docs/media/src/stages.py">stages.py</a> reads from the monitors' own log.</sub>
+  <img src="docs/media/chart-stages.png" alt="Where 14.4 ms go: read the machine 4.3, stop what served it 0.6, start the new process 3.1, prepare 2.4, restore 4.0" width="100%">
+  <br><sub>Drawn from <a href="evidence/2026-12-28-moved/stages.json">stages.json</a>, which <a href="docs/media/src/stages.py">stages.py</a> reads from the monitors' own log.</sub>
 </p>
 
 <table>
@@ -284,16 +284,17 @@ The third is for a machine that has found a write which crashes its monitor. It 
 | --- | --- | --- |
 | [`prove/kills`](prove/kills) | Kills the monitor, the keeper or the new monitor of a machine that counts, writes its disk and answers | 4,000 of 4,000 survived, 10 checks each |
 | [`prove/points`](prove/points) | Has the monitor die at each of 26 named places, in four ways | 237 deaths survived, nothing made twice or lost |
+| [`prove/kills --cpus 4 --memory 4G --fill 1536`](prove/kills) | Kills the monitor of a bigger machine, with memory written before and read back after | 1,000 of 1,000 survived, the memory as it was |
 | [`prove/kills --target storage`](prove/kills) | Kills the monitor and the storage server at once, with writes of the disk in flight | 60 of 60 survived, no block lost |
 | [`prove/stream`](prove/stream) | Types to a command in the machine through 50 deaths | Every byte right, both ways |
 | [`prove/shapes`](prove/shapes) | Kills after, and in the middle of, what is done to a machine | 15 of 15 |
 | [`prove/renew`](prove/renew) | Puts a new build under machines that work, then a broken one | All went on; the broken build was given up at the first |
-| [`prove/renew --back`](prove/renew) | From v0.1.1 on virtax 0.1.22 to this build, back, and on again | All went on |
+| [`prove/renew --back`](prove/renew) | From v0.2.0 on virtax 0.1.23 to this build, back, and on again | All went on |
 | [`prove/shrink`](prove/shrink) | Gives a machine processors and takes them back. Kills nothing | Stock: 1 of 16 tries failed. Patched: 0 of 16 |
 | [`prove/cost`](prove/cost) | Measures a machine that nobody kills, on both monitors in turns | [No steady cost in speed, 0.2 MiB of memory](#what-it-costs) |
 | [`prove/probes`](prove/probes) | Asks the kernel alone, with no virtax: does a KVM machine outlive a kill of any of its holders? | Passes |
 | [`./try`](try) | The whole way on an empty server | Passes on the released build |
-| [Unit tests](#unit-tests) | The monitor, the tool, the website | 254, 9 and 37 pass |
+| [Unit tests](#unit-tests) | The monitor, the tool, the website | 284, 14 and 37 pass |
 
 ### Death at each of 26 places
 
@@ -303,14 +304,18 @@ A kill from outside hits whatever instruction the monitor happens to be at, and 
 
 <p align="center">
   <img src="docs/media/proof-points.png" alt="Console output of prove/points: how many deaths there were at each of the 26 places, and six checks that say ok" width="100%">
-  <br><sub><a href="evidence/2026-12-27-crashes/console/points.txt">Output</a> · <a href="evidence/2026-12-27-crashes/points.json">JSON</a></sub>
+  <br><sub><a href="evidence/2026-12-28-moved/console/points.txt">Output</a> · <a href="evidence/2026-12-28-moved/points.json">JSON</a></sub>
 </p>
 
 237 deaths, 2 to 28 at each place, all survived: no write made twice, none lost. It found one fault that 4,000 kills had not: [a panic in the instant after the machine changed hands](#runs-that-failed-and-what-they-mended).
 
+### A bigger machine
+
+The four machines above have 2 processors and 512 MiB. This one has 4 processors and 4 GiB, and 1.5 GiB of its memory were written with random bytes before the first kill. All 1,000 deaths were survived, with a median standstill of 18.0 ms, 31.6 ms in 99 of 100 and 41.6 ms at the longest. After the last one the machine read the 1.5 GiB back, and their digest was the same ([data](evidence/2026-12-28-moved/nine-big.json)).
+
 ### With the storage server gone as well
 
-virtax's storage server is a process too. [`prove/kills --target storage`](prove/kills) killed it and the monitor at once, 60 times, while the machine wrote to its disk. The machine went on after 13.7 ms in the median, 26.2 ms at the longest, and its disk when the new storage server was up, 404.3 ms after the death in the median. 16,471 blocks were read back, none of them wrong ([data](evidence/2026-12-27-crashes/nine-storage.json)). None of those kills left a file of the server's log short, as [one of an earlier run did](#faults-found-in-virtax).
+virtax's storage server is a process too. [`prove/kills --target storage`](prove/kills) killed it and the monitor at once, 60 times, while the machine wrote to its disk. The machine went on after 14.9 ms in the median, 21.7 ms at the longest, and its disk when the new storage server was up, 553.1 ms after the death in the median. 12,164 blocks were read back, none of them wrong ([data](evidence/2026-12-28-moved/nine-storage.json)).
 
 ### Fifteen shapes of a machine
 
@@ -327,7 +332,7 @@ A machine is not always running quietly when its monitor dies. Each of these is 
 | # | The monitor is killed | Result |
 | ---: | --- | --- |
 | 1 | As the machine was made | ok |
-| 2 | While it is paused: it stays paused, and goes on when it is resumed | ok |
+| 2 | While it is paused: it stays paused, goes on when it is resumed, and does not count the 30 seconds between | ok |
 | 3 | After it was given processors | ok |
 | 4 | After a processor was taken away | ok |
 | 5 | After it was given memory | ok |
@@ -342,20 +347,20 @@ A machine is not always running quietly when its monitor dies. Each of these is 
 | 14 | Then it restarts by itself, and is killed again | ok |
 | 15 | Five times as it switched itself off: it is off, and not left running with nothing in it | ok |
 
-[Output](evidence/2026-12-27-crashes/console/shapes.txt) · [JSON](evidence/2026-12-27-crashes/shapes.json)
+[Output](evidence/2026-12-28-moved/console/shapes.txt) · [JSON](evidence/2026-12-28-moved/shapes.json)
 
 </details>
 
 ### A new build, and a broken one
 
-Six machines at work went on under a new build after 22.3, 23.5, 31.2, 39.2, 40.9 and 43.9 ms. None was started again, and none lost a block of its disk. Then a build that cannot run was installed. The first machine went on under the build before it, and the others were left alone.
+Six machines at work went on under a new build after 36.0, 54.5, 82.0, 89.9, 180.3 and 364.9 ms. None was started again, and none lost a block of its disk. Then a build that cannot run was installed. The first machine went on under the build before it, and the others were left alone.
 
 <details>
 <summary><b>The whole output</b></summary>
 <br>
 <p align="center">
   <img src="docs/media/proof-renew.png" alt="Console output of prove/renew: seven machines renewed, then a broken build is given up at the first machine, and four checks say ok" width="100%">
-  <br><sub>The seventh machine is the client that asks. <a href="evidence/2026-12-27-crashes/console/renew.txt">Text</a> · <a href="evidence/2026-12-27-crashes/renew.json">JSON</a></sub>
+  <br><sub>The seventh machine is the client that asks. <a href="evidence/2026-12-28-moved/console/renew.txt">Text</a> · <a href="evidence/2026-12-28-moved/renew.json">JSON</a></sub>
 </p>
 </details>
 
@@ -378,7 +383,7 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 
 | What | Tests | Run by |
 | --- | --- | --- |
-| The patched monitor | 254 pass in CI. 63 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 30: 28 run in CI, and two, for the masked interrupt and for a disk that is still to come, are run by hand | `tools/build test` |
+| The patched monitor | 284 pass in CI. 83 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 28: 26 run in CI, and two, for an interrupt masked as its monitor died and for a disk that is still to come, are run by hand | `tools/build test` |
 | `ninelives`, the tool | 14 pass | `python3 tests/test_ninelives.py` |
 | The website and its data | 37 pass | `cd site && bun run check` |
 
@@ -386,8 +391,8 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 <summary><b>The tests of the patches, as CI printed them</b></summary>
 <br>
 <p align="center">
-  <img src="docs/media/proof-tests.png" alt="Console output of the unit tests of the patches. In all 254 passed, 0 failed, 63 ignored" width="100%">
-  <br><sub><a href="evidence/2026-12-27-crashes/console/unit-tests.txt">All of them</a></sub>
+  <img src="docs/media/proof-tests.png" alt="Console output of the unit tests of the patches. In all 284 passed, 0 failed, 83 ignored" width="100%">
+  <br><sub><a href="evidence/2026-12-28-moved/console/unit-tests.txt">All of them</a></sub>
 </p>
 </details>
 
@@ -396,7 +401,7 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 A machine that nobody kills pays 0.2 MiB more memory for its monitor, in every run (182 to 249 KiB). For speed no steady cost shows, but the runs are noisy:
 
 <p align="center">
-  <img src="docs/media/chart-cost.png" alt="The patched monitor against stock over nine runs of the released patches. Mean differences: disk reads +1.2%, synced writes +1.2%, network round trips -2.0%, compute -0.9%, time until ready +3.3%. Single runs spread from -23% to +19%." width="100%">
+  <img src="docs/media/chart-cost.png" alt="The patched monitor against stock over nine runs of the patches of v0.2.0. Mean differences: disk reads +1.2%, synced writes +1.2%, network round trips -2.0%, compute -0.9%, time until ready +3.3%. Single runs spread from -23% to +19%." width="100%">
 </p>
 
 | Over nine runs | Mean difference | Lowest | Highest |
@@ -407,7 +412,7 @@ A machine that nobody kills pays 0.2 MiB more memory for its monitor, in every r
 | Compute | −0.9% | −8.2% | +3.2% |
 | Time until ready (less is better) | +3.3% | −18.2% | +19.1% |
 
-These are all nine CI runs that finished with the patches as released, each with four machines of either kind in turns. The lowest number for synced writes is from the very run that the results above are from; another run has them 18% faster. So a cost of some percent could hide there, most likely in the time until a machine is ready. The data is in [evidence/cost-v0.2.0](evidence/cost-v0.2.0). An earlier version of this page gave the means of 18 runs of older builds, which are in [evidence/all-runs](evidence/all-runs).
+These are all nine CI runs that finished with the patches of v0.2.0, each with four machines of either kind in turns. One run has synced writes 23% slower, another 18% faster. So a cost of some percent could hide there, most likely in the time until a machine is ready. The data is in [evidence/cost-v0.2.0](evidence/cost-v0.2.0). Five runs with the patches of v0.3.0 show no steady cost either: disk reads +1.9%, synced writes −2.6%, network round trips 0.0%, compute −2.3% and time until ready +1.2% in the mean, with zero within the 95% interval of each, 167 to 266 KiB more memory, and again a wide spread, up to 28% either way for a single run ([data](evidence/cost-v0.3.0)). An earlier version of this page gave the means of 18 runs of older builds, which are in [evidence/all-runs](evidence/all-runs).
 
 ## Faults found in virtax
 
@@ -449,10 +454,10 @@ The proofs met four faults that are in virtax itself. All were reported, and vir
 
 | Fault | When it shows | What was done here | Reported |
 | --- | --- | --- | --- |
-| **An interrupt raised by an eventfd while its vector is masked is lost.** The device can then stay silent | When a guest moves interrupts, as it does when a processor is taken away. It needs no death | Patch [0004](patches/0004-Raise-an-interrupt-that-came-while-its-vector-was-ma.patch), with a unit test that fails without it. It needs `/dev/kvm`, so it is run by hand and not in CI | [#2419](https://github.com/boxd-sh/virtax/issues/2419): **confirmed by virtax**, for the net's data queues and every disk, on x86-64 and arm64. **Fixed in 0.1.24** |
-| **An NMI that KVM says as an exception cannot be set again**: `EINVAL` | On Intel under Hyper-V, when a processor's state is read at an NMI that was cut short | Patch [0005](patches/0005-Take-back-an-NMI-that-KVM-says-as-an-exception.patch), with a unit test | [#2422](https://github.com/boxd-sh/virtax/issues/2422): **confirmed by virtax** against KVM's own code. A hibernation saved at such a moment could not be carried on either. **Fixed in 0.1.24** |
+| **An interrupt raised by an eventfd while its vector is masked is lost.** The device can then stay silent | When a guest moves interrupts, as it does when a processor is taken away. It needs no death | [A patch](https://github.com/LSUDOKO/nine-lives/blob/v0.2.0/patches/0004-Raise-an-interrupt-that-came-while-its-vector-was-ma.patch) of v0.2.0, with a unit test that fails without it. It is gone since, for virtax has its own | [#2419](https://github.com/boxd-sh/virtax/issues/2419): **confirmed by virtax**, for the net's data queues and every disk, on x86-64 and arm64. **Fixed in 0.1.24** |
+| **An NMI that KVM says as an exception cannot be set again**: `EINVAL` | On Intel under Hyper-V, when a processor's state is read at an NMI that was cut short | [A patch](https://github.com/LSUDOKO/nine-lives/blob/v0.2.0/patches/0005-Take-back-an-NMI-that-KVM-says-as-an-exception.patch) of v0.2.0, with a unit test. It is gone since | [#2422](https://github.com/boxd-sh/virtax/issues/2422): **confirmed by virtax** against KVM's own code. A hibernation saved at such a moment could not be carried on either. **Fixed in 0.1.24** |
 | **A dead monitor's storage session can delete the socket of the next one** | When a machine starts again within milliseconds of its monitor's death | A new monitor waits until the old socket is gone. [`upstream/`](upstream) has a mend for the storage server itself, with a test that fails without it | [#2421](https://github.com/boxd-sh/virtax/issues/2421): **fixed in 0.1.24**. Deleting the old socket and binding the new one are now ordered by one lock |
-| **A storage server that is killed while it makes a file of a log leaves a volume that is never served again** | When the storage server dies between two calls. It needs no monitor to die | Nothing here builds the storage server. [`upstream/`](upstream) has a mend for it with tests, and the proof gives such a file its length by hand | [#2448](https://github.com/boxd-sh/virtax/issues/2448): **confirmed by virtax** with a test of its own and **fixed in 0.1.24**: a log cut short reads as its end, and a volume that is stuck already is served again. Going through the engine's other steps, virtax mended two more windows of the same kind |
+| **A storage server that is killed while it makes a file of a log leaves a volume that is never served again** | When the storage server dies between two calls. It needs no monitor to die | Nothing here builds the storage server. [`upstream/`](upstream) has a mend for it with tests. Until 0.1.24 the proof gave such a file its length by hand | [#2448](https://github.com/boxd-sh/virtax/issues/2448): **confirmed by virtax** with a test of its own and **fixed in 0.1.24**: a log cut short reads as its end, and a volume that is stuck already is served again. Going through the engine's other steps, virtax mended two more windows of the same kind |
 
 <details>
 <summary><b>What a terminal showed of each</b></summary>
@@ -529,7 +534,7 @@ These six were not met by the proofs. They were found by reading virtax's code, 
 
 ## Runs that failed, and what they mended
 
-The committed runs hold 14,268 deaths on the patched monitor, from the first build to the last. Three machines were lost, and one miscounted its lives. All of it is mended, and the last full run is the one above.
+The committed runs hold 19,619 deaths on the patched monitor, from the first build to the last. Three machines were lost, and one miscounted its lives. All of it is mended, and the last full run is the one above.
 
 | Run | What went wrong | What changed |
 | --- | --- | --- |
@@ -539,9 +544,10 @@ The committed runs hold 14,268 deaths on the patched monitor, from the first bui
 | [sixth](evidence/2026-12-27-sixth) | Two shapes failed: a device fell silent | The interrupt lost while masked is mended |
 | [thousand](evidence/2026-12-27-thousand) | All 3,000 survived, but the client had stopped asking before the last 136 kills | The client now asks until the last kill is over |
 | [forgot](evidence/2026-12-27-forgot) | The count of lives fell by 64 at kill 604. The machine itself lived on | The list of deaths is handed over before the machine is |
-| [clock](evidence/2026-12-27-clock) | Nothing, and v0.1.1 was released with it. Reading the code again showed two holes that no kill had hit: a part of the journal written eight times in one exit forgot the other processors, and a crash waited for its core dump | Patches 0007 and 0008, and `prove/points` to look between the stores |
+| [clock](evidence/2026-12-27-clock) | Nothing, and v0.1.1 was released with it. Reading the code again showed two holes that no kill had hit: a part of the journal written eight times in one exit forgot the other processors, and a crash waited for its core dump | Patches 0005 and 0006, and `prove/points` to look between the stores |
 | [places](evidence/2026-12-27-places) | **A machine was lost at a panic right after it had changed hands.** A review of the code found that a machine's state could be taken while its disk was still to come | A monitor that fails there ends, and the next one takes over. No state is taken without the disk |
-| [crashes](evidence/2026-12-27-crashes) | Nothing | The results on this page |
+| [crashes](evidence/2026-12-27-crashes) | Nothing | v0.2.0 was released with it, for virtax 0.1.23 |
+| [moved](evidence/2026-12-28-moved) | Nothing. In moving to virtax 0.1.25 a test showed that an interrupt raised on a masked vector as its monitor died would now be lost: our own mend of #2419 had covered that by raising one too many, and virtax's mend is exact | Patch 0010. The results on this page |
 | [main, first try](https://github.com/LSUDOKO/nine-lives/actions/runs/52099097519/attempts/1) | **The job that kills the storage server with the monitor never ended.** Its runner stopped answering during the proof and left no log, so the cause is not known: it may be GitHub's, or the kills may have hung the host. The same job ran again and passed in four minutes, as it had in the five runs before it | The commands of that proof have a limit now, and so has its step, so that a proof that hangs fails and leaves its logs |
 
 [evidence/README.md](evidence/README.md) tells of all of them.
@@ -558,7 +564,7 @@ What ends a machine still:
 
 What a machine loses at a death: open connections over vsock, such as `vx machine exec` (not [`tools/exec`](#a-command-that-goes-on)), and console output that was not passed on yet. An order that was under way, such as a resize, may have to be given again.
 
-A guest that can crash its monitor gets a new one each time, so it may try more often than on stock virtax. Only x86-64 is supported, and only virtax 0.1.23.
+A guest that can crash its monitor gets a new one each time, so it may try more often than on stock virtax. Only x86-64 is supported, and only virtax 0.1.25.
 
 ## Prior work
 
@@ -649,7 +655,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 | Path | What is there |
 | --- | --- |
-| [`patches/`](patches) | The change to virtax, as eleven commits |
+| [`patches/`](patches) | The change to virtax, as ten commits |
 | [`ninelives`](ninelives) | The operator's tool |
 | [`try`](try) | The whole thing on an empty server |
 | [`tools/`](tools) | Builds the monitor from virtax's source; installs virtax on one server; `tools/exec` |
@@ -659,7 +665,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [`site/`](site), [`brand/`](brand) | The website, and the marks |
 
 <details>
-<summary><b>The eleven commits</b></summary>
+<summary><b>The ten commits</b></summary>
 <br>
 
 | Patch | Lines | What it does |
@@ -667,14 +673,13 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [0001](patches/0001-Serve-on-a-listener-that-listens-already.patch) | +25 −1 | Serves on a listener that listens already, so the worker's socket outlives a monitor |
 | [0002](patches/0002-Say-a-machine-s-fittings-as-they-are-ordered.patch) | +56 −0 | Says what a machine was ordered with, so the next monitor can order it again |
 | [0003](patches/0003-Read-a-processor-s-state-without-a-word-of-it.patch) | +25 −9 | Reads a processor's state without a line in the log, for the keeper may not log |
-| [0004](patches/0004-Raise-an-interrupt-that-came-while-its-vector-was-ma.patch) | +38 −0 | Raises an interrupt that came while its vector was masked: [virtax's fault #2419](https://github.com/boxd-sh/virtax/issues/2419) |
-| [0005](patches/0005-Take-back-an-NMI-that-KVM-says-as-an-exception.patch) | +56 −10 | Takes back an NMI that KVM says as an exception: [#2422](https://github.com/boxd-sh/virtax/issues/2422) |
-| [0006](patches/0006-A-machine-outlives-its-monitor.patch) | +2,914 −73 | The keeper, the journal and the new monitor |
-| [0007](patches/0007-Give-each-processor-one-place-in-a-page-of-the-journ.patch) | +60 −14 | Gives each processor one place in a page of the journal, however often the page is written in one exit |
-| [0008](patches/0008-End-a-monitor-that-crashes-at-once-and-say-where-it-.patch) | +281 −2 | Makes a crash end the monitor at once, without a core dump, and says where it was |
-| [0009](patches/0009-Do-not-give-a-device-the-write-that-crashes-its-moni.patch) | +102 −8 | Leaves out the write that crashes its monitor |
-| [0010](patches/0010-Let-a-machine-run-before-its-disks-are-joined.patch) | +347 −32 | Lets the machine run before its disks are joined |
-| [0011](patches/0011-Have-a-monitor-die-at-a-place-that-a-proof-names.patch) | +285 −1 | The 26 places and the counting device, only in the build for the proof |
+| [0004](patches/0004-A-machine-outlives-its-monitor.patch) | +2,955 −76 | The keeper, the journal and the new monitor |
+| [0005](patches/0005-Give-each-processor-one-place-in-a-page-of-the-journ.patch) | +60 −14 | Gives each processor one place in a page of the journal, however often the page is written in one exit |
+| [0006](patches/0006-End-a-monitor-that-crashes-at-once-and-say-where-it-.patch) | +281 −2 | Makes a crash end the monitor at once, without a core dump, and says where it was |
+| [0007](patches/0007-Do-not-give-a-device-the-write-that-crashes-its-moni.patch) | +102 −8 | Leaves out the write that crashes its monitor |
+| [0008](patches/0008-Let-a-machine-run-before-its-disks-are-joined.patch) | +348 −32 | Lets the machine run before its disks are joined |
+| [0009](patches/0009-Have-a-monitor-die-at-a-place-that-a-proof-names.patch) | +285 −1 | The 26 places and the counting device, only in the build for the proof |
+| [0010](patches/0010-Raise-a-vector-that-was-masked-as-its-monitor-died.patch) | +30 −2 | Raises again what was raised on a masked vector as the monitor died |
 
 </details>
 
@@ -682,7 +687,8 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 | Release | What is in it |
 | --- | --- |
-| [**v0.2.0**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.2.0), the latest | For virtax 0.1.23. The patches that everything above was run with: crashes, writes that crash a monitor, disks that follow their machine, the 26 places, and `tools/exec` |
+| [**v0.3.0**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.3.0), the latest | For virtax 0.1.25. The patches that everything above was run with. Two are gone, as virtax fixed what they mended, and a machine that is paused as its monitor dies does not count the pause. `ninelives install` refuses a build for another release |
+| [v0.2.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.2.0) | For virtax 0.1.23. Crashes, writes that crash a monitor, disks that follow their machine, the 26 places, and `tools/exec` |
 | [v0.1.1](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.1.1) | For virtax 0.1.22. The list of deaths is safe from a kill right after the takeover, and the standstill is counted from the kill |
 | [v0.1.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.1.0) | The first one |
 

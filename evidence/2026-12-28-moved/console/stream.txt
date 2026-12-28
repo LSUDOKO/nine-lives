@@ -1,0 +1,11 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" ~/sdk/bin/python prove/stream
+│ Waiting for the disk dsk_59b5ef684ddf41841e06…
+│ Waiting for the disk dsk_1c22fa4e14f32c56c985…
+│ Creating machine mch_fc3727254ee46c1dc279
+│ Creating machine mch_c6bf2da5f166a0c84a43
+{"at": "2026-12-28T15:26:08Z", "kills": 50, "joins": 50, "lines": 20036, "bytes": {"typed": 8191654, "read": 1411527}, "code": 23, "vx": {"ended_after": 1, "code": 23, "typed": 12, "answered": 0, "said": ""}, "checks": {"every monitor was killed and the machine came back": true, "the command that began is the one that ended": true, "every line typed was answered once and in order": true, "its exit code came through": true, "the same through vx machine exec ended at the first kill": true}}
+ ok  every monitor was killed and the machine came back
+ ok  the command that began is the one that ended
+ ok  every line typed was answered once and in order
+ ok  its exit code came through
+ ok  the same through vx machine exec ended at the first kill

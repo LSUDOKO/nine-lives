@@ -49,7 +49,9 @@ It was first seen with kills, in the shapes of [run 52021989330](https://github.
 
 One against none is too few to show the mend by itself, and that the one is this fault is my reading of it: when nothing answers, the proof cannot see whether the count and the disk go on. The test `an_interrupt_raised_by_the_event_alone_while_masked_comes_once_unmasked` does: with KVM's own interrupt controller it fails without the mend and passes with it. It needs `/dev/kvm`, so it is run by hand, as virtax's other tests of that file are.
 
-The mend here is that a vector which gets a route again is raised once. Drivers take an interrupt with nothing behind it for none. virtax [will do it more exactly](https://github.com/boxd-sh/virtax/issues/2419): it takes the event away from KVM while the vector is masked, so that what is raised stays counted and is delivered once. With that release this patch is not needed any more.
+The mend in Nine Lives v0.2.0 was that a vector which gets a route again is raised once. Drivers take an interrupt with nothing behind it for none. virtax [does it more exactly](https://github.com/boxd-sh/virtax/issues/2419) since 0.1.24: it takes the event away from KVM while the vector is masked, so that what is raised stays counted and is delivered once. So our patch is gone.
+
+It had covered one more case, though. What was raised on a masked vector as the monitor died is counted nowhere that outlives the monitor. For that case alone a new monitor still raises such a vector once ([patch 0010](../patches/0010-Raise-a-vector-that-was-masked-as-its-monitor-died.patch)).
 
 ## A killed storage server can leave a volume that is never served again
 
@@ -65,7 +67,7 @@ a volume cannot be served volume=dsk_104d01b41094e57197c7 cause=reading layer ly
 
 Nothing that was answered is lost by it, as far as the code says: the write that made the file had no answer yet. But what the pool does not have yet is only in these files, so the layer's folder must not be taken away to get the volume back.
 
-Nine Lives does not build the storage server, so nothing is mended here. The proof does what an operator would: while the server is down it gives a file that is too short its 64 MiB, and keeps each such file and its length in the result (`storage.segments_lengthened`). The mend that the server needs is to take the end of a file for the end of the log while it replays its own log, and to let `cut_past` do the rest. [`upstream/`](../upstream) has it as a patch for virtax 0.1.23, with tests that fail without it, and says what it does not cover.
+Nine Lives does not build the storage server, so nothing is mended here. Until virtax fixed it in 0.1.24, the proof did what an operator would: while the server was down it gave a file that was too short its 64 MiB, and kept each such file and its length in the result (`storage.segments_lengthened`). Since then it only starts the server again. The mend that the server needs is to take the end of a file for the end of the log while it replays its own log, and to let `cut_past` do the rest. [`upstream/`](../upstream) has it as a patch for virtax 0.1.23, with tests that fail without it, and says what it does not cover.
 
 ## Six more, found by reading
 
