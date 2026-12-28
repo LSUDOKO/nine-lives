@@ -119,7 +119,9 @@ def main():
     print(f"machine {machine} at {address}, monitor {pid}, lives {lives(machine)}", flush=True)
     within = lambda line: vx("machine", "exec", machine, "--", "sh", "-c", line).strip()
     if given.fill:
-        within(f"mkdir /filled && mount -t tmpfs -o size={given.fill + 1}m none /filled && dd if=/dev/urandom of=/filled/some bs=1M count={given.fill} && sha256sum /filled/some > /filled/sum")
+        # Not in a mount made here: each exec has mounts of its own, which end with it. This one is half of the memory.
+        within(f"dd if=/dev/urandom of=/dev/shm/some bs=1M count={given.fill} && sha256sum /dev/shm/some > /dev/shm/sum")
+        within("sha256sum -c /dev/shm/sum")
     time.sleep(3)
 
     # A monitor that is killed young counts as a short life, and nine of those in a
@@ -201,7 +203,7 @@ def main():
     after, earlier = client_said.get("after") or {}, client_said.get("before") or {}
     some = [one for one in killed if "descriptors" in one]
     try:
-        same = bool(given.fill) and within("sha256sum -c /filled/sum").endswith("OK")
+        same = bool(given.fill) and within("sha256sum -c /dev/shm/sum").endswith("OK")
     except subprocess.SubprocessError:
         same = False
     checks = {

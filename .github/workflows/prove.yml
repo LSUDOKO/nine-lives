@@ -56,7 +56,7 @@ jobs:
           - { monitor: nine, target: young, kills: "${{ inputs.kills || '100' }}" }
           - { monitor: nine, target: crash, kills: "${{ inputs.kills || '100' }}" }
           - { monitor: nine, target: storage, kills: 60, every: 1.5 }
-          - { monitor: nine, target: monitor, kills: "${{ inputs.kills || '100' }}", size: big, shape: --cpus 4 --memory 4G --fill 2048 }
+          - { monitor: nine, target: monitor, kills: "${{ inputs.kills || '100' }}", size: big, shape: --cpus 4 --memory 4G --fill 1536 }
           - { monitor: nine, target: both, kills: 1, ends: true }
     steps:
       - uses: actions/checkout@v4
