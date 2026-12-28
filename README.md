@@ -128,7 +128,7 @@ What the four machines did meanwhile, and what they lost:
 - In the third row two monitors die shortly after one another. The standstill is that of the second death, and the wait is for both.
 - In the fourth row the time includes the 4.7 ms (median) that the kernel takes to stop a program that crashed, before anybody can hear of it.
 - **The disk** comes later than the machine where the storage server still has requests of the dead monitor in hand. In the first row it goes on after 16.7 ms in the median, after 158.6 ms in 99 of 100 and after 229.1 ms at the longest.
-- **The tail** is in one stage. 30 of the 4,000 deaths took more than 100 ms, 23 of them in the first row and 7 in the fourth. In each of the 30 the time went between the keeper's work and the first order that the new process hears, where the kernel starts that process: 90 to 353 ms. That stage is not measured by itself but is what the logs leave over; each death was noticed within 8.1 ms. In the median of the first row it is 2.9 ms, and the other stages took no longer than they do otherwise. It comes with some of GitHub's hosts and not with others: the run before this one had none, the bigger machine of this run had none, and [an older one](evidence/2026-12-27-clock) had 16. Why that stage is slow on those hosts I do not know.
+- **The tail** is in one stage. 30 of the 4,000 deaths took more than 100 ms, 23 of them in the first row and 7 in the fourth. In each of the 30 the time went between the keeper's work and the first order that the new process hears, where the kernel starts that process: 90 to 353 ms. That stage is not measured by itself but is what the logs leave over; each death was noticed within 8.1 ms. In the median of the first row it is 2.9 ms, and the other stages took no longer than they do otherwise. It is not new with virtax 0.1.25: of 1,000 killed monitors in each of two older runs, [one](evidence/2026-12-27-thousand) had 11 such deaths and [the other](evidence/2026-12-27-clock) 16, and the run behind v0.2.0 had none. It varies from job to job. I suspect the shared host, and have not shown it: both slow jobs ran on an AMD EPYC 9V74, and so did the bigger machine of this run, which had none.
 </details>
 
 <p align="center">
@@ -138,7 +138,7 @@ What the four machines did meanwhile, and what they lost:
 
 <p align="center">
   <img src="docs/media/film-thousand.gif" alt="From the film: a bar for each of 1,000 kills, and the words 1,000 of 1,000" width="720">
-  <br><sub>The same 1,000 kills in the project's film: a bar for each, drawn from the data.</sub>
+  <br><sub>1,000 kills in the project's film, which is of v0.2.0: a bar for each, drawn from <a href="evidence/2026-12-27-crashes">that run's data</a>.</sub>
 </p>
 
 ## Try it
@@ -412,7 +412,7 @@ A machine that nobody kills pays 0.2 MiB more memory for its monitor, in every r
 | Compute | −0.9% | −8.2% | +3.2% |
 | Time until ready (less is better) | +3.3% | −18.2% | +19.1% |
 
-These are all nine CI runs that finished with the patches of v0.2.0, each with four machines of either kind in turns. One run has synced writes 23% slower, another 18% faster. So a cost of some percent could hide there, most likely in the time until a machine is ready. The data is in [evidence/cost-v0.2.0](evidence/cost-v0.2.0). Five runs with the patches of v0.3.0 show no steady cost either: disk reads +1.9%, synced writes −2.6%, network round trips 0.0%, compute −2.3% and time until ready +1.2% in the mean, 167 to 266 KiB more memory, and again a wide spread, up to 28% either way for a single run ([data](evidence/cost-v0.3.0)). An earlier version of this page gave the means of 18 runs of older builds, which are in [evidence/all-runs](evidence/all-runs).
+These are all nine CI runs that finished with the patches of v0.2.0, each with four machines of either kind in turns. One run has synced writes 23% slower, another 18% faster. So a cost of some percent could hide there, most likely in the time until a machine is ready. The data is in [evidence/cost-v0.2.0](evidence/cost-v0.2.0). Five runs with the patches of v0.3.0 show no steady cost either: disk reads +1.9%, synced writes −2.6%, network round trips 0.0%, compute −2.3% and time until ready +1.2% in the mean, with zero within the 95% interval of each, 167 to 266 KiB more memory, and again a wide spread, up to 28% either way for a single run ([data](evidence/cost-v0.3.0)). An earlier version of this page gave the means of 18 runs of older builds, which are in [evidence/all-runs](evidence/all-runs).
 
 ## Faults found in virtax
 

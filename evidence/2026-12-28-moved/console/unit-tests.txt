@@ -8,22 +8,22 @@ test assets::shown::tests::a_tree_with_a_device_a_fifo_or_a_socket_gains_nothing
 test assets::shown::tests::a_gained_file_is_seen_in_that_machines_mapping_only ... ok
 test assets::shown::tests::only_a_path_inside_the_assets_is_a_place ... ok
 test assets::shown::tests::a_tree_that_lands_on_anything_there_gains_nothing ... ok
-test assets::shown::tests::assets_opened_again_from_their_file_gain_as_the_made_ones_do ... ok
 test assets::shown::tests::the_same_gains_on_a_fresh_mapping_make_the_same_bytes ... ok
+test assets::shown::tests::assets_opened_again_from_their_file_gain_as_the_made_ones_do ... ok
 test assets::shown::tests::a_tree_without_room_gains_nothing ... ok
 test assets::tests::a_file_added_later_appears_and_nothing_else_moves ... ok
 test assets::tests::a_digest_kept_under_another_scheme_s_look_is_never_found ... ok
 test assets::tests::a_file_added_or_removed_gives_the_new_assets_at_the_next_showing ... ok
 test assets::tests::a_later_directory_wins_a_clash ... ok
 test assets::tests::a_file_changed_in_place_gives_the_new_assets_at_the_next_showing ... ok
+test assets::tests::a_file_replaced_by_a_rename_gives_the_new_assets_at_the_next_showing ... ok
 test assets::tests::assets_found_again_are_said_used_whatever_the_mount_does_with_access_times ... ok
 test assets::tests::assets_shown_again_over_files_unchanged_read_none_of_them ... ok
-test assets::tests::a_file_replaced_by_a_rename_gives_the_new_assets_at_the_next_showing ... ok
 test assets::tests::files_changed_within_the_settling_time_are_read_at_every_showing ... ok
 test assets::tests::the_file_the_gained_assets_are_kept_in_stays_mapped_while_they_are_named ... ok
 test assets::tests::files_whose_modification_time_is_in_the_future_settle_by_their_change_time ... ok
-test assets::tests::assets_shown_by_a_vmm_before_an_upgrade_landed_are_not_what_a_later_take_carries_on_over ... ok
 test assets::tests::the_image_of_the_same_files_keeps_its_name_from_build_to_build ... ok
+test assets::tests::assets_shown_by_a_vmm_before_an_upgrade_landed_are_not_what_a_later_take_carries_on_over ... ok
 test assets::tests::the_image_holds_every_file_of_the_directory ... ok
 test call::paused_tests::a_call_open_across_a_pause_longer_than_the_bound_is_answered_after_the_resume ... ok
 test call::paused_tests::an_init_silent_while_its_machine_runs_has_its_connection_cut ... ok
@@ -41,9 +41,9 @@ test lives::book::tests::an_exit_is_known_by_the_page_that_was_written_for_it ..
 test lives::book::tests::an_exit_that_writes_a_part_often_forgets_no_other ... ok
 test lives::book::tests::every_processor_has_a_place ... ok
 test lives::crash::tests::a_crash_is_said_and_leaves_no_dump ... ok
-virtax-keeper: a monitor crashed at the machine's write of [01] to port 0x2: no device is given it
 test lives::crash::tests::numbers_are_said_whole ... ok
 test lives::keeper::tests::a_replaced_program_is_looked_for_at_its_path ... ok
+virtax-keeper: a monitor crashed at the machine's write of [01] to port 0x2: no device is given it
 test lives::keeper::tests::only_short_lives_in_a_row_are_counted ... ok
 test lives::keeper::tests::only_the_write_that_crashed_its_monitor_is_left_out ... ok
 test lives::keeper::tests::the_envelope_says_what_the_machine_has_now ... ok
@@ -65,33 +65,33 @@ test orders::tests::a_machine_is_not_prepared_over_other_assets_than_it_sees_whe
 test orders::tests::a_plain_holding_reads_no_msrs_and_a_move_s_reads_them ... ok
 test orders::tests::a_running_x86_64_machine_takes_and_gives_up_devices ... ok
 test orders::tests::a_shape_without_processors_or_queues_is_refused ... ok
-test orders::tests::a_panic_while_a_machine_that_ended_itself_is_let_go_leaves_it_stopped_and_nothing_waiting ... ok
 test orders::tests::a_machine_is_prepared_over_the_assets_this_worker_kept_under_the_name_it_sees ... ok
-test orders::tests::a_state_is_carried_on_over_the_assets_handed_with_it ... ok
+test assets::tests::the_same_files_copied_at_different_times_make_the_same_image_under_the_same_name ... ok
+test orders::tests::a_panic_while_a_machine_that_ended_itself_is_let_go_leaves_it_stopped_and_nothing_waiting ... ok
 test orders::tests::a_state_is_carried_on_over_its_own_directories_when_they_come_out_the_same ... ok
 test orders::tests::a_state_that_names_no_assets_is_refused_for_a_machine_with_assets ... ok
-test assets::tests::the_same_files_copied_at_different_times_make_the_same_image_under_the_same_name ... ok
-test orders::tests::a_state_is_carried_on_over_the_assets_this_worker_kept ... ok
-test orders::tests::a_vmm_that_stops_ends_its_streams_finished_only_when_its_machine_stopped ... ok
+test orders::tests::a_state_is_carried_on_over_the_assets_handed_with_it ... ok
 test orders::tests::a_state_without_its_assets_at_hand_is_refused_naming_both ... ok
+test orders::tests::a_vmm_that_stops_ends_its_streams_finished_only_when_its_machine_stopped ... ok
+test orders::tests::a_state_is_carried_on_over_the_assets_this_worker_kept ... ok
 test orders::tests::a_state_taken_on_the_assets_before_its_tree_changed_is_not_carried_on_over_the_new_files ... ok
 test orders::tests::the_msrs_are_said_only_with_a_running_machine_s_build ... ok
-test orders::tests::a_stop_or_start_in_the_instant_a_machine_ends_itself_waits_until_its_disks_are_let_go ... ok
+test orders::tests::assets_handed_under_a_name_they_do_not_have_are_refused ... ok
 test orders::tests::typing_into_a_machine_that_reads_nothing_ends_with_its_console ... ok
 test orders::tests::typing_into_a_machine_that_reads_nothing_ends_with_its_console_cut ... ok
 test orders::tests::typing_into_a_machine_that_reads_nothing_waits_for_it_and_ends_with_the_vmm ... ok
-test orders::tests::an_order_never_blocks_a_runtime_worker_while_what_the_vmm_holds_waits_on_the_runtime ... ok
+test orders::tests::two_builds_of_one_library_are_other_assets ... ok
 test orders::tests::what_a_machine_is_shown_that_cannot_be_read_is_not_compared ... ok
 test saved::tests::a_state_reads_back_as_it_was_saved ... ok
 test saved::tests::a_state_with_owed_slots_is_read_by_a_build_that_knows_none ... ok
 test saved::tests::another_version_is_refused_before_it_is_read ... ok
 test saved::tests::the_clock_s_setting_and_the_timer_s_count_are_read_by_builds_either_side ... ok
 test storage::tests::a_lease_lets_go_of_the_attachment_it_was_answered_and_takes_superseded_as_done ... ok
-test orders::tests::assets_handed_under_a_name_they_do_not_have_are_refused ... ok
-test storage::tests::a_session_of_a_storage_server_now_dead_is_not_waited_for ... ok
+test orders::tests::a_stop_or_start_in_the_instant_a_machine_ends_itself_waits_until_its_disks_are_let_go ... ok
+test orders::tests::an_order_never_blocks_a_runtime_worker_while_what_the_vmm_holds_waits_on_the_runtime ... ok
 test storage::tests::a_volume_is_served_on_a_socket_named_after_the_hash_of_its_name ... ok
+test storage::tests::a_session_of_a_storage_server_now_dead_is_not_waited_for ... ok
 test storage::tests::an_attach_says_its_machine_and_a_disk_another_machine_has_is_refused_in_its_words ... ok
-test orders::tests::two_builds_of_one_library_are_other_assets ... ok
 test storage::tests::the_session_of_a_dead_vmm_is_waited_for ... ok
 test vm::arch::aarch64::abort::tests::a_load_or_store_without_a_syndrome_ends_the_machine_even_on_the_assets ... ok
 test vm::arch::aarch64::abort::tests::cache_maintenance_anywhere_else_ends_the_machine_in_words ... ok
@@ -231,16 +231,16 @@ test orders::tests::what_a_machine_gained_is_seen_under_a_new_name_and_carries_o
 test vm::processors::tests::a_removal_the_machine_was_never_told_of_leaves_the_processor_as_it_was ... ok
 test vm::processors::tests::a_processor_the_machine_turns_off_is_taken_before_or_while_it_is_removed ... ok
 test vm::processors::tests::the_machine_gives_up_only_a_processor_the_host_asked_back ... ok
-test storage::tests::a_lease_whose_detach_the_storage_server_never_answers_is_let_go_within_the_bound ... ok
+test vm::processors::tests::with_no_one_to_say_a_processor_is_stopped_it_is_waited_on_as_before ... ok
 test vm::reached::a_new_state_reaches_what_its_machine_could ... ok
 test vm::reached::an_old_state_reaches_only_what_it_had ... ok
-test vm::processors::tests::with_no_one_to_say_a_processor_is_stopped_it_is_waited_on_as_before ... ok
+test storage::tests::a_lease_whose_detach_the_storage_server_never_answers_is_let_go_within_the_bound ... ok
 test vm::serial::tests::a_boot_s_log_written_byte_by_byte_waits_whole_for_a_late_reader ... ok
 test vm::serial::tests::what_a_console_reader_missed_is_said_at_most_once_a_second_and_as_it_ends ... ok
-test vm::serial::tests::what_comes_past_so_many_waiting_bytes_is_counted_and_said ... ok
+test vm::processors::tests::the_machine_clearing_removing_leaves_the_processor_being_taken_away ... ok
 test vm::untouched_tests::a_vmm_built_ahead_writes_nothing_into_the_machine_s_memory ... ignored, builds a machine ahead with KVM and a tap of the host: needs root, KVM, the tap VIRTAX_TRY_TAP and its subnet's broadcast address VIRTAX_TRY_TAP_BROADCAST
-test storage::tests::an_attach_the_storage_server_never_answers_is_unreachable_within_the_bound ... ok
 test vm::vcpu::pause_tests::a_pause_of_processors_that_all_park_holds_the_machine_whole ... ok
+test vm::serial::tests::what_comes_past_so_many_waiting_bytes_is_counted_and_said ... ok
 test vm::vcpu::pause_tests::a_pause_waits_only_for_the_processors_whose_threads_still_run ... ok
 test vm::virtio::balloon::tests::the_balloon_reports_free_pages_and_never_offers_page_poisoning ... ok
 test vm::virtio::block::tests::a_chain_whose_header_or_status_is_not_as_the_device_needs_is_left_unanswered ... ok
@@ -273,7 +273,7 @@ test vm::virtio::pmem::tests::a_flush_asked_in_a_readable_request_is_answered_in
 test vm::virtio::ring::tests::a_pass_takes_at_most_its_queue_s_places_and_none_once_told_to_stop ... ok
 test vm::virtio::ring::tests::a_request_of_as_many_parts_as_its_queue_has_places_is_read_whole ... ok
 test vm::virtio::ring::tests::a_request_of_one_part_more_than_its_queue_has_places_stops_the_queue ... ok
-test vm::processors::tests::the_machine_clearing_removing_leaves_the_processor_being_taken_away ... ok
+test storage::tests::an_attach_the_storage_server_never_answers_is_unreachable_within_the_bound ... ok
 test vm::virtio::ring::tests::a_ring_that_says_more_requests_wait_than_it_holds_is_broken_until_set_up_again ... ok
 test vm::virtio::stand_in::tests::a_block_s_request_fails_in_its_status_byte_wherever_the_driver_laid_it ... ok
 test vm::virtio::stand_in::tests::a_net_s_command_is_answered_done_and_a_packet_it_sends_is_taken_and_written_nothing ... ok
@@ -312,8 +312,8 @@ test vm::virtio::vhost_user::tests::a_block_s_requests_in_flight_are_kept_across
 test vm::virtio::vhost_user::tests::a_block_shows_the_storage_server_s_configuration_with_its_own_count_of_queues ... ok
 test vm::virtio::vhost_user::tests::a_block_the_storage_server_says_has_changed_reads_its_new_size_and_raises_the_change ... ok
 test vm::virtio::vhost_user::tests::a_driver_s_start_without_a_reset_starts_nothing_and_the_device_needs_one ... ignored, needs /dev/kvm
-test vm::virtio::ring::tests::a_request_whose_table_says_65535_parts_stops_the_queue_after_reading_one_past_its_places ... ok
 test vm::virtio::vhost_user::tests::a_late_block_is_what_the_machine_knew_until_it_is_joined ... ok
+test vm::virtio::ring::tests::a_request_whose_table_says_65535_parts_stops_the_queue_after_reading_one_past_its_places ... ok
 test vm::running_tests::what_waits_for_the_machine_to_run_waits_while_it_is_paused ... ok
 test vm::virtio::vhost_user::tests::a_reset_with_a_request_in_flight_waits_for_it_only_once_it_ends ... ok
 test vm::virtio::vhost_user::tests::a_ring_whose_requests_are_all_answered_when_it_stops_is_saved_where_it_stopped ... ok
@@ -368,4 +368,4 @@ test vm::virtio::vsock::tests::a_machine_that_never_knocks_is_connected_to_withi
 test vm::virtio::vhost_user::tests::a_reset_whose_request_is_never_answered_drops_the_link_once_it_is_taken_up ... ok
 test vm::virtio::vhost_user::tests::a_storage_server_that_never_answers_a_request_it_took_has_its_link_dropped_and_the_save_refused ... ok
 
-test result: ok. 284 passed; 0 failed; 83 ignored; 0 measured; 0 filtered out; finished in 5.49s
+test result: ok. 284 passed; 0 failed; 83 ignored; 0 measured; 0 filtered out; finished in 4.56s

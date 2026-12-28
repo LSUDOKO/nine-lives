@@ -436,9 +436,9 @@ none waits for the disk: in that run the disk went on 16.7\ms{} after the kill i
 Of the 4,000 deaths 30 took more than 100\ms, 23 of them in the first row and seven in the fourth. The monitors' log gives
 the stages. In each of the 30 the time went between the keeper's work and the first order that the new process hears, where the kernel starts that
 process: some 90 to 353\ms, against 2.9\ms{} in
-the median of the first row, and all other stages together less than 20\ms. This stage is not measured by itself but is what the logs leave over; the deaths were noticed within 8.1\ms. The long ones come with some of the hosts that GitHub gives and not with others: the same
-proof with the release before had none, the bigger machine of this run had none, and an older run had 16. Why that stage is slow on
-those hosts we do not know. A monitor that is started before it is needed might avoid the wait; that is not built.
+the median of the first row, and all other stages together less than 20\ms. This stage is not measured by itself but is what the logs leave over; the deaths were noticed within 8.1\ms. They are not new with virtax 0.1.25: of 1,000 killed
+monitors two older runs had 11 and 16 such deaths, and the run behind v0.2.0 had none. They vary from job to job. We suspect the shared host and
+have not shown it: both slow jobs ran on an AMD EPYC 9V74, and so did the bigger machine, which had none. A monitor that is started before it is needed might avoid the wait; that is not built.
 
 \begin{figure}[t]
 \centering\includegraphics[width=0.97\linewidth]{places.pdf}
@@ -502,7 +502,7 @@ $-0.9$\% for compute and $+3.3$\% for the time until a machine is ready, where l
 each mean includes zero. But the runs are few and the servers shared: synced writes were 22.7\% slower in one run
 and 18.2\% faster in another. The intervals reach from $-8$ to $+11$\% for synced writes and from $-5$ to $+11$\% for the time
 until ready, so a cost of some percent could hide there. Five runs with the patches of v0.3.0 show no steady cost either: $+1.9$\%, $-2.6$\%, $0.0$\%,
-$-2.3$\% and $+1.2$\% in the same order, with single runs up to 28\% apart and 167 to 266\,KiB more memory.
+$-2.3$\% and $+1.2$\% in the same order, with zero within the 95\% interval of each, single runs up to 28\% apart and 167 to 266\,KiB more memory.
 
 \subsection{Other hosts, and unit tests}
 
