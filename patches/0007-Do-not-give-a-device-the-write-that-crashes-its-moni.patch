@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 13:40:47 +0530
-Subject: [PATCH 09/11] Do not give a device the write that crashes its monitor
+Subject: [PATCH] Do not give a device the write that crashes its monitor
 
 A write that no device had taken is made by the next monitor. If it was the
 write that the one before died of, the next one dies of it too, and so does
@@ -16,7 +16,7 @@ machine goes on without the write, as if its device had not heeded it.
  4 files changed, 102 insertions(+), 8 deletions(-)
 
 diff --git a/worker/vmm/proto/virtax/vmm/lives.proto b/worker/vmm/proto/virtax/vmm/lives.proto
-index d8e5903d4..1ed4a97fb 100644
+index d8e5903d..1ed4a97f 100644
 --- a/worker/vmm/proto/virtax/vmm/lives.proto
 +++ b/worker/vmm/proto/virtax/vmm/lives.proto
 @@ -65,6 +65,9 @@ message Death {
@@ -30,7 +30,7 @@ index d8e5903d4..1ed4a97fb 100644
  
  // All a new monitor is handed.
 diff --git a/worker/vmm/src/lives/crash.rs b/worker/vmm/src/lives/crash.rs
-index b998f66ae..6a2d35c82 100644
+index b998f66a..6a2d35c8 100644
 --- a/worker/vmm/src/lives/crash.rs
 +++ b/worker/vmm/src/lives/crash.rs
 @@ -98,14 +98,20 @@ fn ends_with_a_panic() -> bool {
@@ -57,7 +57,7 @@ index b998f66ae..6a2d35c82 100644
      let mut line = Line::new();
      line.text("virtax-vmm: the monitor crashes: signal ");
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
-index 9f4837c0a..551d6c681 100644
+index 9f4837c0..551d6c68 100644
 --- a/worker/vmm/src/lives/heir.rs
 +++ b/worker/vmm/src/lives/heir.rs
 @@ -20,6 +20,10 @@ use crate::vm::vcpu::Buses;
@@ -166,7 +166,7 @@ index 9f4837c0a..551d6c681 100644
          })
          .collect();
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
-index efe798f9f..d0bc0c633 100644
+index efe798f9..d0bc0c63 100644
 --- a/worker/vmm/src/lives/keeper.rs
 +++ b/worker/vmm/src/lives/keeper.rs
 @@ -351,7 +351,7 @@ fn take_over(machine: &Machine, died: u64) -> anyhow::Result<()> {

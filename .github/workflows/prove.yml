@@ -114,9 +114,9 @@ jobs:
       - run: chmod +x out/virtax-vmm
       # The release before, of this and of virtax.
       - run: |
-          curl -fsSL --retry 3 --remote-name-all https://github.com/LSUDOKO/nine-lives/releases/download/v0.1.1/{virtax-vmm,SHA256SUMS}
+          curl -fsSL --retry 3 --remote-name-all https://github.com/LSUDOKO/nine-lives/releases/download/v0.2.0/{virtax-vmm,SHA256SUMS}
           grep ' virtax-vmm$' SHA256SUMS | sha256sum --check && install -m 755 virtax-vmm out/virtax-vmm.before
-      - run: tools/one-server 0.1.22
+      - run: tools/one-server 0.1.23
       - run: sudo ./ninelives install out/virtax-vmm.before && sleep 3
       - run: |
           . ~/virtax/env
@@ -156,7 +156,7 @@ jobs:
       - run: chmod +x out/virtax-vmm
       - run: tools/one-server
       - run: sudo ./ninelives install out/virtax-vmm && sleep 3
-      - run: curl -fsSL https://bootstrap.pypa.io/virtualenv.pyz -o v.pyz && python3 v.pyz -q ~/sdk && ~/sdk/bin/pip install -q virtax==0.1.23
+      - run: curl -fsSL https://bootstrap.pypa.io/virtualenv.pyz -o v.pyz && python3 v.pyz -q ~/sdk && ~/sdk/bin/pip install -q virtax==0.1.25
       - run: |
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" ~/sdk/bin/python prove/stream
@@ -202,8 +202,6 @@ jobs:
       - run: |
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/shrink
-        # That a device falls silent on virtax's own monitor is what it is to show.
-        continue-on-error: ${{ matrix.monitor == 'stock' }}
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'shrink-${{ matrix.monitor }}', path: shrink.json }

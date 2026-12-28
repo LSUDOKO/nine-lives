@@ -1,8 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 13:40:47 +0530
-Subject: [PATCH 08/11] End a monitor that crashes at once, and say where it
- was
+Subject: [PATCH] End a monitor that crashes at once, and say where it was
 
 The kernel lets nobody hear of a death before it has written the core dump,
 and the machine stood still for as long. None is written now; the signal,
@@ -21,7 +20,7 @@ keeper takes over.
 
 diff --git a/worker/vmm/src/lives/crash.rs b/worker/vmm/src/lives/crash.rs
 new file mode 100644
-index 000000000..b998f66ae
+index 00000000..b998f66a
 --- /dev/null
 +++ b/worker/vmm/src/lives/crash.rs
 @@ -0,0 +1,255 @@
@@ -281,7 +280,7 @@ index 000000000..b998f66ae
 +    }
 +}
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
-index a2f12f51e..9f4837c0a 100644
+index a2f12f51..9f4837c0 100644
 --- a/worker/vmm/src/lives/heir.rs
 +++ b/worker/vmm/src/lives/heir.rs
 @@ -133,6 +133,8 @@ impl Will {
@@ -318,7 +317,7 @@ index a2f12f51e..9f4837c0a 100644
  /// keeper's that started it.
  pub fn is_ours() -> bool {
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
-index 226bfd3f0..efe798f9f 100644
+index 226bfd3f..efe798f9 100644
 --- a/worker/vmm/src/lives/keeper.rs
 +++ b/worker/vmm/src/lives/keeper.rs
 @@ -110,6 +110,7 @@ pub fn enable() -> anyhow::Result<()> {
@@ -330,7 +329,7 @@ index 226bfd3f0..efe798f9f 100644
      ON.store(true, Ordering::Release);
      Ok(())
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
-index 51d738ff6..2c7782ca2 100644
+index 4715584f..4c2190f4 100644
 --- a/worker/vmm/src/lives/mod.rs
 +++ b/worker/vmm/src/lives/mod.rs
 @@ -13,6 +13,7 @@
@@ -341,7 +340,7 @@ index 51d738ff6..2c7782ca2 100644
  mod heir;
  mod keeper;
  #[cfg(target_arch = "x86_64")]
-@@ -38,7 +39,7 @@ use crate::proto::saved;
+@@ -44,7 +45,7 @@ use crate::proto::saved;
  use crate::vm::arch;
  use crate::vm::vcpu::{Gate, Vcpu};
  pub use book::Aside;
@@ -350,7 +349,7 @@ index 51d738ff6..2c7782ca2 100644
  pub use keeper::enable;
  
  /// What an exit is marked as once it is served: no reason KVM ever gives.
-@@ -129,12 +130,19 @@ pub fn begin(
+@@ -142,12 +143,19 @@ pub fn begin(
      keeper::wanted();
      let before = MACHINE.swap(Box::into_raw(machine), Ordering::AcqRel);
      debug_assert!(before.is_null(), "a monitor has one machine at a time");
@@ -372,10 +371,10 @@ index 51d738ff6..2c7782ca2 100644
          let machine = MACHINE.swap(std::ptr::null_mut(), Ordering::AcqRel);
          if !machine.is_null() {
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index 5a580bb00..13adcc775 100644
+index a479e9ab..e1438730 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
-@@ -1413,6 +1413,9 @@ impl vmm_server::Vmm for Orders {
+@@ -1459,6 +1459,9 @@ impl vmm_server::Vmm for Orders {
              };
              let reply = busy(held);
              shared.publish(&holding);

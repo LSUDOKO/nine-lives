@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 04:58:48 +0530
-Subject: [PATCH 06/11] A machine outlives its monitor
+Subject: [PATCH] A machine outlives its monitor
 
 A keeper, which shares the monitor's memory and descriptors and is a process of
 its own, waits for the monitor's death. It reads the machine from KVM and from a
@@ -15,15 +15,16 @@ journal of what its devices were told, and starts a monitor that restores it.
  worker/vmm/src/lives/book.rs            | 328 +++++++++++++
  worker/vmm/src/lives/heir.rs            | 340 +++++++++++++
  worker/vmm/src/lives/keeper.rs          | 618 ++++++++++++++++++++++++
- worker/vmm/src/lives/mod.rs             | 260 ++++++++++
- worker/vmm/src/lives/snapshot.rs        | 212 ++++++++
+ worker/vmm/src/lives/mod.rs             | 273 +++++++++++
+ worker/vmm/src/lives/snapshot.rs        | 227 +++++++++
  worker/vmm/src/lives/sys.rs             | 369 ++++++++++++++
- worker/vmm/src/main.rs                  |  28 +-
+ worker/vmm/src/main.rs                  |  35 +-
  worker/vmm/src/orders.rs                | 135 ++++--
  worker/vmm/src/storage.rs               |  45 +-
- worker/vmm/src/vm/arch/x86_64/legacy.rs |   3 +
+ worker/vmm/src/vm/arch/aarch64/clock.rs |   2 +-
+ worker/vmm/src/vm/arch/x86_64/legacy.rs |   4 +
  worker/vmm/src/vm/hotplug.rs            |  40 +-
- worker/vmm/src/vm/mod.rs                |  36 +-
+ worker/vmm/src/vm/mod.rs                |  42 +-
  worker/vmm/src/vm/pci.rs                |  71 ++-
  worker/vmm/src/vm/processors.rs         |  22 +-
  worker/vmm/src/vm/serial.rs             |   8 +-
@@ -34,7 +35,7 @@ journal of what its devices were told, and starts a monitor that restores it.
  worker/vmm/src/vm/virtio/tap.rs         |  35 ++
  worker/vmm/src/vm/virtio/vhost_user.rs  |  33 ++
  worker/vmm/src/vm/virtio/vsock/mod.rs   |   9 +-
- 27 files changed, 2914 insertions(+), 73 deletions(-)
+ 28 files changed, 2955 insertions(+), 76 deletions(-)
  create mode 100644 worker/vmm/proto/virtax/vmm/lives.proto
  create mode 100644 worker/vmm/src/lives/alloc.rs
  create mode 100644 worker/vmm/src/lives/book.rs
@@ -45,7 +46,7 @@ journal of what its devices were told, and starts a monitor that restores it.
  create mode 100644 worker/vmm/src/lives/sys.rs
 
 diff --git a/worker/vmm/build.rs b/worker/vmm/build.rs
-index 1a0717046..82109c5ca 100644
+index 1a071704..82109c5c 100644
 --- a/worker/vmm/build.rs
 +++ b/worker/vmm/build.rs
 @@ -2,7 +2,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -63,7 +64,7 @@ index 1a0717046..82109c5ca 100644
      methods(&files)?;
 diff --git a/worker/vmm/proto/virtax/vmm/lives.proto b/worker/vmm/proto/virtax/vmm/lives.proto
 new file mode 100644
-index 000000000..d8e5903d4
+index 00000000..d8e5903d
 --- /dev/null
 +++ b/worker/vmm/proto/virtax/vmm/lives.proto
 @@ -0,0 +1,81 @@
@@ -149,10 +150,10 @@ index 000000000..d8e5903d4
 +  Plugs plugs = 8;
 +}
 diff --git a/worker/vmm/src/assets/shown.rs b/worker/vmm/src/assets/shown.rs
-index 329a94f8b..f36ec636b 100644
+index 59e6f17f..761b526d 100644
 --- a/worker/vmm/src/assets/shown.rs
 +++ b/worker/vmm/src/assets/shown.rs
-@@ -183,6 +183,15 @@ impl Shown {
+@@ -189,6 +189,15 @@ impl Shown {
          path.exists().then(|| Self::open_as(&path, name))
      }
  
@@ -169,7 +170,7 @@ index 329a94f8b..f36ec636b 100644
          self.mapping.clone()
      }
 diff --git a/worker/vmm/src/lib.rs b/worker/vmm/src/lib.rs
-index 3f1543c9a..fee6afc15 100644
+index 3f1543c9..fee6afc1 100644
 --- a/worker/vmm/src/lib.rs
 +++ b/worker/vmm/src/lib.rs
 @@ -6,11 +6,16 @@ pub mod proto {
@@ -191,7 +192,7 @@ index 3f1543c9a..fee6afc15 100644
  pub mod storage;
 diff --git a/worker/vmm/src/lives/alloc.rs b/worker/vmm/src/lives/alloc.rs
 new file mode 100644
-index 000000000..0888f29e2
+index 00000000..0888f29e
 --- /dev/null
 +++ b/worker/vmm/src/lives/alloc.rs
 @@ -0,0 +1,106 @@
@@ -303,7 +304,7 @@ index 000000000..0888f29e2
 +}
 diff --git a/worker/vmm/src/lives/book.rs b/worker/vmm/src/lives/book.rs
 new file mode 100644
-index 000000000..ca8c80a98
+index 00000000..ca8c80a9
 --- /dev/null
 +++ b/worker/vmm/src/lives/book.rs
 @@ -0,0 +1,328 @@
@@ -637,7 +638,7 @@ index 000000000..ca8c80a98
 +}
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
 new file mode 100644
-index 000000000..a2f12f51e
+index 00000000..a2f12f51
 --- /dev/null
 +++ b/worker/vmm/src/lives/heir.rs
 @@ -0,0 +1,340 @@
@@ -983,7 +984,7 @@ index 000000000..a2f12f51e
 +}
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 new file mode 100644
-index 000000000..226bfd3f0
+index 00000000..226bfd3f
 --- /dev/null
 +++ b/worker/vmm/src/lives/keeper.rs
 @@ -0,0 +1,618 @@
@@ -1607,10 +1608,10 @@ index 000000000..226bfd3f0
 +}
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
 new file mode 100644
-index 000000000..51d738ff6
+index 00000000..4715584f
 --- /dev/null
 +++ b/worker/vmm/src/lives/mod.rs
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,273 @@
 +//! A machine outlives its monitor.
 +//!
 +//! A machine is more than the process that runs it: its memory is the host
@@ -1635,14 +1636,20 @@ index 000000000..51d738ff6
 +    use super::{Machine, Snapshot, proto};
 +
 +    pub fn take(machine: &Machine, _envelope: &proto::Envelope) -> anyhow::Result<Snapshot> {
-+        let _ = (&machine.vm, &machine.host, &machine.gate);
++        let _ = (
++            &machine.vm,
++            &machine.host,
++            &machine.gate,
++            &machine.timer,
++            &machine.still,
++        );
 +        anyhow::bail!("a machine outlives its monitor on x86-64 only")
 +    }
 +}
 +mod sys;
 +
-+use std::sync::Arc;
 +use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering};
++use std::sync::{Arc, Mutex};
 +
 +use kvm_ioctls::VmFd;
 +
@@ -1705,6 +1712,9 @@ index 000000000..51d738ff6
 +    vm: Arc<VmFd>,
 +    host: Arc<arch::Host>,
 +    gate: Arc<Gate>,
++    /// Its power-management timer, which is set only before the machine runs.
++    timer: arch::Timer,
++    still: Arc<Mutex<Option<arch::Still>>>,
 +}
 +
 +/// What the keeper reads of a machine: its state, the writes no device has taken, and the disks' regions in flight.
@@ -1726,6 +1736,8 @@ index 000000000..51d738ff6
 +    host: &Arc<arch::Host>,
 +    gate: &Arc<Gate>,
 +    vcpus: &[Vcpu],
++    timer: arch::Timer,
++    still: &Arc<Mutex<Option<arch::Still>>>,
 +) -> anyhow::Result<Option<Life>> {
 +    if !on() {
 +        return Ok(None);
@@ -1738,6 +1750,8 @@ index 000000000..51d738ff6
 +        vm: vm.clone(),
 +        host: host.clone(),
 +        gate: gate.clone(),
++        timer,
++        still: still.clone(),
 +    });
 +    keeper::wanted();
 +    let before = MACHINE.swap(Box::into_raw(machine), Ordering::AcqRel);
@@ -1873,10 +1887,10 @@ index 000000000..51d738ff6
 +}
 diff --git a/worker/vmm/src/lives/snapshot.rs b/worker/vmm/src/lives/snapshot.rs
 new file mode 100644
-index 000000000..ab522bf60
+index 00000000..84deed1f
 --- /dev/null
 +++ b/worker/vmm/src/lives/snapshot.rs
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,227 @@
 +//! What the keeper reads of a machine whose monitor is dead (x86-64).
 +
 +use std::sync::atomic::Ordering;
@@ -1900,18 +1914,30 @@ index 000000000..ab522bf60
 +        .context("the journal does not say how it is built")?;
 +    let present = machine.gate.present_now();
 +    let mut unserved = Vec::new();
-+    let mut processors = Vec::new();
++    let mut vcpus = Vec::new();
 +    for id in &present {
 +        let vcpu = PROCESSORS[*id].vcpu.load(Ordering::Acquire);
 +        anyhow::ensure!(!vcpu.is_null(), "processor {id} is not known");
 +        // SAFETY: the processor was published by the monitor, whose threads are all gone: nothing else has it.
 +        let vcpu = unsafe { &mut *vcpu };
 +        settle(*id, vcpu, &mut unserved);
-+        processors.push(
-+            arch::read_processor(vcpu, &machine.host, |_| {})
-+                .with_context(|| format!("processor {id} cannot be read"))?,
-+        );
++        vcpus.push(&*vcpu);
 +    }
++    // Its clocks leave out a pause that the monitor died in, as they do one
++    // that ends in a resume. A thread that died with the lock was at them.
++    if let Ok(still) = machine.still.try_lock()
++        && let Some(still) = &*still
++    {
++        arch::run_on(&machine.vm, &vcpus, still).context("its clocks cannot be set back")?;
++    }
++    let processors = present
++        .iter()
++        .zip(&vcpus)
++        .map(|(id, vcpu)| {
++            arch::read_processor(vcpu, &machine.host, |_| {})
++                .with_context(|| format!("processor {id} cannot be read"))
++        })
++        .collect::<anyhow::Result<Vec<_>>>()?;
 +    let chips = arch::save_chips(&machine.vm, &arch::Irqchip)
 +        .context("the interrupt controllers cannot be read")?;
 +    // SAFETY: the monitor wrote the journal, and it is gone.
@@ -1947,6 +1973,9 @@ index 000000000..ab522bf60
 +            serial: Some(saved::Serial::decode(read(book::SERIAL))?),
 +            clock_index: clock.clock_index,
 +            pci_address: bridge.address,
++            // The CMOS clock takes no setting.
++            clock_setting: 0,
++            timer: machine.timer.count(),
 +        }),
 +        devices,
 +        present: present
@@ -2091,7 +2120,7 @@ index 000000000..ab522bf60
 +}
 diff --git a/worker/vmm/src/lives/sys.rs b/worker/vmm/src/lives/sys.rs
 new file mode 100644
-index 000000000..cc7e814d2
+index 00000000..cc7e814d
 --- /dev/null
 +++ b/worker/vmm/src/lives/sys.rs
 @@ -0,0 +1,369 @@
@@ -2465,10 +2494,25 @@ index 000000000..cc7e814d2
 +    }
 +}
 diff --git a/worker/vmm/src/main.rs b/worker/vmm/src/main.rs
-index 02d5178e1..e8395cc7f 100644
+index 02d5178e..1d7ce591 100644
 --- a/worker/vmm/src/main.rs
 +++ b/worker/vmm/src/main.rs
-@@ -19,8 +19,16 @@ struct Flags {
+@@ -11,7 +11,14 @@ use virtax_vmm::storage::Storage;
+ use virtax_vmm::vmm_server::VmmServer;
+ use virtax_vmm::{CLOSING, ENDING, SHUTTING};
+ 
++/// The release this vmm is of, for whoever puts it in the place of that one's own.
++const OF: &str = match option_env!("VIRTAX_RELEASE") {
++    Some(release) => release,
++    None => "of no release",
++};
++
+ #[derive(Parser)]
++#[command(after_help = format!("Nine Lives, for virtax {OF}."))]
+ struct Flags {
+     #[arg(long)]
+     orders: PathBuf,
+@@ -19,8 +26,16 @@ struct Flags {
      storage: PathBuf,
      #[arg(long, default_value = virtax_vmm::assets::CACHE)]
      assets: PathBuf,
@@ -2485,7 +2529,7 @@ index 02d5178e1..e8395cc7f 100644
  /// For tests: how long the closing waits before it closes the telemetry (VIRTAX_VMM_TEST_CLOSE_DELAY_MS), so that
  /// a test can hold the close open while the vmm ends.
  fn close_delay() -> Option<Duration> {
-@@ -80,9 +88,26 @@ async fn run(
+@@ -80,9 +95,26 @@ async fn run(
          Ok(stop) => stop,
          Err(error) => return (Err(error.into()), Closing::Closed),
      };
@@ -2512,7 +2556,7 @@ index 02d5178e1..e8395cc7f 100644
      let layer = GrpcServerLayer::new(
          GrpcTrust::Internal,
          virtax_vmm::proto::METHODS,
-@@ -104,7 +129,8 @@ async fn run(
+@@ -104,7 +136,8 @@ async fn run(
              .await;
          })
      };
@@ -2523,10 +2567,10 @@ index 02d5178e1..e8395cc7f 100644
              VmmServer::new(orders.clone()),
          ))),
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index a15846bf8..5a580bb00 100644
+index b8180070..a479e9ab 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
-@@ -45,6 +45,9 @@ struct Held {
+@@ -91,6 +91,9 @@ struct Held {
      why_ended: Option<String>,
      /// Whether that end was a fault.
      faulted: bool,
@@ -2536,7 +2580,7 @@ index a15846bf8..5a580bb00 100644
  }
  
  enum Holding {
-@@ -72,6 +75,33 @@ pub struct Orders {
+@@ -118,6 +121,33 @@ pub struct Orders {
      stopping: CancellationToken,
  }
  
@@ -2570,7 +2614,7 @@ index a15846bf8..5a580bb00 100644
  fn answer(holding: &Holding) -> proto::HoldingAnswer {
      proto::HoldingAnswer {
          holding: Some(match holding {
-@@ -455,6 +485,13 @@ fn found_for(
+@@ -501,6 +531,13 @@ fn found_for(
                  error => unshown(error),
              });
      }
@@ -2584,7 +2628,7 @@ index a15846bf8..5a580bb00 100644
      let own = match &fittings.assets {
          Some(assets) => Some(assets.shown(cache).map_err(unshown)?),
          None => None,
-@@ -658,7 +695,40 @@ impl Orders {
+@@ -704,7 +741,40 @@ impl Orders {
          Ok(None)
      }
  
@@ -2625,7 +2669,7 @@ index a15846bf8..5a580bb00 100644
          let _ = self
              .blocking(|shared| {
                  if let Holding::Busy(held) = &mut *lock(&shared.holding)
-@@ -689,6 +759,9 @@ impl Shared {
+@@ -735,6 +805,9 @@ impl Shared {
      }
  
      fn publish(&self, holding: &Holding) {
@@ -2635,7 +2679,7 @@ index a15846bf8..5a580bb00 100644
          let current = answer(holding);
          self.changes.send_if_modified(|seen| {
              let changed = *seen != current;
-@@ -1188,6 +1261,7 @@ impl vmm_server::Vmm for Orders {
+@@ -1234,6 +1307,7 @@ impl vmm_server::Vmm for Orders {
                  fittings,
                  phase: Phase::Stopped,
                  run: 0,
@@ -2643,7 +2687,7 @@ index a15846bf8..5a580bb00 100644
                  boots: 0,
                  vm: None,
                  assets,
-@@ -1460,6 +1534,7 @@ impl vmm_server::Vmm for Orders {
+@@ -1506,6 +1580,7 @@ impl vmm_server::Vmm for Orders {
              let (Phase::Paused, Some(vm)) = (held.phase, &held.vm) else {
                  return Err(wrong_phase(held.phase));
              };
@@ -2651,7 +2695,7 @@ index a15846bf8..5a580bb00 100644
              if let Err(lost) = vm.resume() {
                  shared.publish(&holding);
                  return Err(blocks_lost(&lost));
-@@ -1511,6 +1586,8 @@ impl vmm_server::Vmm for Orders {
+@@ -1557,6 +1632,8 @@ impl vmm_server::Vmm for Orders {
                  steps_us = steps.join(" "),
                  "the machine's state is taken"
              );
@@ -2660,7 +2704,7 @@ index a15846bf8..5a580bb00 100644
              Ok(Response::new(proto::Saved { bytes }))
          })
          .await
-@@ -1723,7 +1800,9 @@ impl vmm_server::Vmm for Orders {
+@@ -1758,7 +1835,9 @@ impl vmm_server::Vmm for Orders {
                  .gain(std::path::Path::new(&file), &within)
                  .map_err(|error| ungained(&at, error))?;
              shown.seen(&shared.assets).map_err(unseen)?;
@@ -2671,7 +2715,7 @@ index a15846bf8..5a580bb00 100644
          })
          .await
      }
-@@ -1810,13 +1889,10 @@ impl vmm_server::Vmm for Orders {
+@@ -1845,13 +1924,10 @@ impl vmm_server::Vmm for Orders {
              if held.ending {
                  return Err(ending());
              }
@@ -2688,7 +2732,7 @@ index a15846bf8..5a580bb00 100644
              }
              match plug {
                  proto::plug_request::Plug::Block(proto::PlugBlock { block, file }) => {
-@@ -1830,23 +1906,26 @@ impl vmm_server::Vmm for Orders {
+@@ -1865,23 +1941,26 @@ impl vmm_server::Vmm for Orders {
                          return Err(name_in_use(block.name.as_str()));
                      }
                      let file = file.map(virtax_machine::HostFile::from);
@@ -2726,7 +2770,7 @@ index a15846bf8..5a580bb00 100644
                  }
                  proto::plug_request::Plug::Net(proto::PlugNet { net, tap }) => {
                      let net =
-@@ -1862,16 +1941,18 @@ impl vmm_server::Vmm for Orders {
+@@ -1897,16 +1976,18 @@ impl vmm_server::Vmm for Orders {
                          tap: TapName::from(tap),
                          largest: Largest::USUAL,
                      };
@@ -2755,7 +2799,7 @@ index a15846bf8..5a580bb00 100644
              }
              let reply = busy(held);
 diff --git a/worker/vmm/src/storage.rs b/worker/vmm/src/storage.rs
-index 6ab082ab1..b9aa53775 100644
+index 6ab082ab..b9aa5377 100644
 --- a/worker/vmm/src/storage.rs
 +++ b/worker/vmm/src/storage.rs
 @@ -1,6 +1,6 @@
@@ -2830,8 +2874,21 @@ index 6ab082ab1..b9aa53775 100644
      #[test]
      fn a_lease_lets_go_of_the_attachment_it_was_answered_and_takes_superseded_as_done() {
          let runtime = tokio::runtime::Builder::new_multi_thread()
+diff --git a/worker/vmm/src/vm/arch/aarch64/clock.rs b/worker/vmm/src/vm/arch/aarch64/clock.rs
+index 2b5edfdc..4ebaacde 100644
+--- a/worker/vmm/src/vm/arch/aarch64/clock.rs
++++ b/worker/vmm/src/vm/arch/aarch64/clock.rs
+@@ -17,7 +17,7 @@ pub struct Clock {
+ 
+ /// A timer a machine counts by, as x86-64's ACPI timer is: arm64 has none
+ /// of its own, its counter being the processors' (saved with them).
+-#[derive(Default)]
++#[derive(Default, Clone, Copy)]
+ pub struct Timer {
+     _none: (),
+ }
 diff --git a/worker/vmm/src/vm/arch/x86_64/legacy.rs b/worker/vmm/src/vm/arch/x86_64/legacy.rs
-index e3edefd32..a2f52b7c2 100644
+index 091604a8..928dc01d 100644
 --- a/worker/vmm/src/vm/arch/x86_64/legacy.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/legacy.rs
 @@ -40,6 +40,7 @@ impl Device for Power {
@@ -2850,7 +2907,15 @@ index e3edefd32..a2f52b7c2 100644
              let _ = self.endings.send(Ending::Reset);
          }
      }
-@@ -178,6 +180,7 @@ impl Device for Clock {
+@@ -72,6 +74,7 @@ const ACPI_TIMER_MASK: u128 = (1 << 24) - 1;
+ 
+ /// The ACPI power-management timer an efi machine counts by: 24 bits at
+ /// 3.579545 MHz, from what it had counted at `since`.
++#[derive(Clone, Copy)]
+ pub struct AcpiTimer {
+     since: Instant,
+     from: u32,
+@@ -205,6 +208,7 @@ impl Device for Clock {
      fn write(&mut self, offset: u64, data: &[u8]) {
          if let (0, Some(&index)) = (offset, data.first()) {
              self.index = index;
@@ -2859,10 +2924,10 @@ index e3edefd32..a2f52b7c2 100644
      }
  }
 diff --git a/worker/vmm/src/vm/hotplug.rs b/worker/vmm/src/vm/hotplug.rs
-index bd0f04cb6..64f1ba894 100644
+index 71a62dbd..27073dc0 100644
 --- a/worker/vmm/src/vm/hotplug.rs
 +++ b/worker/vmm/src/vm/hotplug.rs
-@@ -31,6 +31,12 @@ struct Pending {
+@@ -33,6 +33,12 @@ struct Pending {
      awaited: u32,
  }
  
@@ -2875,10 +2940,10 @@ index bd0f04cb6..64f1ba894 100644
  pub struct Hotplug {
      pending: Mutex<Pending>,
      ejecting: Condvar,
-@@ -109,7 +115,11 @@ impl Hotplug {
- 
-     /// Notes `event` and raises its line, a new edge for each change.
-     pub fn raise(&self, event: Event) -> std::io::Result<()> {
+@@ -144,7 +150,11 @@ impl Hotplug {
+         if self.refusing.load(std::sync::atomic::Ordering::SeqCst) {
+             return Err(std::io::Error::other("the line is refused, for a test"));
+         }
 -        lock(&self.pending).events |= event as u32;
 +        {
 +            let mut pending = lock(&self.pending);
@@ -2888,7 +2953,7 @@ index bd0f04cb6..64f1ba894 100644
          let line = match event {
              Event::Slots => self.slots_line,
              Event::Generation | Event::Processors | Event::Power => self.line,
-@@ -180,8 +190,34 @@ impl Hotplug {
+@@ -285,8 +295,34 @@ impl Hotplug {
          Ok(Ejected::ByTheMachine)
      }
  
@@ -2925,7 +2990,7 @@ index bd0f04cb6..64f1ba894 100644
  
      fn ejected(&self, slots: u32) {
 diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
-index db7bd2621..bf54ffbdc 100644
+index e09ca335..3dd4f414 100644
 --- a/worker/vmm/src/vm/mod.rs
 +++ b/worker/vmm/src/vm/mod.rs
 @@ -139,6 +139,8 @@ pub enum Unresizable {
@@ -2937,7 +3002,7 @@ index db7bd2621..bf54ffbdc 100644
      processors: Processors,
      root: Arc<Mutex<pci::Root>>,
      serial: Arc<Mutex<serial::Port>>,
-@@ -148,7 +150,7 @@ pub struct Vm {
+@@ -149,7 +151,7 @@ pub struct Vm {
      vm: Arc<VmFd>,
      irqchip: arch::Irqchip,
      _assets: Option<memory::Shown>,
@@ -2946,7 +3011,16 @@ index db7bd2621..bf54ffbdc 100644
      shown: arch::Shown,
      size: u64,
      room: Room,
-@@ -835,7 +837,7 @@ struct Built {
+@@ -173,7 +175,7 @@ pub struct Vm {
+     /// its resume: what it counts for itself leaves the pause out, and our
+     /// part inside puts its hour right. An efi machine's are never kept: its
+     /// clocks run on through a pause, and its hour with them.
+-    still: Mutex<Option<arch::Still>>,
++    still: Arc<Mutex<Option<arch::Still>>>,
+     /// Whether the machine's processors are held paused: the connections to
+     /// init count no silence of its while they are ([`crate::call`]).
+     paused: tokio::sync::watch::Sender<bool>,
+@@ -1015,7 +1017,7 @@ struct Built {
      machine: Machine,
      fittings: Fittings,
      kvm: Kvm,
@@ -2955,7 +3029,7 @@ index db7bd2621..bf54ffbdc 100644
      shown: arch::Shown,
      vm: Arc<VmFd>,
      guest: vm_memory::GuestMemoryMmap,
-@@ -901,7 +903,7 @@ impl Built {
+@@ -1082,7 +1084,7 @@ impl Built {
          let present = shape.present.clone();
          let mut steps = Steps::new();
          let kvm = Kvm::new().context("cannot open KVM")?;
@@ -2964,7 +3038,7 @@ index db7bd2621..bf54ffbdc 100644
          let shown = arch::shown_here(&kvm, room.cpus)?;
          let vm = Arc::new(kvm.create_vm().context("cannot create a virtual machine")?);
          if !arch::aborts_to_vmm(&vm) && cfg!(target_arch = "aarch64") {
-@@ -1208,7 +1210,7 @@ impl Built {
+@@ -1396,7 +1398,7 @@ impl Built {
              routes,
              assets,
              serial,
@@ -2973,12 +3047,20 @@ index db7bd2621..bf54ffbdc 100644
              out: _,
              root,
              maker,
-@@ -1238,8 +1240,29 @@ impl Built {
+@@ -1427,7 +1429,6 @@ impl Built {
          if matches!(wanted, Wanted::Pause) {
              maker.joins.hold();
          }
 -        gate.set(wanted);
+         // Only an oci machine's: our part inside puts its hour right at the
+         // resume. An efi machine has nothing of ours to, and its clocks run
+         // on through a pause, so that its hour stays right.
+@@ -1435,7 +1436,31 @@ impl Built {
+             Wanted::Pause if kernel => Some(arch::still(&vm, &vcpus.iter().collect::<Vec<_>>())?),
+             _ => None,
+         };
 -        let processors = Processors::start(gate, vcpus, buses.clone(), endings)?;
++        let still = Arc::new(Mutex::new(still));
 +        let outlives = crate::lives::on();
 +        if !outlives {
 +            gate.set(wanted);
@@ -2995,7 +3077,8 @@ index db7bd2621..bf54ffbdc 100644
 +            presence.go_on(&plugs.processors);
 +            hotplug.go_on(plugs.up, plugs.down, plugs.events)?;
 +            crate::lives::unserved(&buses);
-+            life = crate::lives::begin(&vm, &host, &gate, processors.vcpus())?;
++            life =
++                crate::lives::begin(&vm, &host, &gate, processors.vcpus(), *lock(&timer), &still)?;
 +            if how == How::Restored {
 +                // A monitor may have died before it told of what the port has.
 +                interrupt.write(1)?;
@@ -3005,16 +3088,19 @@ index db7bd2621..bf54ffbdc 100644
          steps.mark("started");
          if how == How::Carried {
              arch::tell(&vm, &hotplug, &fittings.boot, comeback::known(&guest)?)
-@@ -1305,6 +1328,7 @@ impl Built {
+@@ -1510,8 +1535,9 @@ impl Built {
          steps.mark("told");
          steps.log(how.said());
          Ok(Vm {
 +            _life: life,
              paused_us: std::sync::atomic::AtomicU64::new(0),
-             processors,
-             root,
+-            still: Mutex::new(still),
++            still,
+             paused,
+             running,
+             replugs,
 diff --git a/worker/vmm/src/vm/pci.rs b/worker/vmm/src/vm/pci.rs
-index c04fe7756..f5b92daa6 100644
+index 58b93feb..dbefe2f8 100644
 --- a/worker/vmm/src/vm/pci.rs
 +++ b/worker/vmm/src/vm/pci.rs
 @@ -31,6 +31,11 @@ pub trait Function: Send {
@@ -3029,7 +3115,7 @@ index c04fe7756..f5b92daa6 100644
      fn quiesce(&mut self) -> anyhow::Result<()>;
      fn thaw(&mut self);
      fn save(&mut self) -> anyhow::Result<saved::Device>;
-@@ -241,6 +246,7 @@ impl Root {
+@@ -258,6 +263,7 @@ impl Root {
      pub fn take_away(&mut self, slot: usize) -> Option<Box<dyn Function>> {
          let taken = self.remove(slot)?;
          self.owed |= slot_bit(slot);
@@ -3037,7 +3123,7 @@ index c04fe7756..f5b92daa6 100644
          tracing::warn!(
              slot,
              owed = self.owed.count_ones(),
-@@ -320,6 +326,7 @@ impl Root {
+@@ -337,6 +343,7 @@ impl Root {
              0 => self.remove(slot),
              _ => {
                  self.owed &= !slot_bit(slot);
@@ -3045,7 +3131,7 @@ index c04fe7756..f5b92daa6 100644
                  tracing::info!(
                      slot,
                      "the machine let go late of a device taken away: its slot is free again"
-@@ -333,6 +340,7 @@ impl Root {
+@@ -350,6 +357,7 @@ impl Root {
          match self.functions.get_mut(slot) {
              Some(place @ None) if slot > 0 => {
                  *place = Some(function);
@@ -3053,7 +3139,7 @@ index c04fe7756..f5b92daa6 100644
                  true
              }
              _ => false,
-@@ -340,7 +348,33 @@ impl Root {
+@@ -357,7 +365,33 @@ impl Root {
      }
  
      pub fn remove(&mut self, slot: usize) -> Option<Box<dyn Function>> {
@@ -3088,7 +3174,7 @@ index c04fe7756..f5b92daa6 100644
      }
  
      pub fn slot_of(&self, kind: saved::Kind, name: &str) -> Option<usize> {
-@@ -365,6 +399,7 @@ impl Root {
+@@ -398,6 +432,7 @@ impl Root {
      pub fn config_changed(&mut self, slot: usize) {
          if let Some(Some(function)) = self.functions.get_mut(slot) {
              function.config_changed();
@@ -3096,7 +3182,7 @@ index c04fe7756..f5b92daa6 100644
          }
      }
  
-@@ -387,6 +422,7 @@ impl Root {
+@@ -420,6 +455,7 @@ impl Root {
  
      pub fn set_address(&mut self, address: u32) {
          self.address = address;
@@ -3104,7 +3190,7 @@ index c04fe7756..f5b92daa6 100644
      }
  
      /// Joins every function made without its backend to that backend, all
-@@ -442,6 +478,9 @@ impl Root {
+@@ -475,6 +511,9 @@ impl Root {
          {
              function.repair();
          }
@@ -3114,7 +3200,7 @@ index c04fe7756..f5b92daa6 100644
      }
  
      /// What serves the function in `slot` is lost until it can be had back:
-@@ -449,6 +488,7 @@ impl Root {
+@@ -482,6 +521,7 @@ impl Root {
      pub fn lose(&mut self, slot: usize) {
          if let Some(Some(function)) = self.functions.get_mut(slot) {
              function.lose();
@@ -3122,7 +3208,7 @@ index c04fe7756..f5b92daa6 100644
          }
      }
  
-@@ -482,7 +522,9 @@ impl Root {
+@@ -515,7 +555,9 @@ impl Root {
          match self.functions.get_mut(slot) {
              Some(Some(function)) => {
                  function.repair();
@@ -3133,7 +3219,7 @@ index c04fe7756..f5b92daa6 100644
              }
              _ => false,
          }
-@@ -658,15 +700,20 @@ impl Root {
+@@ -691,15 +733,20 @@ impl Root {
          }
          if let Some(function) = self.function(bus, slot, number) {
              function.config_write(offset, data);
@@ -3160,7 +3246,7 @@ index c04fe7756..f5b92daa6 100644
      }
  }
  
-@@ -760,7 +807,7 @@ impl Device for Window {
+@@ -793,7 +840,7 @@ impl Device for Window {
      fn read(&mut self, offset: u64, data: &mut [u8]) {
          let mut root = lock(&self.root);
          match root.at(self.base + offset) {
@@ -3169,7 +3255,7 @@ index c04fe7756..f5b92daa6 100644
              None => write_le(data, u64::MAX),
          }
      }
-@@ -769,9 +816,11 @@ impl Device for Window {
+@@ -802,9 +849,11 @@ impl Device for Window {
          let ending = {
              let mut root = lock(&self.root);
              match root.at(self.base + offset) {
@@ -3184,7 +3270,7 @@ index c04fe7756..f5b92daa6 100644
                  None => Ending::default(),
              }
 diff --git a/worker/vmm/src/vm/processors.rs b/worker/vmm/src/vm/processors.rs
-index 069344e7b..7064742cc 100644
+index 1df99828..c1080ee8 100644
 --- a/worker/vmm/src/vm/processors.rs
 +++ b/worker/vmm/src/vm/processors.rs
 @@ -68,6 +68,18 @@ impl Presence {
@@ -3225,7 +3311,7 @@ index 069344e7b..7064742cc 100644
          }
          // Asked once the processor is marked as going, so that a stop of the
          // machine's racing this is seen here or gives the processor up itself.
-@@ -160,6 +174,7 @@ impl Presence {
+@@ -168,6 +182,7 @@ impl Presence {
                  if let Some(flag) = flags.get_mut(id) {
                      *flag &= !(REMOVING | ASKED);
                  }
@@ -3233,7 +3319,7 @@ index 069344e7b..7064742cc 100644
                  drop(flags);
                  self.changed();
                  return Ok(Removed::Kept);
-@@ -191,12 +206,15 @@ impl Presence {
+@@ -199,12 +214,15 @@ impl Presence {
                  value & EJECT != 0 && *flag & (PRESENT | ASKED) == PRESENT | ASKED && id != 0;
              if ejected {
                  *flag = 0;
@@ -3251,7 +3337,7 @@ index 069344e7b..7064742cc 100644
              self.changing.notify_all();
          }
 diff --git a/worker/vmm/src/vm/serial.rs b/worker/vmm/src/vm/serial.rs
-index 89f731fcb..e74c59e6c 100644
+index 89f731fc..e74c59e6 100644
 --- a/worker/vmm/src/vm/serial.rs
 +++ b/worker/vmm/src/vm/serial.rs
 @@ -278,7 +278,10 @@ impl Port {
@@ -3284,7 +3370,7 @@ index 89f731fcb..e74c59e6c 100644
  }
  
 diff --git a/worker/vmm/src/vm/vcpu.rs b/worker/vmm/src/vm/vcpu.rs
-index 81711d146..4def31fb2 100644
+index 81711d14..4def31fb 100644
 --- a/worker/vmm/src/vm/vcpu.rs
 +++ b/worker/vmm/src/vm/vcpu.rs
 @@ -31,11 +31,19 @@ struct GateState {
@@ -3368,7 +3454,7 @@ index 81711d146..4def31fb2 100644
              Ok(VcpuExit::SystemEvent(kind, _)) => match kind {
                  kvm_bindings::KVM_SYSTEM_EVENT_SHUTDOWN => break Some(Ending::PowerOff),
 diff --git a/worker/vmm/src/vm/virtio/mem.rs b/worker/vmm/src/vm/virtio/mem.rs
-index 7c80a906a..32e4df161 100644
+index 8a359980..fa5c4f32 100644
 --- a/worker/vmm/src/vm/virtio/mem.rs
 +++ b/worker/vmm/src/vm/virtio/mem.rs
 @@ -165,6 +165,32 @@ impl Blocks {
@@ -3519,7 +3605,7 @@ index 7c80a906a..32e4df161 100644
      fn save_more(&self, device: &mut saved::Device) {
          device.plugged = Some(self.plugged.save());
      }
-@@ -536,6 +590,26 @@ mod tests {
+@@ -544,6 +598,26 @@ mod tests {
          }
      }
  
@@ -3547,7 +3633,7 @@ index 7c80a906a..32e4df161 100644
      fn blocks_are_plugged_up_to_the_requested_size_and_no_further() {
          let mut blocks = blocks(4, 2 * BLOCK);
 diff --git a/worker/vmm/src/vm/virtio/mod.rs b/worker/vmm/src/vm/virtio/mod.rs
-index 9ff0c27d9..06aef4caa 100644
+index ecb5fb91..773c46ba 100644
 --- a/worker/vmm/src/vm/virtio/mod.rs
 +++ b/worker/vmm/src/vm/virtio/mod.rs
 @@ -210,6 +210,16 @@ pub trait Backend: Send {
@@ -3567,7 +3653,7 @@ index 9ff0c27d9..06aef4caa 100644
      fn restore_more(&mut self, _device: &saved::Device) -> anyhow::Result<()> {
          Ok(())
      }
-@@ -929,7 +939,12 @@ impl Transport {
+@@ -954,7 +964,12 @@ impl Transport {
  
      pub fn save(&mut self) -> anyhow::Result<saved::Device> {
          self.quiesce()?;
@@ -3581,7 +3667,7 @@ index 9ff0c27d9..06aef4caa 100644
          let queues = self
              .settings
              .iter()
-@@ -978,7 +993,7 @@ impl Transport {
+@@ -1003,7 +1018,7 @@ impl Transport {
              pairs_used: 0,
          };
          self.backend.save_more(&mut device);
@@ -3590,7 +3676,7 @@ index 9ff0c27d9..06aef4caa 100644
      }
  
      pub fn config_changed(&mut self) {
-@@ -1116,6 +1131,14 @@ fn vendor(kind: u8, offset: u64, size: u64, multiplier: Option<u32>) -> Vec<u8>
+@@ -1159,6 +1174,14 @@ fn vendor(kind: u8, offset: u64, size: u64, multiplier: Option<u32>) -> Vec<u8>
  }
  
  impl Function for Transport {
@@ -3606,7 +3692,7 @@ index 9ff0c27d9..06aef4caa 100644
          self.msix
              .set_device(u32::try_from(slot).unwrap_or(u32::MAX) << 3);
 diff --git a/worker/vmm/src/vm/virtio/net.rs b/worker/vmm/src/vm/virtio/net.rs
-index 048a5e519..c9d68fa0f 100644
+index 155bbe9a..188bf058 100644
 --- a/worker/vmm/src/vm/virtio/net.rs
 +++ b/worker/vmm/src/vm/virtio/net.rs
 @@ -103,6 +103,7 @@ struct Used {
@@ -3650,7 +3736,7 @@ index 048a5e519..c9d68fa0f 100644
          self.from_state = usize::try_from(device.pairs_used)
              .ok()
 diff --git a/worker/vmm/src/vm/virtio/tap.rs b/worker/vmm/src/vm/virtio/tap.rs
-index 115450418..35374ca6b 100644
+index 11545041..35374ca6 100644
 --- a/worker/vmm/src/vm/virtio/tap.rs
 +++ b/worker/vmm/src/vm/virtio/tap.rs
 @@ -144,6 +144,21 @@ fn up(name: &str) -> io::Result<bool> {
@@ -3703,10 +3789,10 @@ index 115450418..35374ca6b 100644
          if let Some(queue) = kept {
              let mut queues = vec![queue];
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index 42f17ed6f..d863810c5 100644
+index 895991db..3a22814f 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
-@@ -405,6 +405,9 @@ impl Join {
+@@ -448,6 +448,9 @@ impl Join {
      /// Asks the storage server for the volume and opens a new link to it,
      /// served with the queues the block was made with.
      fn open(&self) -> anyhow::Result<(Link, Lease)> {
@@ -3716,7 +3802,7 @@ index 42f17ed6f..d863810c5 100644
          let lease = self.storage.attach(&self.volume, &self.block)?;
          let stream = connect(lease.socket())?;
          let link = Link::open(stream, self.volume.clone(), self.cpus)?;
-@@ -817,6 +820,36 @@ impl Backend for VhostUserBlock {
+@@ -890,6 +893,36 @@ impl Backend for VhostUserBlock {
          2
      }
  
@@ -3754,7 +3840,7 @@ index 42f17ed6f..d863810c5 100644
          let (Some(sectors), Some(link)) = (saved.first_chunk::<8>(), self.link.as_ref()) else {
              return false;
 diff --git a/worker/vmm/src/vm/virtio/vsock/mod.rs b/worker/vmm/src/vm/virtio/vsock/mod.rs
-index 105332821..861a9f5c1 100644
+index 6260f83a..b9421302 100644
 --- a/worker/vmm/src/vm/virtio/vsock/mod.rs
 +++ b/worker/vmm/src/vm/virtio/vsock/mod.rs
 @@ -166,7 +166,14 @@ impl Backend for Vsock {

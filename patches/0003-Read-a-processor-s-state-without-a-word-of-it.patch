@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 02:31:20 +0530
-Subject: [PATCH 03/11] Read a processor's state without a word of it
+Subject: [PATCH] Read a processor's state without a word of it
+
 ---
  worker/vmm/src/vm/arch/aarch64/mod.rs  |  3 +++
  worker/vmm/src/vm/arch/x86_64/mod.rs   |  7 +++++--
@@ -9,7 +10,7 @@ Subject: [PATCH 03/11] Read a processor's state without a word of it
  3 files changed, 25 insertions(+), 9 deletions(-)
 
 diff --git a/worker/vmm/src/vm/arch/aarch64/mod.rs b/worker/vmm/src/vm/arch/aarch64/mod.rs
-index 3b707ef0a..c675b219a 100644
+index 80a3e64f..ee45e488 100644
 --- a/worker/vmm/src/vm/arch/aarch64/mod.rs
 +++ b/worker/vmm/src/vm/arch/aarch64/mod.rs
 @@ -131,6 +131,9 @@ mod machine {
@@ -23,17 +24,17 @@ index 3b707ef0a..c675b219a 100644
      /// one place the gic-v3 and the gic-v2 paths meet. The gic-v3 arm is
      /// the GICv3 and its ITS as every arm64 machine had before.
 diff --git a/worker/vmm/src/vm/arch/x86_64/mod.rs b/worker/vmm/src/vm/arch/x86_64/mod.rs
-index 12e679849..018e03674 100644
+index a06cb194..9dbb0bd3 100644
 --- a/worker/vmm/src/vm/arch/x86_64/mod.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/mod.rs
 @@ -22,8 +22,8 @@ pub use layout::{COMEBACK, GENERATION, Stretch, ram};
- pub use legacy::Clock;
+ pub use legacy::{AcpiTimer as Timer, Clock};
  pub use shown::{NotShown, Shown};
  pub use state::{
--    Host, msrs_carried, msrs_here, processor_as, restore_chips, restore_processor, save_chips,
--    save_processor, shown_here, shown_saved,
-+    Host, msrs_carried, msrs_here, processor_as, read_processor, restore_chips, restore_processor,
-+    save_chips, save_processor, shown_here, shown_saved,
+-    Host, Still, msrs_carried, msrs_here, processor_as, restore_chips, restore_processor, run_on,
+-    save_chips, save_processor, shown_here, shown_saved, still,
++    Host, Still, msrs_carried, msrs_here, processor_as, read_processor, restore_chips,
++    restore_processor, run_on, save_chips, save_processor, shown_here, shown_saved, still,
  };
  
  pub const ARCHITECTURE: crate::proto::saved::Architecture =
@@ -48,7 +49,7 @@ index 12e679849..018e03674 100644
  /// ever on x86-64, which has no interrupt controller to choose.
  #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
-index 3483a4a4b..3a6a1dbc3 100644
+index d2b308fc..3a8d08cc 100644
 --- a/worker/vmm/src/vm/arch/x86_64/state.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/state.rs
 @@ -123,10 +123,25 @@ fn read_msrs(vcpu: &VcpuFd, indices: &[u32]) -> anyhow::Result<Vec<kvm_msr_entry
@@ -79,9 +80,9 @@ index 3483a4a4b..3a6a1dbc3 100644
      let mp_state = vcpu.get_mp_state()?;
      step("mp_state");
      let regs = vcpu.get_regs()?;
-@@ -149,11 +164,6 @@ pub fn save_processor(vcpu: &VcpuFd, host: &Host) -> anyhow::Result<saved::Proce
-     step("msrs");
-     let events = vcpu.get_vcpu_events()?;
+@@ -150,11 +165,6 @@ pub fn save_processor(vcpu: &VcpuFd, host: &Host) -> anyhow::Result<saved::Proce
+     let mut events = vcpu.get_vcpu_events()?;
+     nmi_cut_short(&mut events);
      step("events");
 -    tracing::debug!(
 -        steps_us = took.join(" "),

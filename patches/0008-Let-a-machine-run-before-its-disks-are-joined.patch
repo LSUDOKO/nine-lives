@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 13:40:47 +0530
-Subject: [PATCH 10/11] Let a machine run before its disks are joined
+Subject: [PATCH] Let a machine run before its disks are joined
 
 The storage server finishes what it has in hand of a dead monitor's session
 before the next one may begin, and the machine stood still for that long:
@@ -17,12 +17,12 @@ paused still waits, and so does the taking of a state.
  worker/vmm/src/storage.rs                   |  42 ++++--
  worker/vmm/src/vm/mod.rs                    |   3 +
  worker/vmm/src/vm/virtio/mod.rs             |  36 ++++-
- worker/vmm/src/vm/virtio/transport_tests.rs |  51 ++++++-
+ worker/vmm/src/vm/virtio/transport_tests.rs |  52 ++++++-
  worker/vmm/src/vm/virtio/vhost_user.rs      | 144 +++++++++++++++++++-
- 9 files changed, 347 insertions(+), 32 deletions(-)
+ 9 files changed, 348 insertions(+), 32 deletions(-)
 
 diff --git a/worker/vmm/proto/virtax/vmm/lives.proto b/worker/vmm/proto/virtax/vmm/lives.proto
-index 1ed4a97fb..64ba20f3e 100644
+index 1ed4a97f..64ba20f3 100644
 --- a/worker/vmm/proto/virtax/vmm/lives.proto
 +++ b/worker/vmm/proto/virtax/vmm/lives.proto
 @@ -31,6 +31,8 @@ message Region {
@@ -45,7 +45,7 @@ index 1ed4a97fb..64ba20f3e 100644
  
  // All a new monitor is handed.
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
-index 551d6c681..5c0bff5af 100644
+index 551d6c68..5c0bff5a 100644
 --- a/worker/vmm/src/lives/heir.rs
 +++ b/worker/vmm/src/lives/heir.rs
 @@ -278,6 +278,47 @@ pub fn region(block: &str) -> Option<proto::Region> {
@@ -158,7 +158,7 @@ index 551d6c681..5c0bff5af 100644
          keeper::now(),
          keeper::FORGOTTEN.load(Ordering::Relaxed) + deaths.len() as u64 + 1,
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
-index d0bc0c633..6521e21e3 100644
+index d0bc0c63..6521e21e 100644
 --- a/worker/vmm/src/lives/keeper.rs
 +++ b/worker/vmm/src/lives/keeper.rs
 @@ -17,7 +17,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -208,10 +208,10 @@ index d0bc0c633..6521e21e3 100644
          renewed || short_lives(&deaths, died) < LIVES,
          "{LIVES} monitors of it in a row died within {} ms",
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
-index 2c7782ca2..d8ea629d2 100644
+index 4c2190f4..72c3ed62 100644
 --- a/worker/vmm/src/lives/mod.rs
 +++ b/worker/vmm/src/lives/mod.rs
-@@ -39,7 +39,10 @@ use crate::proto::saved;
+@@ -45,7 +45,10 @@ use crate::proto::saved;
  use crate::vm::arch;
  use crate::vm::vcpu::{Gate, Vcpu};
  pub use book::Aside;
@@ -224,7 +224,7 @@ index 2c7782ca2..d8ea629d2 100644
  
  /// What an exit is marked as once it is served: no reason KVM ever gives.
 diff --git a/worker/vmm/src/storage.rs b/worker/vmm/src/storage.rs
-index b9aa53775..d4b361975 100644
+index b9aa5377..d4b36197 100644
 --- a/worker/vmm/src/storage.rs
 +++ b/worker/vmm/src/storage.rs
 @@ -22,12 +22,14 @@ pub const DETACH_BOUND: Duration = Duration::from_secs(10);
@@ -305,10 +305,10 @@ index b9aa53775..d4b361975 100644
      fn a_lease_lets_go_of_the_attachment_it_was_answered_and_takes_superseded_as_done() {
          let runtime = tokio::runtime::Builder::new_multi_thread()
 diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
-index bf54ffbdc..daedac5d4 100644
+index 3dd4f414..fbc4f254 100644
 --- a/worker/vmm/src/vm/mod.rs
 +++ b/worker/vmm/src/vm/mod.rs
-@@ -1382,6 +1382,9 @@ impl Prepared {
+@@ -1594,6 +1594,9 @@ impl Prepared {
          }
          fits_here(state, self.0.shape.room.cpus).map_err(NotRestored::Failed)?;
          self.0.giver.seal().map_err(NotRestored::Failed)?;
@@ -319,7 +319,7 @@ index bf54ffbdc..daedac5d4 100644
          if let Err(error) = joined {
              return Err(
 diff --git a/worker/vmm/src/vm/virtio/mod.rs b/worker/vmm/src/vm/virtio/mod.rs
-index 06aef4caa..81593e6fc 100644
+index 773c46ba..ba776c83 100644
 --- a/worker/vmm/src/vm/virtio/mod.rs
 +++ b/worker/vmm/src/vm/virtio/mod.rs
 @@ -202,6 +202,17 @@ pub trait Backend: Send {
@@ -340,7 +340,7 @@ index 06aef4caa..81593e6fc 100644
      /// Joins a device made before its backend could be had to that backend.
      fn join(&mut self) -> anyhow::Result<()> {
          Ok(())
-@@ -689,7 +700,11 @@ impl Transport {
+@@ -702,7 +713,11 @@ impl Transport {
                  features: self.driver_features,
                  queues,
              })
@@ -353,7 +353,7 @@ index 06aef4caa..81593e6fc 100644
      }
  
      fn queues_from(
-@@ -804,6 +819,16 @@ impl Transport {
+@@ -817,6 +832,16 @@ impl Transport {
      }
  
      pub fn quiesce(&mut self) -> anyhow::Result<()> {
@@ -370,7 +370,7 @@ index 06aef4caa..81593e6fc 100644
          if self.held.is_none() && self.running() {
              match self.backend.quiesce() {
                  Ok(positions) => self.held = Some(positions),
-@@ -861,10 +886,15 @@ impl Transport {
+@@ -874,10 +899,15 @@ impl Transport {
              }
              return;
          }
@@ -386,7 +386,7 @@ index 06aef4caa..81593e6fc 100644
                  tracing::info!(device = %self.label.name, "a device whose link broke goes on");
              }
              Err(Unstarted::Queues(error)) => self.needs_reset(&error),
-@@ -1080,6 +1110,10 @@ impl Transport {
+@@ -1123,6 +1153,10 @@ impl Transport {
          }
          self.unusable = self.status & (DRIVER_OK | NEEDS_RESET) == DRIVER_OK | NEEDS_RESET
              && self.queues_from(Activated::FromState, &positions).is_err();
@@ -398,13 +398,13 @@ index 06aef4caa..81593e6fc 100644
              match self.start(Activated::FromState, &positions) {
                  Ok(()) => {}
 diff --git a/worker/vmm/src/vm/virtio/transport_tests.rs b/worker/vmm/src/vm/virtio/transport_tests.rs
-index 04680bd73..5e75a153c 100644
+index 7cacf1e6..83e8dd49 100644
 --- a/worker/vmm/src/vm/virtio/transport_tests.rs
 +++ b/worker/vmm/src/vm/virtio/transport_tests.rs
-@@ -62,9 +62,14 @@ struct Taking {
-     failing: Arc<AtomicBool>,
-     /// How many times a mend of it was asked for.
+@@ -64,9 +64,14 @@ struct Taking {
      mends: Arc<AtomicUsize>,
+     /// What it offers now: nothing, as a block whose link is down.
+     offers: Arc<AtomicU64>,
 +    /// Whether it is one that comes later than its machine, as soon as it can.
 +    late: bool,
  }
@@ -416,8 +416,8 @@ index 04680bd73..5e75a153c 100644
      fn id(&self) -> u16 {
          2
      }
-@@ -145,15 +150,24 @@ fn transport_mended(
-     mends: &Arc<AtomicUsize>,
+@@ -166,16 +171,25 @@ fn transport_offering(
+     offers: &Arc<AtomicU64>,
      memory: GuestMemoryMmap,
  ) -> Transport {
 -    let vm = crate::vm::arch::machine_for_tests();
@@ -430,6 +430,7 @@ index 04680bd73..5e75a153c 100644
              activated: Arc::clone(activated),
              failing: Arc::clone(failing),
              mends: Arc::clone(mends),
+             offers: Arc::clone(offers),
 -        }),
 +            late: false,
 +        },
@@ -446,16 +447,16 @@ index 04680bd73..5e75a153c 100644
          routes,
          Arc::new(Windows(Vec::new())),
          memory,
-@@ -778,6 +792,7 @@ fn a_driver_s_start_over_a_running_device_starts_nothing_and_ends_it_with_the_ro
-             activated,
+@@ -801,6 +815,7 @@ fn a_driver_s_start_over_a_running_device_starts_nothing_and_ends_it_with_the_ro
              failing: Arc::new(AtomicBool::new(false)),
              mends: Arc::default(),
+             offers: Arc::new(AtomicU64::new(1 << 32)),
 +            late: false,
          }),
          other,
      );
-@@ -1254,3 +1269,29 @@ fn a_block_started_in_vain_at_a_resume_asks_for_its_mend_again() {
-         "the backend back, the mend's turn starts it"
+@@ -1462,3 +1477,30 @@ fn features_settled_are_kept_whole_by_a_state_taken_while_the_device_offers_noth
+         "with the features its driver settled"
      );
  }
 +
@@ -474,6 +475,7 @@ index 04680bd73..5e75a153c 100644
 +            activated: Arc::default(),
 +            failing: Arc::clone(&away),
 +            mends: Arc::default(),
++            offers: Arc::new(AtomicU64::new(1 << 32)),
 +            late: true,
 +        },
 +        memory(),
@@ -485,10 +487,10 @@ index 04680bd73..5e75a153c 100644
 +    device.save().expect("it came");
 +}
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index d863810c5..cb7f8c4fc 100644
+index 3a22814f..16e1115b 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
-@@ -405,7 +405,7 @@ impl Join {
+@@ -448,7 +448,7 @@ impl Join {
      /// Asks the storage server for the volume and opens a new link to it,
      /// served with the queues the block was made with.
      fn open(&self) -> anyhow::Result<(Link, Lease)> {
@@ -497,7 +499,7 @@ index d863810c5..cb7f8c4fc 100644
              self.storage.ended(&self.volume);
          }
          let lease = self.storage.attach(&self.volume, &self.block)?;
-@@ -427,6 +427,11 @@ impl Join {
+@@ -470,6 +470,11 @@ impl Join {
  /// waiting for the block to start on it.
  type Ready = Arc<Mutex<Option<(Link, Lease)>>>;
  
@@ -509,7 +511,7 @@ index d863810c5..cb7f8c4fc 100644
  /// How long a stopped ring's requests still in flight are waited for.
  const IN_FLIGHT: Duration = if cfg!(test) {
      Duration::from_secs(1)
-@@ -495,6 +500,17 @@ pub struct VhostUserBlock {
+@@ -540,6 +545,17 @@ pub struct VhostUserBlock {
      volume: VolumeName,
      changes: Option<Changes>,
      ready: Ready,
@@ -527,7 +529,7 @@ index d863810c5..cb7f8c4fc 100644
  }
  
  impl VhostUserBlock {
-@@ -518,6 +534,8 @@ impl VhostUserBlock {
+@@ -563,6 +579,8 @@ impl VhostUserBlock {
              lease: Some(lease),
              changes: None,
              ready: Ready::default(),
@@ -536,7 +538,7 @@ index d863810c5..cb7f8c4fc 100644
          })
      }
  
-@@ -547,6 +565,8 @@ impl VhostUserBlock {
+@@ -592,6 +610,8 @@ impl VhostUserBlock {
              },
              changes: None,
              ready: Ready::default(),
@@ -545,7 +547,7 @@ index d863810c5..cb7f8c4fc 100644
          }
      }
  
-@@ -558,6 +578,8 @@ impl VhostUserBlock {
+@@ -603,6 +623,8 @@ impl VhostUserBlock {
      /// detach of the earlier one would let it go: it is not taken.
      fn connect(&mut self) -> anyhow::Result<()> {
          self.started.clear();
@@ -554,7 +556,7 @@ index d863810c5..cb7f8c4fc 100644
          let ready = self
              .ready
              .lock()
-@@ -577,6 +599,7 @@ impl VhostUserBlock {
+@@ -622,6 +644,7 @@ impl VhostUserBlock {
              tracing::warn!(volume = %self.volume, error = format!("{error:#}"), "cannot listen for the block's changes");
          }
          tracing::info!(volume = %self.join.volume, took_us = started.elapsed().as_micros(), "a block is joined to the storage server");
@@ -562,7 +564,7 @@ index d863810c5..cb7f8c4fc 100644
          self.link = Some(link);
          self.lease = Some(lease);
          self.in_flight = None;
-@@ -829,11 +852,19 @@ impl Backend for VhostUserBlock {
+@@ -902,11 +925,19 @@ impl Backend for VhostUserBlock {
              offset: region.description.mmap_offset,
              queues: u32::from(region.description.num_queues),
              queue_size: u32::from(region.description.queue_size),
@@ -582,7 +584,7 @@ index d863810c5..cb7f8c4fc 100644
              self.region = Some(Region {
                  description: VhostUserInflight::new(
                      region.size,
-@@ -867,7 +898,11 @@ impl Backend for VhostUserBlock {
+@@ -940,7 +971,11 @@ impl Backend for VhostUserBlock {
      }
  
      fn features(&self) -> u64 {
@@ -595,7 +597,7 @@ index d863810c5..cb7f8c4fc 100644
      }
  
      fn queues(&self) -> u16 {
-@@ -881,14 +916,18 @@ impl Backend for VhostUserBlock {
+@@ -954,14 +989,18 @@ impl Backend for VhostUserBlock {
      }
  
      fn read_config(&self, offset: u64, data: &mut [u8]) {
@@ -617,7 +619,7 @@ index d863810c5..cb7f8c4fc 100644
          let Err(first) = self.start(&activation) else {
              return Ok(());
          };
-@@ -908,9 +947,40 @@ impl Backend for VhostUserBlock {
+@@ -981,9 +1020,40 @@ impl Backend for VhostUserBlock {
          if let Some(in_flight) = &self.in_flight {
              return Err(in_flight.clone().into());
          }
@@ -658,7 +660,7 @@ index d863810c5..cb7f8c4fc 100644
      fn mend_later(&self) {
          // Off the PCI root's lock, which the driver's start holds and the
          // mend takes.
-@@ -970,12 +1040,22 @@ impl Backend for VhostUserBlock {
+@@ -1043,12 +1113,22 @@ impl Backend for VhostUserBlock {
              }
          }
          self.region = None;
@@ -681,7 +683,7 @@ index d863810c5..cb7f8c4fc 100644
              None => self.connect(),
          }
      }
-@@ -984,8 +1064,14 @@ impl Backend for VhostUserBlock {
+@@ -1057,8 +1137,14 @@ impl Backend for VhostUserBlock {
      /// takes to come back, unless one is ready already.
      fn rejoiner(&self) -> Option<super::Rejoin> {
          let (join, ready) = (self.join.clone(), Arc::downgrade(&self.ready));
@@ -696,7 +698,7 @@ index d863810c5..cb7f8c4fc 100644
              if ready
                  .lock()
                  .unwrap_or_else(PoisonError::into_inner)
-@@ -1106,6 +1192,54 @@ mod tests {
+@@ -1179,6 +1265,54 @@ mod tests {
          }
      }
  
