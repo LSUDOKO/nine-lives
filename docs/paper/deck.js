@@ -239,16 +239,16 @@ const cell = (text, o = {}) => ({ text, options: Object.assign({ fontSize: 14, c
 const head = (text) => cell(text, { fontSize: 11, bold: true, color: ASH, fill: { color: INK }, charSpacing: 2 });
 const border = { type: "solid", pt: 1, color: T.dk1 };
 {
-  const s = slide("Four faults found in virtax itself", "Killing a system thousands of times exercises paths that its ordinary tests do not. All four were reported with the lines of code and the runs. virtax has confirmed three and merged fixes for two.");
+  const s = slide("Four faults found in virtax, all four fixed", "Killing a system thousands of times exercises paths that its ordinary tests do not. All four were reported with the lines of code and the runs, and virtax fixed them in 0.1.24.");
   const rows = [
-    ["An interrupt raised while its vector is masked is lost", "A guest moves interrupts. It needs no death", "#2419  confirmed, fix to come", AMBER],
-    ["An NMI that KVM reports as an exception cannot be set again", "Intel under Hyper-V, at an NMI that was cut short", "#2422  confirmed, fix merged", EMBER],
-    ["A dead monitor's storage session can delete the next one's socket", "A machine starts again within milliseconds", "#2421  being checked, patch offered", ASH],
-    ["A killed storage server leaves a volume that is never served again", "The server dies between two calls", "#2448  confirmed, fix merged", EMBER],
+    ["An interrupt raised while its vector is masked is lost", "A guest moves interrupts. It needs no death", "#2419  fixed in 0.1.24", EMBER],
+    ["An NMI that KVM reports as an exception cannot be set again", "Intel under Hyper-V, at an NMI that was cut short", "#2422  fixed in 0.1.24", EMBER],
+    ["A dead monitor's storage session can delete the next one's socket", "A machine starts again within milliseconds", "#2421  fixed in 0.1.24", EMBER],
+    ["A killed storage server leaves a volume that is never served again", "The server dies between two calls", "#2448  fixed in 0.1.24", EMBER],
   ];
   s.addTable([[head("FAULT"), head("SHOWS WHEN"), head("UPSTREAM")]].concat(rows.map(([a, b, c, colour]) => [cell(a, { bold: true }), cell(b, { color: ASH }), cell(c, { color: colour, bold: true })])),
     { x: 0.6, y: 1.6, w: 12.13, colW: [5.2, 3.8, 3.13], rowH: [0.4, 0.95, 0.95, 0.95, 0.95], border, objectName: "Faults" });
-  txt(s, "virtax takes reports and not pull requests, so tested patches for its storage server are offered as files in upstream/, each with a test that fails without it.", { x: 0.6, y: 6.05, w: 12.13, h: 0.7, fontSize: 14, color: ASH });
+  txt(s, "Six more came from reading virtax's code of 0.1.25: #2817 to #2822. Each is reported with a test that fails on virtax as it is, and a mend in upstream/ with which it passes.", { x: 0.6, y: 6.05, w: 12.13, h: 0.7, fontSize: 14, color: ASH });
 }
 {
   const s = slide("What still ends a machine", "The limits, said plainly. Only x86-64 and virtax 0.1.23 are supported, and all times are from nested KVM on shared runners.");
