@@ -56,6 +56,7 @@ jobs:
           - { monitor: nine, target: young, kills: "${{ inputs.kills || '100' }}" }
           - { monitor: nine, target: crash, kills: "${{ inputs.kills || '100' }}" }
           - { monitor: nine, target: storage, kills: 60, every: 1.5 }
+          - { monitor: nine, target: monitor, kills: "${{ inputs.kills || '100' }}", size: big, shape: --cpus 4 --memory 4G --fill 1536 }
           - { monitor: nine, target: both, kills: 1, ends: true }
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +72,7 @@ jobs:
         timeout-minutes: 25
         run: |
           . ~/virtax/env
-          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/kills --kills '${{ matrix.kills }}' --target '${{ matrix.target }}' --every '${{ matrix.every || 0.4 }}' --out kills.json
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/kills --kills '${{ matrix.kills }}' --target '${{ matrix.target }}' --every '${{ matrix.every || 0.4 }}' ${{ matrix.shape }} --out kills.json
         # A machine that ends is what these two are to show.
         continue-on-error: ${{ matrix.ends || false }}
       - if: always()
@@ -82,7 +83,7 @@ jobs:
           ls -la /run/virtax/vmm; sudo tail -n 40 /run/virtax/vmm/*.log
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'kills-${{ matrix.monitor }}-${{ matrix.target }}', path: "kills.json\nlogs" }
+        with: { name: "kills-${{ matrix.monitor }}-${{ matrix.target }}${{ matrix.size && '-big' }}", path: "kills.json\nlogs" }
   renewal:
     needs: build
     runs-on: ubuntu-26.04

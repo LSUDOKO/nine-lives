@@ -66,7 +66,7 @@ def find(within, key):
             yield from find(value, key)
 
 
-def pair(name, *shape):
+def pair(name, *shape, **size):
     """A machine that works, its monitor, a machine that asks it, the address to ask at, and their network."""
     network = made("network", "create", "--name", name)
     boot = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", name)
@@ -74,15 +74,15 @@ def pair(name, *shape):
     other = made("disk", "copy", boot, "--name", f"{name}-asks")
     vx("disk", "wait", other)
     before = holders()
-    machine = working(name, boot, network, *shape)
+    machine = working(name, boot, network, *shape, **size)
     (monitor,) = holders() - before
     asks = made("machine", "create", other, "--name", f"{name}-asks", "--cpus", "1", "--memory", "256M",
                 "--net", f"eth0={network}", "--wait", "--", "sleep", "infinity")
     return machine, monitor, asks, address(machine), network
 
 
-def working(name, disk, network, *shape):
-    return made("machine", "create", disk, "--name", name, "--cpus", "2", "--memory", "512M",
+def working(name, disk, network, *shape, cpus=2, memory="512M"):
+    return made("machine", "create", disk, "--name", name, "--cpus", str(cpus), "--memory", memory,
                 "--net", f"eth0={network}", *shape, "--wait", "--", "python3", "-c", (here / "guest/server.py").read_text())
 
 
