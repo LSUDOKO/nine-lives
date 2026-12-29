@@ -70,6 +70,17 @@ class Tool(unittest.TestCase):
         self.assertIn("life 2", tool.kill(tool.machine("a1")))
         self.assertEqual(self.started[0].wait(5), -signal.SIGKILL)
 
+    def test_wait_for_the_new_keeper_to_take_its_name_without_resignalling(self):
+        self.say("mch_a")
+        before = tool.machine("a")
+        death = dict(self.death(12000, True), pid=before["monitor"])
+        after = dict(before, monitor=1729, life=2, deaths=[death], keeper=2026)
+        early = dict(after, kept=False, keeper=None)
+        with patch.object(tool, "machines", side_effect=[[before], [early], [after]]), \
+                patch.object(signal, "pidfd_send_signal") as send:
+            self.assertEqual(tool.end(before, signal.SIGUSR2), (after, death))
+            send.assert_called_once()
+
     def test_a_keeper_made_after_the_named_one_is_found(self):
         again = self.started_one("virtax-keeper")  # A child of this process, which stands for the monitor.
         self.say("mch_a1", keeper=self.started_one(), monitor=os.getpid())
