@@ -29,8 +29,10 @@ $ debugfs -R 'cat /app/tool' disk
 $ debugfs -R 'cat /app/tool-1.0' disk
 old
 
-$ go test -run 'TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName|TestAKeptLink' ./worker/images
---- PASS: TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName
---- PASS: TestAKeptLinkDoesNotCountItsLayerTwice
+$ cd worker/images && go test -count=1 -v -run 'TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName|TestAKeptLink' .
+=== RUN   TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName
+--- PASS: TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName (0.00s)
+=== RUN   TestAKeptLinkDoesNotCountItsLayerTwice
+--- PASS: TestAKeptLinkDoesNotCountItsLayerTwice (0.00s)
 PASS
-ok  	github.com/boxd-sh/virtax/worker/images
+ok  	github.com/boxd-sh/virtax/worker/images	0.008s

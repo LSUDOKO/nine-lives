@@ -25,10 +25,11 @@ $ docker run --rm removed sh -c 'for f in /app/*; do echo "$f: $(cat $f)"; done'
 # the disk virtax makes of the same layers
 no such image: REGISTRY/test/image:latest: making a disk of the image failed in the image library, in words not said (*errors.errorString)
 
-$ go test -run 'TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName' ./worker/images
+$ cd worker/images && go test -count=1 -v -run 'TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName' .
+=== RUN   TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName
     merge_test.go:211: the disk holds app/tool-1.0=-> app/tool app/tool-1=-> app/tool app=/, not app/tool-1.0=-> app/tool-1 app/tool-1=old app=/
     merge_test.go:215: the disk holds app/tool-1.0=-> app/tool app/tool-1=-> app/tool app/tool=new app=/, not app/tool-1.0=-> app/tool-1 app/tool-1=old app/tool=new app=/
---- FAIL: TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName
+--- FAIL: TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName (0.00s)
 FAIL
-FAIL	github.com/boxd-sh/virtax/worker/images
+FAIL	github.com/boxd-sh/virtax/worker/images	0.007s
 FAIL
