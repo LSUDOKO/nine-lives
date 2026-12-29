@@ -1,5 +1,7 @@
 # What the runs showed
 
+[Persistent TCP client and storage restart traces](2026-12-29-client)
+
 Every file is as `prove/` wrote it on a GitHub runner. Runs that found a fault are kept too.
 
 The standstills of every row before `clock` are counted from when the kernel said that the monitor
