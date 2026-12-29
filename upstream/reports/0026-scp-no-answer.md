@@ -14,11 +14,11 @@ $ scp -O -r /sys/class/net/lo/address next.txt m:/in/
 
 ## What I expected
 
-What OpenSSH's own server gives: the warning, then `next.txt`, then exit status 1.
+The warning, then `next.txt`, then exit status 1. OpenSSH 9.6p1 gives that when its own `scp -t` stands in the gateway's place ([output](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/scp-no-answer-openssh.txt)).
 
 ## Why
 
-`ingress/bin/src/gateway/scp.rs`, `sink`. After a file's bytes the client sends either a zero byte, or a warning (byte 1 and a line) if it could not read them all. Then it waits for the server's answer in both cases: `source()` in OpenSSH's `scp.c` ends each file with `(void) response();`. The gateway answers only the first:
+`ingress/bin/src/gateway/scp.rs`, `sink`. After a file's bytes the client sends either a zero byte, or a warning (byte 1 and a line) if it could not read them all. It waits for the server's answer in both cases, as the run above shows. The gateway answers only the first:
 
 ```rust
 (_, Ack::Warning) => {}
@@ -34,16 +34,16 @@ So the client waits for an answer, and the gateway for the next record. The mend
 no answer within 5 s after "he\0\0\0\u{1}scp: log: Broken pipe\n"
 ```
 
-Whole output: [before](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/evidence/found/scp-no-answer-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/evidence/found/scp-no-answer-after.txt).
+Whole output: [before](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/scp-no-answer-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/scp-no-answer-after.txt).
 
 ## A mend
 
-[The patch, with the test in it](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/upstream/0026-A-gateway-answers-scp-after-a-file-its-client-could-.patch). It applies to 0fc8f664 by itself.
+[The patch, with the test in it](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/upstream/0026-A-gateway-answers-scp-after-a-file-its-client-could-.patch). It applies to 0fc8f664 by itself.
 
 ## What was not tried
 
-I also ran OpenSSH 9.6p1's own `scp` against the gateway's `serve`, with a [small stand-in](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/evidence/found/rig/real_scp.rs) for ssh and the gateway's fake init. The output above is from that. With the mend it ends with status 1 and `next.txt` is there. No real gateway, ssh connection or machine was part of it, and I did not look at whether a timeout of the connection ends the copy at some later time.
+I also ran OpenSSH 9.6p1's own `scp` against the gateway's `serve`, with a [small stand-in](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/rig/real_scp.rs) for ssh and the gateway's fake init. The output above is from that. With this mend and that of the other fault I found in `scp.rs` it ends with status 1 and `next.txt` is there. No real gateway, ssh connection or machine was part of it, and I did not look at whether a timeout of the connection ends the copy at some later time.
 
 The file that could not be read whole is kept at the size it was said to have, filled up with zeros, as the client sends it. The mend does not change that.
 
-With the mend all 157 unit tests of `virtax-ingress` pass.
+With this mend alone all 156 unit tests of `virtax-ingress` pass.

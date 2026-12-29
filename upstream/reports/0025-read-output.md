@@ -19,12 +19,12 @@ $ ls -l null
 
 Two more of the same kind:
 
-- A named pipe is replaced, and the program that reads from it waits on.
+- A named pipe is replaced by a regular file, and nothing arrives in the pipe.
 - A symlink is replaced by the file, and the file it leads to keeps its old contents.
 
 ## What I expected
 
-What `curl -o` and `cp` do: a device or a pipe is written to and stays what it is, and a write to a symlink reaches the file behind it.
+A device or a pipe is written to and stays what it is, and a write to a symlink reaches the file behind it.
 
 ## Why
 
@@ -34,20 +34,24 @@ The mend writes straight to a target that is there and is neither a file nor a d
 
 ## The test
 
-`a_file_read_into_a_pipe_or_through_a_link_leaves_both_in_place` in `cli/tests/machine.rs` runs the real `vx` against the fake control node of your tests. It fails on main and passes with the mend:
+`a_file_read_into_a_pipe_leaves_it_a_pipe` and `a_file_read_through_a_link_leaves_the_link` in `cli/tests/machine.rs` run the real `vx` against the fake control node of your tests. Both fail on main and pass with the mend:
 
 ```
 the pipe was replaced: FileType { is_file: true, is_dir: false, is_symlink: false, .. }
+
+assertion `left == right` failed
+  left: (false, "before")
+ right: (true, "hello world")
 ```
 
-Whole output: [before](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/evidence/found/read-output-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/evidence/found/read-output-after.txt).
+Whole output: [before](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/read-output-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/read-output-after.txt).
 
 ## A mend
 
-[The patch, with the test in it](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/upstream/0025-vx-machine-fs-read-output-writes-to-a-device-or-a-pi.patch). It applies to 0fc8f664 by itself.
+[The patch, with the test in it](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/upstream/0025-vx-machine-fs-read-output-writes-to-a-device-or-a-pi.patch). It applies to 0fc8f664 by itself.
 
 ## What was not tried
 
 Windows and macOS were not tried, nor a real cluster. A read that is cut short has by then written its beginning to the device or pipe, as it does to standard output. A link that leads nowhere is replaced, as now. The mode of a regular file that is replaced becomes that of a new file, as now.
 
-With the mend all 286 tests of `virtax-cli` pass, and clippy says nothing.
+With the mend all 287 tests of `virtax-cli` pass, and clippy says nothing.

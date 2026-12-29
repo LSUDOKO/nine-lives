@@ -15,7 +15,7 @@ $ echo $?
 
 ## What I expected
 
-The directory with its files, and mode 0555. OpenSSH's own server does that: `sink()` in `scp.c` makes the directory with `mode | S_IRWXU`, and sets the mode it was sent once all in it is received.
+The directory with its files, and mode 0555. OpenSSH 9.6p1 gives that when its own `scp -t`, run as `nobody`, stands in the gateway's place ([output](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/scp-read-only-openssh.txt)).
 
 ## Why
 
@@ -31,16 +31,16 @@ The mend makes such a directory with the owner's bits added, and sets the mode t
 refused after "xyz\0": scp: /in/sub/b: the machine's user may not do this here
 ```
 
-Whole output: [before](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/evidence/found/scp-read-only-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/evidence/found/scp-read-only-after.txt).
+Whole output: [before](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/scp-read-only-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/scp-read-only-after.txt).
 
 ## A mend
 
-[The patch, with the test in it](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/upstream/0027-A-gateway-gives-a-directory-received-by-scp-its-mode.patch). It applies to 0fc8f664 by itself.
+[The patch, with the test in it](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/upstream/0027-A-gateway-gives-a-directory-received-by-scp-its-mode.patch). It applies to 0fc8f664 by itself.
 
 ## What was not tried
 
-I also ran OpenSSH 9.6p1's own `scp` as `nobody` against the gateway's `serve`, with a [small stand-in](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/evidence/found/rig/real_scp.rs) for ssh and the gateway's fake init. The output above is from that. With the mend it ends with status 0, and the file is there under a directory of mode 0555. No real gateway or machine was part of it.
+I also ran OpenSSH 9.6p1's own `scp` as `nobody` against the gateway's `serve`, with a [small stand-in](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/rig/real_scp.rs) for ssh and the gateway's fake init. The output above is from that. With this mend and that of the other fault I found in `scp.rs` it ends with status 0, and the file is there under a directory of mode 0555. No real gateway or machine was part of it.
 
 A copy that breaks off leaves such a directory writable by its owner. An init from before `set` refuses the last step, so there the copy says a failure for the directory, with the files in it.
 
-With the mend all 157 unit tests of `virtax-ingress` pass, as root. The scp tests pass as `nobody` too.
+With this mend alone all 156 unit tests of `virtax-ingress` pass, as root. The scp tests pass as `nobody` too.

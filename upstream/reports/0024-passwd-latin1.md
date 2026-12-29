@@ -36,11 +36,11 @@ assertion `left == right` failed
  right: ("/root", Ok(1000))
 ```
 
-Whole output: [before](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/evidence/found/passwd-latin1-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/evidence/found/passwd-latin1-after.txt).
+Whole output: [before](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/passwd-latin1-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/passwd-latin1-after.txt).
 
 ## A mend
 
-[The patch, with the test in it](https://github.com/LSUDOKO/nine-lives/blob/a5241dcd9ba9031fd18c2e6b07c41146a10d1a1f/upstream/0024-A-byte-in-etc-passwd-that-is-not-UTF-8-hides-no-user.patch). It applies to 0fc8f664 by itself.
+[The patch, with the test in it](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/upstream/0024-A-byte-in-etc-passwd-that-is-not-UTF-8-hides-no-user.patch). It applies to 0fc8f664 by itself.
 
 ## What was not tried
 
