@@ -18,7 +18,7 @@ def policy(root, machine, action):
     if len(matches) != 1:
         raise ValueError("provide the exact ID of one running machine")
     marker, state = matches[0]
-    markers = {"on": marker, "overlap": marker.with_suffix(".overlap")}
+    markers = {"on": marker, "overlap": marker.with_suffix(".overlap"), "balanced": marker.with_suffix(".balanced")}
     tag = f"nine-lives {machine}\n"
     for path in markers.values():
         if path.is_symlink():
@@ -29,6 +29,8 @@ def policy(root, machine, action):
         marker = markers[action]
         if any(p.exists() and p != marker for p in markers.values()):
             raise ValueError("turn the active policy off before switching")
+        if action == "balanced" and state.get("balanced_supported") is not True:
+            raise ValueError("current monitor lacks the balanced patch")
         if action == "overlap" and state.get("overlap_supported") is not True:
             raise ValueError("current monitor lacks the overlap patch")
         if "prefault_bytes" not in state:
