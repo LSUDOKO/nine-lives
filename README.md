@@ -56,7 +56,7 @@ It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs o
 
 [The verifier](prove/offline) reads [the archived JSON](evidence/2026-12-28-moved), checks both failure controls and recomputes timing percentiles from 4,000 events. It also checks the recorded boot, TCP, disk and upgrade verdicts. This checks internal consistency only. [Run the live SQLite experiment](#try-it) to test your own machine.
 
-**For a platform team** running long jobs in disposable sandboxes, a monitor update can mean draining every active session. [Apply a monitor update](#a-new-build-of-the-monitor-with-no-draining), and measure the pause on each guest. [Keep a job attached](#a-command-that-goes-on) through the switch. The host and keeper must survive.
+**For a platform team** running long jobs in disposable sandboxes, a monitor update can mean draining every active session. [Preview a staged update](#a-new-build-of-the-monitor-with-no-draining), measure the pause on one guest and decide whether to continue. [Keep a job attached](#a-command-that-goes-on) through the switch. The host and keeper must survive.
 
 | Time | Look at | What it shows |
 | --- | --- | --- |
@@ -211,6 +211,28 @@ sudo ./ninelives undo                 # Puts virtax's own monitor back.
   <img src="docs/media/renew.gif" alt="Terminal recording: ninelives install, then ninelives renew. Five machines go on under the new build after 21.8, 28.7, 21.1, 21.7 and 37.6 ms, while a client keeps getting answers." width="100%">
   <br><sub>Five running machines get a new build. The client's connection to the first of them holds.</sub>
 </p>
+
+Use the CLI from this checkout after installing a new patched build. The example uses a 100 ms pause budget. Choose one that fits the application.
+
+```sh
+sudo ./ninelives renew --dry-run --json           # ordered IDs, no signals
+sudo ./ninelives renew --limit 1 --max-pause-ms 100
+sudo ./ninelives status
+```
+
+Check the first machine’s application and `sudo ./ninelives history MACHINE`. **Only if healthy**, run `sudo ./ninelives renew --max-pause-ms 100` to continue with outdated monitors. Naming machines explicitly forces renewal in the given order, even for current builds.
+
+The CLI checks the batch for live monitors and keepers and rechecks identity before signaling. A pause over budget, an unexpected recovery or a fallback stops the rollout with a nonzero exit. The budget measures monitor standstill after the fact. Client waits can be longer. Completed renewals stay in place. To revert them, install the prior compatible patched binary and renew the affected machines.
+
+#### Stop when the application fails
+
+When `vx` is available to the operator, add `--guest-check /opt/ready`. Nine Lives runs the executable **inside each Linux guest** with one argument, `before` or `after`, and compares the guest boot IDs. Use a read-only check that exits zero only when the service is ready. A missing command, failed check, changed boot, or 20-second timeout stops the batch. The guest needs `sh`, `cat` and the probe. The host needs a trusted `vx` on root's PATH and access to the same cluster.
+
+```sh
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY ./ninelives renew --guest-check /opt/ready --limit 1
+```
+
+[The renewal experiment](prove/renew) checks that the guest's TCP service still answers and its synced disk loop makes progress. If the after-check fails, the changed guest stays on the new build for investigation. A dry run never invokes a guest command.
 
 An update takes the way of a death, so each kill proves it as well. If the new build cannot take a machine on, the machine goes on under the build it had, and `renew` leaves the others alone.
 
