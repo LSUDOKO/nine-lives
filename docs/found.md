@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-33 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading) and [two more](#two-more-in-how-an-images-layers-are-merged) that came from reading its code.
+35 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged) and [two more](#two-more-name-servers-and-long-names) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -157,3 +157,12 @@ In virtax 0.1.26, and on `main` at 7fe5cd00. Each has a test that fails on virta
 | --- | --- | --- | --- |
 | A file with two names in an image loses its content on the machine's disk when a later layer removes or replaces one of them | [before](../evidence/found/kept-links-before.txt), [after](../evidence/found/kept-links-after.txt), [picture](media/found/found-kept-links.png) | [0030](../upstream/0030-A-hard-link-keeps-its-file-when-a-later-layer-takes-.patch) | [#3046](https://github.com/boxd-sh/virtax/issues/3046) |
 | An image that replaces a file of a ko image gets no disk, and one that removes a file gets it back: "/app/x" and "app/x" are two files to the layer merge | [before](../evidence/found/rooted-names-before.txt), [after](../evidence/found/rooted-names-after.txt), [picture](media/found/found-rooted-names.png) | [0031](../upstream/0031-A-name-an-image-s-layer-writes-from-the-root-is-the-.patch) | [#3047](https://github.com/boxd-sh/virtax/issues/3047) |
+
+## Two more: name servers and long names
+
+In virtax 0.1.24 to 0.1.26, and on `main` at 8b14ca6b. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container without KVM. No machine was started, and each report says what was not tried.
+
+| The fault | The runs | The mend | The report |
+| --- | --- | --- | --- |
+| A name server that answers SERVFAIL or REFUSED ends a machine's lookup: the next one of name_servers is never asked | [before](../evidence/found/next-name-server-before.txt), [after](../evidence/found/next-name-server-after.txt), [picture](media/found/found-next-name-server.png) | [0032](../upstream/0032-A-name-server-that-says-it-cannot-answer-is-passed-o.patch) | [#3063](https://github.com/boxd-sh/virtax/issues/3063) |
+| A file whose name is near the longest cannot be saved by vx machine fs read --output, nor told to a machine: File name too long | [before](../evidence/found/long-names-before.txt), [after](../evidence/found/long-names-after.txt), [picture](media/found/found-long-names.png) | [0033](../upstream/0033-A-file-of-the-longest-name-is-read-into-a-file-and-t.patch) | [#3064](https://github.com/boxd-sh/virtax/issues/3064) |

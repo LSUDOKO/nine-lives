@@ -14,7 +14,7 @@ I expected the next one to be asked. glibc does so with two `nameserver` lines, 
 
 `worker/bin/src/dns.rs`: `forward` returns whatever the first name server sends back (line 405). It goes to the next only when one cannot be reached or does not answer in time.
 
-A program in the machine cannot make up for it: the one name server the machine is given is its gateway (`worker/bin/src/main.rs`, line 816).
+A program in the machine cannot make up for it: the one name server the machine is given is its gateway (`worker/bin/src/inside.rs`, line 197).
 
 ### What I ran, and what not
 
