@@ -1,0 +1,78 @@
+From 607c0d08eb22f6242f88dcb4085605ecfdc47e32 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 16:24:57 +0000
+Subject: [PATCH] A name an image's layer writes from the root is the same file
+ as without
+
+The merge compared names as the layers write them, so "/app/a" of one layer
+was not "app/a" of another. ko writes the files of its layers from the
+root, and Docker without it. A step on top of such an image that removed a
+file left it there, and one that replaced it gave the disk two entries of
+one name, which the ext4 writer refuses.
+
+Each name is now taken without its root. So is a hard link's target, which
+the unpacking of an image's files into a directory did not find.
+---
+ worker/images/merge.go      | 16 +++++++++++++++-
+ worker/images/merge_test.go | 14 ++++++++++++++
+ 2 files changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/worker/images/merge.go b/worker/images/merge.go
+index a0e29bca..d776e7ab 100644
+--- a/worker/images/merge.go
++++ b/worker/images/merge.go
+@@ -68,7 +68,10 @@ func merge(img v1.Image, w io.Writer) error {
+ 			if err != nil {
+ 				return fmt.Errorf("reading tar: %w", err)
+ 			}
+-			header.Name = filepath.Clean(header.Name)
++			header.Name = inRoot(header.Name)
++			if header.Typeflag == tar.TypeLink {
++				header.Linkname = strings.TrimLeft(header.Linkname, "/")
++			}
+ 			header.Format = tar.FormatPAX
+ 			base := filepath.Base(header.Name)
+ 			dir := filepath.Dir(header.Name)
+@@ -120,6 +123,17 @@ func merge(img v1.Image, w io.Writer) error {
+ 	return nil
+ }
+ 
++// inRoot is `name` cleaned and without a root of its own, so that a file is
++// one file however its layer writes it: ko writes "/ko-app/x", and Docker
++// "ko-app/x".
++func inRoot(name string) string {
++	name = strings.TrimLeft(filepath.Clean(name), "/")
++	if name == "" {
++		return "."
++	}
++	return name
++}
++
+ // under says whether a directory above `name` was taken as hiding what is
+ // under it: removed, or replaced by something not a directory.
+ func under(taken map[string]bool, name string) bool {
+diff --git a/worker/images/merge_test.go b/worker/images/merge_test.go
+index 282c15fd..fa944ec1 100644
+--- a/worker/images/merge_test.go
++++ b/worker/images/merge_test.go
+@@ -200,3 +200,17 @@ func TestAWhiteoutThatNamesNoSiblingRemovesNothing(t *testing.T) {
+ 		"app": "/", "app/a": "a", "app/sub": "/", "app/sub/b": "b",
+ 	})
+ }
++
++// A name written from the root is the same file as the one without: a layer
++// that writes "/app/a" replaces, removes and empties what a layer below wrote
++// as "app/a", and the other way round. A hard link's target is no other.
++func TestANameWrittenFromTheRootIsTheSameFile(t *testing.T) {
++	plain := layerOf(t, entry{name: "app/"}, entry{name: "app/a", text: "old"}, entry{name: "app/gone", text: "gone"})
++	rooted := layerOf(t, entry{name: "/app/"}, entry{name: "/app/a", text: "old"}, entry{name: "/app/gone", text: "gone"})
++	want := map[string]string{"app": "/", "app/a": "new"}
++	same(t, files(t, plain, layerOf(t, entry{name: "/app/a", text: "new"}, entry{name: "/app/.wh.gone"})), want)
++	same(t, files(t, rooted, layerOf(t, entry{name: "app/a", text: "new"}, entry{name: "app/.wh.gone"})), want)
++	same(t, files(t, plain, layerOf(t, entry{name: "/app/"}, entry{name: "/app/.wh..wh..opq"}, entry{name: "/app/a", text: "new"})), want)
++	same(t, files(t, rooted, layerOf(t, entry{name: "/app/b", link: "/app/a"}, entry{name: "/app/.wh.gone"})),
++		map[string]string{"app": "/", "app/a": "old", "app/b": "-> app/a"})
++}
+-- 
+2.43.0
+
