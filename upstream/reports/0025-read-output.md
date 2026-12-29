@@ -1,57 +1,32 @@
 # vx machine fs read --output /dev/null, run as root, replaces /dev/null with a regular file
 
-Release: 0.1.26, and `main` at 0fc8f664. 0.1.25 has the same code.
+**virtax 0.1.26**, and `main` at 0fc8f664, where I ran the tests. The code named here is the same in `main` at 8a60f95d; the lines are of `main` at 8a60f95d, the newest as I write. 0.1.25 renames over the target in the same way.
 
-## What happens
+### What happens
 
-`vx machine fs read m-1 hello.txt --output FILE` writes to a new file beside `FILE` and renames it over `FILE`, whatever `FILE` is. Run as root with `--output /dev/null`, it takes the null device away from every program of that computer and leaves a regular file there. vx says `Saved 11 B` and exits 0:
-
-```
-$ ls -l null
-crw-rw-rw- 1 root root 1, 3 null
-$ vx machine fs read m-1 hello.txt --output null
-Saved 11 B of hello.txt in the machine m-1 to null.
-$ ls -l null
--rw-r--r-- 1 root root 11 null
-```
-
-(A null device made for the test stood for `/dev/null`. Paths are shortened.)
+`vx machine fs read m-1 hello.txt --output FILE` writes a new file beside `FILE` and renames it over `FILE`, whatever `FILE` is. Run as root with `--output /dev/null`, it takes the null device away from every program of that computer and leaves a regular file there. `vx` says `Saved 11 B` and exits 0.
 
 Two more of the same kind:
 
 - A named pipe is replaced by a regular file, and nothing arrives in the pipe.
 - A symlink is replaced by the file, and the file it leads to keeps its old contents.
 
-## What I expected
+I expected a device or a pipe to be written to and to stay what it is, and a write to a symlink to reach the file behind it.
 
-A device or a pipe is written to and stays what it is, and a write to a symlink reaches the file behind it.
+### Why
 
-## Why
+`cli/src/files.rs`: the only thing looked at is whether the target is a directory (line 326), and the end of the read calls `rename(&part, &target)` (line 299).
 
-`cli/src/files.rs`: `Read::open` looks only at whether the target is a directory, and the end of `Read::run` calls `rename(&part, &target)`.
+### What I ran, and what not
 
-The mend writes straight to a target that is there and is neither a file nor a directory, and follows a link to the file before it makes the part beside it. A regular file is still replaced only once all has come.
+The real `vx` against the stand-in for the API that your tests use, on Linux. A null device made for the test stood for `/dev/null`. Windows, macOS and a real cluster were not tried. With the mend all 287 tests of `virtax-cli` pass.
 
-## The test
+### As a terminal shows it
 
-`a_file_read_into_a_pipe_leaves_it_a_pipe` and `a_file_read_through_a_link_leaves_the_link` in `cli/tests/machine.rs` run the real `vx` against the fake control node of your tests. Both fail on main and pass with the mend:
+The test on `main` as it is, and with the mend below ([before](https://github.com/LSUDOKO/nine-lives/blob/52dd4bb7da8a388ce4e792fbb3352837e16a1587/evidence/found/read-output-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/52dd4bb7da8a388ce4e792fbb3352837e16a1587/evidence/found/read-output-after.txt), as text):
 
-```
-the pipe was replaced: FileType { is_file: true, is_dir: false, is_symlink: false, .. }
+<img src="https://raw.githubusercontent.com/LSUDOKO/nine-lives/52dd4bb7da8a388ce4e792fbb3352837e16a1587/docs/media/found/found-read-output.png" width="100%" alt="cargo test of vx: on main a pipe, a symlink and a null device are each replaced by a regular file; with the mend each stays what it is">
 
-assertion `left == right` failed
-  left: (false, "before")
- right: (true, "hello world")
-```
+### A mend that works here
 
-Whole output: [before](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/read-output-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/evidence/found/read-output-after.txt).
-
-## A mend
-
-[The patch, with the test in it](https://github.com/LSUDOKO/nine-lives/blob/9de177857aadbcfa0e61526d078f75d9ab36edfb/upstream/0025-vx-machine-fs-read-output-writes-to-a-device-or-a-pi.patch). It applies to 0fc8f664 by itself.
-
-## What was not tried
-
-Windows and macOS were not tried, nor a real cluster. A read that is cut short has by then written its beginning to the device or pipe, as it does to standard output. A link that leads nowhere is replaced, as now. The mode of a regular file that is replaced becomes that of a new file, as now.
-
-With the mend all 287 tests of `virtax-cli` pass, and clippy says nothing.
+[The patch, with the test](https://github.com/LSUDOKO/nine-lives/blob/52dd4bb7da8a388ce4e792fbb3352837e16a1587/upstream/0025-vx-machine-fs-read-output-writes-to-a-device-or-a-pi.patch), as `git am` takes it. A target that is there and is neither a file nor a directory is written to directly, and a link is followed to its file first. A regular file is still replaced only once all has come. What it leaves: a read that is cut short has by then written its beginning to the device or pipe, and a link that leads nowhere is replaced, as now.
