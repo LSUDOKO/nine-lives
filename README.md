@@ -18,6 +18,7 @@
 <p align="center">
   <a href="https://nine-lives.adoranto737.workers.dev"><b>Website</b></a> ·
   <a href="https://nine-lives.adoranto737.workers.dev/runs"><b>Replay all 4,000 deaths</b></a> ·
+  <a href="docs/media/demo.mp4"><b>Watch the demo (1m 53s)</b></a> ·
   <a href="#try-it"><b>Try it</b></a> ·
   <a href="#for-judges"><b>For judges</b></a> ·
   <a href="#results"><b>Results</b></a> ·
@@ -45,6 +46,18 @@ It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs o
 
 ## For judges
 
+**[Watch the terminal demo](docs/media/demo.mp4)** (1m 53s). Compare a stock failure with two recoveries, then watch a shell job finish and five machines switch builds under load.
+
+**Check the results on a laptop** with Python 3 and Bash. From the checkout, run:
+
+```sh
+./try --offline
+```
+
+[The verifier](prove/offline) reads [the archived JSON](evidence/2026-12-28-moved), checks both failure controls and recomputes timing percentiles from 4,000 events. It also checks the recorded boot, TCP, disk and upgrade verdicts. This checks internal consistency only. [Run the live SQLite experiment](#try-it) to test your own machine.
+
+**For a platform team** running long jobs in disposable sandboxes, a monitor update can mean draining every active session. [Apply a monitor update](#a-new-build-of-the-monitor-with-no-draining), and measure the pause on each guest. [Keep a job attached](#a-command-that-goes-on) through the switch. The host and keeper must survive.
+
 | Time | Look at | What it shows |
 | --- | --- | --- |
 | 1 min | [The recording above](docs/media/kill.gif), and [the same kill on stock virtax](#the-problem) | What changes |
@@ -53,7 +66,7 @@ It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs o
 | 2 min | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | A fault of virtax that these proofs found, with virtax's answer: confirmed, for the net and every disk, on both architectures, and fixed in 0.1.24 |
 | 5 min | [Death at 26 places](#death-at-each-of-26-places) | Why "at any instruction" is more than luck |
 | 5 min | [patches/](patches) | Ten commits, each with one purpose |
-| 10 min | [`./try`](#try-it) on an empty server | All of it, on your own hardware |
+| 10 min | [`./try`](#try-it) on an empty server | Three monitor kills during SQLite commits |
 | Any time | [docs/found.md](docs/found.md) | Four faults of virtax that the proofs met and virtax fixed, and 21 more, with the lines and the runs |
 
 **What it does with virtax.** It changes the monitor itself: 39 files, 4,120 lines added and 98 taken away. The new monitor builds the machine with virtax's own `prepare` and `restore`, the code that moves machines between servers. The worker, the storage server, the control plane and the kernel module are as virtax ships them.
@@ -143,19 +156,18 @@ What the four machines did meanwhile, and what they lost:
 
 ## Try it
 
-On an empty Ubuntu 26.04 server with an x86-64 processor, `/dev/kvm`, and `sudo` without a password:
+Without KVM, run `./try --offline` from this checkout to [check the archived experiments](#for-judges).
+
+For a **live run**, use a disposable Ubuntu 26.04 x86-64 host with `/dev/kvm` and passwordless sudo. Setup installs virtax if missing, configures SSH and networking on a fresh server, and replaces the monitor.
 
 ```sh
 git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
 ./try
 ```
 
-`try` installs virtax as a cluster of one if it is not there, puts the patched monitor in the place of virtax's own, starts a machine that counts, and kills its monitor three times:
+A [SQLite writer](prove/receipts.py) commits numbered receipts with WAL and full synchronization. The script kills the monitor three times. Before the first kill and after each recovery it reads a consistent snapshot, checks SQLite integrity and verifies every receipt number and amount. A different boot or writer ID, missing row or stalled count fails the run. The writer stops adding rows at 100,000.
 
-<p align="center">
-  <img src="docs/media/proof-try.png" alt="Output of ./try on a clean server: the count goes 1704, 2635, 3560, 4482 through three kills with standstills of 14.6, 13.0 and 12.4 ms, and the boot id stays 0f7327a7" width="100%">
-  <br><sub>From <a href="https://github.com/LSUDOKO/nine-lives/actions/runs/52039144102">a clean server with the released build</a>. The boot id stays, and the count goes on.</sub>
-</p>
+The guest stays up for inspection. The printed cleanup commands remove its disks and restore the stock monitor. They leave the cluster and host configuration in place. [Earlier counter demo](docs/media/proof-try.png) · [Live CI workflow](.github/workflows/try.yml)
 
 ### On a server that runs virtax 0.1.25 already
 

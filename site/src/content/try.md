@@ -1,10 +1,12 @@
-On an empty server, one command does all of it:
+On a laptop with Python 3, verify the recorded experiments without installing virtax or using root.
 
 ```
 git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
-./try
+./try --offline
 ```
 
-It installs virtax as a cluster of one if it is not there, installs the patched monitor, and starts a machine that counts. Then it kills that machine's monitor three times. After each kill it asks the machine how long it is up, which boot it is in, and how far it has counted.
+This reads the committed JSON, checks both cases where the guest stopped, and recomputes timings for 4,000 events. It never starts a VM.
 
-The machine is left running, so that you can kill its monitor yourself.
+For the live experiment, use a disposable x86-64 Ubuntu 26.04 server with KVM and passwordless sudo. From the same checkout run `./try`. This installs a single-node virtax cluster if needed, changes host networking during setup and replaces the monitor.
+
+A SQLite writer commits numbered receipts while the demo kills its monitor three times. Look for the same boot and writer IDs, increasing totals, and a passing integrity check each time. The machine stays up for inspection. The printed cleanup commands remove the demo machine and restore the stock monitor. They leave the cluster installed.
