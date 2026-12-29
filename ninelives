@@ -12,6 +12,7 @@
         --dry-run                preview the order without signalling anything
         --limit N                renew at most N machines this time
         --max-pause-ms N         stop after a pause longer than N milliseconds
+        --guest-check PATH       require a guest health check and unchanged boot ID
     ninelives undo                puts virtax's own virtax-vmm back
 
 MACHINE is an id or its beginning. --json prints JSON for status, history and renew --dry-run.
@@ -223,13 +224,32 @@ def positive(value):
     return number
 
 
+def guest_check(one, path, stage):
+    """Only the guest shell executes the probe. Never evaluate guest output on the host."""
+    name = one["machine"]
+    command = 'boot=$(cat /proc/sys/kernel/random/boot_id) && "$1" "$2" >/dev/null && printf "%s" "$boot"'
+    try:
+        done = subprocess.run(["vx", "machine", "exec", name, "--", "sh", "-c", command,
+                               "ninelives", path, stage], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=PATIENCE)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refused(f"{name}: {stage} guest check could not finish ({type(error).__name__})") from None
+    boot = done.stdout.strip()
+    if done.returncode or not re.fullmatch(rb"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", boot):
+        raise Refused(f"{name}: {stage} guest check failed, check vx access and {path}")
+    return boot
+
+
 def renew(words, as_json=False):
     parser = argparse.ArgumentParser(prog="ninelives renew", allow_abbrev=False)
     parser.add_argument("--dry-run", action="store_true", help="preview without sending signals")
     parser.add_argument("--limit", type=positive, help="maximum machines to renew")
     parser.add_argument("--max-pause-ms", type=positive, help="stop after a longer standstill")
+    parser.add_argument("--guest-check", metavar="PATH", help="run a guest executable before and after each handoff")
     parser.add_argument("machines", nargs="*", help="default: all outdated monitors")
     args = parser.parse_intermixed_args(words)
+    if args.guest_check is not None and not os.path.isabs(args.guest_check):
+        raise Refused("--guest-check needs an absolute path inside the guest")
     if as_json and not args.dry_run:
         raise Refused("use --json with renew --dry-run only")
     wanted = ([machine(name) for name in args.machines] if args.machines
@@ -253,6 +273,8 @@ def renew(words, as_json=False):
         return 0
     build = MONITOR.stat()
     for one in batch:
+        if args.guest_check:
+            boot = guest_check(one, args.guest_check, "before")
         if not os.path.samestat(build, MONITOR.stat()):
             raise Refused("installed monitor changed during rollout")
         now, death = end(one, signal.SIGUSR2)
@@ -263,6 +285,14 @@ def renew(words, as_json=False):
         if (now["life"] != one["life"] + 1 or not death["renewed"] or death["pid"] != one["monitor"]
                 or not now["alive"] or not now["kept"] or death["failed"] or death.get("refused")):
             raise Refused(f"{one['machine']} had an unexpected recovery, check history before continuing")
+        if args.guest_check:
+            if guest_check(now, args.guest_check, "after") != boot:
+                raise Refused(f"{one['machine']} changed boot ID during renewal")
+            checked = machine(now["machine"])
+            if (any(checked[k] != now[k] for k in ("monitor", "life", "keeper"))
+                    or not checked["alive"] or checked["outdated"]):
+                raise Refused(f"{one['machine']} changed during the guest check")
+            print(f"{one['machine']}: guest check passed on the same boot", flush=True)
         if args.max_pause_ms and pause > args.max_pause_ms * 1000:
             raise Refused(f"{one['machine']} exceeded {args.max_pause_ms} ms. Remaining machines left alone")
     return 0

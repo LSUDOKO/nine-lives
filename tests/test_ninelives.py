@@ -203,6 +203,46 @@ class Tool(unittest.TestCase):
             tool.renew(["a", "b"])
         end.assert_not_called()
 
+    def test_guest_probe_failure_stops_before_second_machine(self):
+        self.server("0.1.25")
+        first = self.say("mch_a")
+        self.say("mch_b")
+        now = dict(tool.machine("a"), life=2)
+        death = dict(self.death(5000, True), pid=first["monitor"])
+        boot = b"12345678-1234-1234-1234-123456789abc"
+        ok = subprocess.CompletedProcess([], 0, boot)
+        for results, calls, why in [
+            ([subprocess.TimeoutExpired("vx", 20)], 0, "before"),
+            ([subprocess.CompletedProcess([], 0, b"")], 0, "before"),
+            ([ok, subprocess.CompletedProcess([], 1, boot)], 1, "after"),
+            ([ok, subprocess.CompletedProcess([], 0, boot.upper())], 1, "after"),
+            ([ok, subprocess.CompletedProcess([], 0, boot.replace(b"a", b"b"))], 1, "boot ID"),
+        ]:
+            with self.subTest(reason=why), patch.object(tool, "end", return_value=(now, death)) as end, \
+                    patch.object(tool.subprocess, "run", side_effect=results) as run:
+                with self.assertRaisesRegex(tool.Refused, why):
+                    tool.renew(["--guest-check", "/opt/ready", "a", "b"])
+                self.assertEqual(end.call_count, calls)
+                self.assertEqual(run.call_args_list[0].args[0][:5], ["vx", "machine", "exec", "mch_a", "--"])
+                self.assertEqual(run.call_args_list[0].args[0][-2:], ["/opt/ready", "before"])
+
+    def test_probe_runs_inside_guest_and_only_for_live_renewal(self):
+        one = self.say("mch_a")
+        with patch.object(tool.subprocess, "run") as run:
+            tool.renew(["--dry-run", "--guest-check", "/opt/check", "a"])
+            with self.assertRaises(tool.Refused):
+                tool.renew(["--guest-check", "relative", "a"])
+            run.assert_not_called()
+        # Execute the guest argv locally to catch quoting and exit-status mistakes.
+        real_run = subprocess.run
+        def guest(argv, **kwargs):
+            return real_run(argv[5:], **kwargs)
+        with patch.object(tool.subprocess, "run", side_effect=guest):
+            self.assertEqual(tool.guest_check(one, "/bin/true", "before"),
+                             Path("/proc/sys/kernel/random/boot_id").read_bytes().strip())
+            with self.assertRaises(tool.Refused):
+                tool.guest_check(one, "/bin/false", "after")
+
 
 if __name__ == "__main__":
     unittest.main()
