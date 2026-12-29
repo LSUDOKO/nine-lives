@@ -19,7 +19,7 @@
 MACHINE is an id or its beginning. --json prints JSON for status, history and renew --dry-run.
 It needs root, for the monitors are root's.
 """
-import argparse, hashlib, json, os, re, shutil, signal, subprocess, sys, time
+import argparse, fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, time
 from pathlib import Path
 
 RUN = Path(os.environ.get("NINELIVES_RUN", "/run/virtax/vmm"))
@@ -28,6 +28,7 @@ OWN = MONITOR.with_name(MONITOR.name + ".virtax")
 # What virtax's installer put on this server: its release, and the digest of each file.
 RECORD = Path("/var/lib/virtax/installed-server-version-worker")
 PATIENCE = 20
+LOCK = Path("/run/ninelives.lock")
 
 
 class Refused(Exception):
@@ -368,6 +369,27 @@ def watch():
 def main(words):
     as_json = "--json" in words
     words = [word for word in words if word != "--json"]
+    if words and words[0] in {"kill", "install", "renew", "undo"}:
+        # Only an option before the argument separator can be a preview.
+        options = words[:words.index("--")] if "--" in words else words
+        if words[0] != "renew" or "--dry-run" not in options:
+            # The monitor inode changes on install. Never unlink the lock file.
+            try:
+                fd = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            except OSError as error:
+                raise Refused(f"cannot open maintenance lock: {error}") from error
+            with os.fdopen(fd, "r+b") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as error:
+                    raise Refused("another Nine Lives operation is in progress") from error
+                except OSError as error:
+                    raise Refused(f"cannot lock maintenance: {error}") from error
+                return dispatch(words, as_json)
+    return dispatch(words, as_json)
+
+
+def dispatch(words, as_json):
     match words:
         case ["status"] | []:
             print(json.dumps(machines()) if as_json else status())
