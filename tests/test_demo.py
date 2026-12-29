@@ -22,13 +22,25 @@ class Demo(unittest.TestCase):
 
             with subprocess.Popen(guest("write")) as writer:
                 try:
-                    until = time.monotonic() + 5
-                    while not (Path(folder) / "receipts.db-wal").exists():
-                        self.assertLess(time.monotonic(), until)
-                        time.sleep(0.02)
-                    time.sleep(0.1)
+                    def wait_for_rows(minimum):
+                        # A WAL file can exist before the schema or first row commits.
+                        until = time.monotonic() + 10
+                        path = Path(folder) / "receipts.db"
+                        while time.monotonic() < until:
+                            self.assertIsNone(writer.poll())
+                            if path.exists():
+                                reader = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+                                try:
+                                    if (reader.execute("SELECT 1 FROM sqlite_master WHERE name='receipts'").fetchone()
+                                            and reader.execute("SELECT count(*) FROM receipts").fetchone()[0] >= minimum):
+                                        return
+                                finally:
+                                    reader.close()
+                            time.sleep(0.02)
+                        self.fail(f"writer did not commit {minimum} receipts")
+                    wait_for_rows(3)
                     first = snapshot()
-                    time.sleep(0.1)
+                    wait_for_rows(int(first[2]) + 1)
                     last = snapshot()
                     self.assertEqual(first[:2], last[:2])
                     self.assertGreater(int(last[2]), int(first[2]))
