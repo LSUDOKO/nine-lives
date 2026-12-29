@@ -227,6 +227,27 @@ class Tool(unittest.TestCase):
             tool.renew(["a", "b"])
         end.assert_not_called()
 
+    def test_slow_healthy_guest_stops_fleet_even_with_short_pause(self):
+        self.server("0.1.25")
+        first = self.say("mch_a")
+        self.say("mch_b")
+        now = dict(tool.machine("a"), life=2)
+        death = dict(self.death(5000, True), pid=first["monitor"])
+        second = tool.machine("b")
+        args = ["--max-ready-ms", "100", "--max-pause-ms", "10", "a", "b"]
+        with patch.object(tool, "end", return_value=(now, death)) as end, \
+                patch.object(tool, "guest_check", return_value=b"boot") as probe, \
+                patch.object(tool, "machine", side_effect=[dict(now, life=1), second, now] * 2), \
+                patch.object(time, "monotonic_ns", side_effect=[0, 100000001, 0, 100000000]):
+            with self.assertRaisesRegex(tool.Refused, "requires"):
+                tool.renew(args)
+            args.extend(["--guest-check", "/opt/ready"])
+            with self.assertRaisesRegex(tool.Refused, "readiness budget"):
+                tool.renew(args)
+            end.assert_called_once()
+            self.assertEqual(probe.call_count, 2)
+            self.assertEqual(tool.renew(args + ["--limit", "1"]), 0)
+
     def test_guest_probe_failure_stops_before_second_machine(self):
         self.server("0.1.25")
         first = self.say("mch_a")
