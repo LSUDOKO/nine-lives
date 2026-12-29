@@ -18,20 +18,29 @@ def policy(root, machine, action):
     if len(matches) != 1:
         raise ValueError("provide the exact ID of one running machine")
     marker, state = matches[0]
-    if marker.is_symlink():
-        raise ValueError("unexpected marker symlink")
+    markers = {"on": marker, "overlap": marker.with_suffix(".overlap")}
     tag = f"nine-lives {machine}\n"
-    if marker.exists() and marker.read_text() != tag:
-        raise ValueError("marker belongs to another experiment")
-    if action == "on":
+    for path in markers.values():
+        if path.is_symlink():
+            raise ValueError("unexpected marker symlink")
+        if path.exists() and path.read_text() != tag:
+            raise ValueError("marker belongs to another experiment")
+    if action in markers:
+        marker = markers[action]
+        if any(p.exists() and p != marker for p in markers.values()):
+            raise ValueError("turn the active policy off before switching")
+        if action == "overlap" and state.get("overlap_supported") is not True:
+            raise ValueError("current monitor lacks the overlap patch")
         if "prefault_bytes" not in state:
             raise ValueError("current monitor lacks the experimental patch")
         if not marker.exists():
             with marker.open("x") as file:
                 file.write(tag)
     elif action == "off":
-        marker.unlink(missing_ok=True)
-    return dict(machine=machine, requested=marker.is_file(), life=state["life"],
+        for path in markers.values():
+            path.unlink(missing_ok=True)
+    active = [name for name, p in markers.items() if p.is_file()]
+    return dict(machine=machine, requested=bool(active), policies=active, life=state["life"],
                 current_prefault_bytes=state.get("prefault_bytes"))
 
 
