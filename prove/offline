@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Check the archived v0.3.0 runs without installing anything or starting a VM."""
+import json
+import math
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1] / "evidence/2026-12-28-moved"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def read(name):
+    return json.loads((ROOT / (name + ".json")).read_text())
+
+
+def checks(run):
+    require(bool(run["checks"]), "missing proof checks")
+    for label, passed in run["checks"].items():
+        require(passed is True, label)
+
+
+def verify(run, target):
+    events = run["kills"]
+    require(run["target"] == target and len(events) == 1000, "wrong run or event count")
+    checks(run)
+    require(len(run["checks"]) == 10 and "the same boot" in run["checks"], "incomplete proof checks")
+    require(run["phase"] == "running" and run["broken"] is None and run["asked"] > 0, "client or guest stopped")
+    disk = run["disk"]
+    require(disk["wrong"] == 0 and disk["errors"] == [] and disk["reads"] > 0
+            and disk["writes"] - disk["reads"] in (0, 1), "disk mismatch")
+    allowed = {"keeper", "heir", "young", "monitor"} if target == "mixed" else {target}
+    require({e["target"] for e in events} == allowed, "unexpected targets")
+    life, at = 0, -1
+    for i, event in enumerate(events):
+        require(event["survived"] is True and event["t_ms"] > at, f"event {i+1} failed or out of order")
+        at = event["t_ms"]
+        if event["target"] != "keeper":
+            require(event["life"] > life and event["waited_ms"] > 0 and event["standstill_ms"] > 0,
+                    f"missing recovery at event {i+1}")
+            life = event["life"]
+    summary = dict(kills=len(events), survived=len(events))
+    for key in ("standstill_ms", "waited_ms", "disk_ms"):
+        values = sorted(e[key] for e in events if key in e)
+        n = len(values)
+        require(n and all(math.isfinite(v) and v >= 0 for v in values), f"invalid {key}")
+        # Same order statistics as prove/kills, excluding keeper-only replacements.
+        summary[key] = dict(p50=values[n//2], p99=values[n*99//100], max=values[-1])
+    require(summary == run["summary"], "event timings disagree with summary")
+    return summary["standstill_ms"]
+
+
+def main():
+    print(f"Recorded virtax runs / {ROOT.name} / offline verification")
+    for name in ("stock-monitor", "nine-both"):
+        run = read(name)
+        require(run["phase"] == "stopped" and run["broken"] and len(run["kills"]) == 1
+                and run["kills"][0]["survived"] is False, name + " did not show the expected loss")
+    print("Controls: stock monitor killed, or monitor + keeper killed together -> both guests stopped")
+    answers = reads = 0
+    for target in ("monitor", "mixed", "young", "crash"):
+        run = read("nine-" + target)
+        times = verify(run, target)
+        print(f"{target:8}  1000/1000 survived   pause p50 {times['p50']:5.1f} ms   p99 {times['p99']:5.1f} ms")
+        answers += run["asked"]
+        reads += run["disk"]["reads"]
+    print(f"Client requests {answers:,} / disk reads {reads:,} / wrong blocks 0")
+    points = read("points")
+    checks(points)
+    reached = {d["point"] for d in points["deaths"] if d["reached"] and d["survived"]}
+    require(len(reached) == 26 and reached == set(points["points"]), "missing injection point")
+    require(all(event["survived"] is True for event in points["deaths"]), "failed injection")
+    require(sum(event["refused"] for event in points["deaths"]) == 1, "unexpected refused write count")
+    print("26 injection points covered, including the intentionally refused write")
+    for name in ("renew", "upgrade", "stream"):
+        checks(read(name))
+        print(f"{name}: recorded checks passed")
+    print("PASS / 4,000 events verified. For a live VM on a disposable KVM host, run ./try")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, TypeError, KeyError, IndexError) as error:
+        sys.exit(f"FAIL: {error}")
