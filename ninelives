@@ -80,13 +80,23 @@ def outdated(pid):
         return False
 
 
-def machines():
+class Snapshot(dict):
+    """Remember the journal location without exposing it in status JSON."""
+    path = None
+
+
+def machines(asked="", *, journal=None):
     found = []
-    for path in sorted(RUN.glob("*.lives")):
+    for path in ([journal] if journal is not None else sorted(RUN.glob("*.lives"))):
         try:
             said = json.loads(path.read_text())
         except (OSError, ValueError):
             continue  # It ended meanwhile.
+        name = said["machine"]
+        if not (name.startswith(asked) or name.removeprefix("mch_").startswith(asked)):
+            continue
+        said = Snapshot(said)
+        said.path = path
         said["alive"] = process(said["monitor"]) is not None
         said["keeper"] = keeper(said)
         said["kept"] = said["keeper"] is not None
@@ -96,7 +106,7 @@ def machines():
 
 
 def machine(asked):
-    found = [one for one in machines() if one["machine"].startswith(asked) or one["machine"].removeprefix("mch_").startswith(asked)]
+    found = machines(asked)
     if len(found) != 1:
         raise Refused(f"{asked} is {'no machine' if not found else 'the beginning of more than one machine'} that outlives its monitor on this server")
     return found[0]
@@ -165,9 +175,13 @@ def end(one, by):
             os.close(fd)
     except ProcessLookupError:
         raise Refused(f"{one['machine']} lost its monitor, check status again") from None
+    # The keeper reuses the same orders socket and atomically replaces its
+    # .lives file. Pin only the path, never an inode or cached identity.
+    journal = getattr(current, "path", None)
     until = time.monotonic() + PATIENCE
     while time.monotonic() < until:
-        now = next((now for now in machines() if now["machine"] == one["machine"]), None)
+        updates = machines(one["machine"], journal=journal)
+        now = next((row for row in updates if row["machine"] == one["machine"]), None)
         # The replacement can publish its life before its keeper runs
         # prctl(PR_SET_NAME). Poll the same handoff, never signal twice.
         if now and now["life"] > one["life"] and now["alive"] and now["kept"] and now["deaths"]:
@@ -308,6 +322,9 @@ def renew(words, as_json=False):
                 or not now["alive"] or not now["kept"] or death["failed"] or death.get("refused")):
             raise Refused(f"{one['machine']} had an unexpected recovery, check history before continuing")
         if args.guest_check:
+            # Report the host-side wait separately even when the probe fails.
+            handoff = time.monotonic_ns() - start
+            print(f"{one['machine']}: replacement and keeper observed, handoff_ns={handoff}", flush=True)
             if guest_check(now, args.guest_check, "after") != boot:
                 raise Refused(f"{one['machine']} changed boot ID during renewal")
             checked = machine(now["machine"])

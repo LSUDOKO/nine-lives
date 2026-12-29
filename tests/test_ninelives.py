@@ -64,6 +64,20 @@ class Tool(unittest.TestCase):
         self.assertIn("21.4 ms", said)
         self.assertIn("1 of its writes crashed the monitor", said)
 
+    def test_poll_reopens_only_the_selected_journal(self):
+        self.say("mch_a")
+        self.say("mch_b")
+        with patch.object(tool, "keeper", wraps=tool.keeper) as keeper:
+            target = tool.machine("mch_a")
+            keeper.assert_called_once()
+        self.assertNotIn(str(tool.RUN), json.dumps(target))
+        self.say("mch_a", life=2)
+        with patch.object(Path, "glob", side_effect=AssertionError("fleet scan")):
+            updated, = tool.machines("mch_a", journal=target.path)
+            self.assertEqual(updated["life"], 2)
+            target.path.write_text(json.dumps(self.say("mch_c")))
+            self.assertEqual(tool.machines("mch_a", journal=target.path), [])
+
     def test_a_kill_waits_for_the_next_life(self):
         before = self.say("mch_a1")
         threading.Timer(0.2, lambda: self.say("mch_a1", life=2, deaths=[self.death()], keeper=before["keeper"])).start()
@@ -238,7 +252,7 @@ class Tool(unittest.TestCase):
         with patch.object(tool, "end", return_value=(now, death)) as end, \
                 patch.object(tool, "guest_check", return_value=b"boot") as probe, \
                 patch.object(tool, "machine", side_effect=[dict(now, life=1), second, now] * 2), \
-                patch.object(time, "monotonic_ns", side_effect=[0, 100000001, 0, 100000000]):
+                patch.object(time, "monotonic_ns", side_effect=[0, 20000000, 100000001, 0, 20000000, 100000000]):
             with self.assertRaisesRegex(tool.Refused, "requires"):
                 tool.renew(args)
             args.extend(["--guest-check", "/opt/ready"])
