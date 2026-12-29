@@ -236,7 +236,7 @@ def guest_check(one, path, stage):
         raise Refused(f"{name}: {stage} guest check could not finish ({type(error).__name__})") from None
     boot = done.stdout.strip()
     if done.returncode or not re.fullmatch(rb"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", boot):
-        raise Refused(f"{name}: {stage} guest check failed, check vx access and {path}")
+        raise Refused(f"{name}: {stage} guest check failed (vx exit {done.returncode}), check vx access and {path}")
     return boot
 
 
