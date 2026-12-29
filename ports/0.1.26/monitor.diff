@@ -3431,7 +3431,7 @@ index 02d5178..1d7ce59 100644
              VmmServer::new(orders.clone()),
          ))),
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index 770ffaa..6e876e2 100644
+index 770ffaa..cf72fa5 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
 @@ -94,6 +94,9 @@ struct Held {
@@ -3552,7 +3552,7 @@ index 770ffaa..6e876e2 100644
                  boots: 0,
                  vm: None,
                  assets,
-@@ -1341,6 +1416,9 @@ impl vmm_server::Vmm for Orders {
+@@ -1440,6 +1515,9 @@ impl vmm_server::Vmm for Orders {
              };
              let reply = busy(held);
              shared.publish(&holding);
