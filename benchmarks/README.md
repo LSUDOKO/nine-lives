@@ -55,3 +55,30 @@ sudo python3 benchmarks/prefault.py mch_example off
 ```
 
 The marker requests prefault on subsequent handoffs including unexpected deaths. Check `current_prefault_bytes` after a handoff for actual coverage. Zero means no progress, for example on an unsupported kernel or oversized guest. Disable the marker before removing the guest. This host-side state lives in the volatile VMM runtime directory. Changing the marker does not alter the mappings of a running VM. Restore the prior compatible binary after the test and retire the test guest. The regular release has no prefault support.
+
+## Resume first with spare CPU slots
+
+For a VM with spare CPU hotplug slots, the experimental [overlap patch](overlap.patch) moves mapping work off the handoff path. The keeper and journal complete the existing ownership checks. The monitor opens the guest run gate before starting any mapping work. Up to four workers issue KVM read-prefault requests on offline vCPU descriptors. They never run guest instructions. Guest vCPUs can fault in their own pages at any time.
+
+These slots are virtual CPU capacity reserved when creating the VM. They do not guarantee free physical cores. The workers compete for CPU time, cache and memory bandwidth. A shared queue hands each available worker up to 2 MiB at a time. See the [first trial and its slow cases](../evidence/2026-12-29-overlap) for why the design changed. They only try to acquire an idle slot, recheck the guest's online CPU set before each 2 MiB request and stop on contention, an error or the shared 500 ms deadline between requests. An in-progress ioctl can delay hotplug or teardown. The monitor joins the workers before disposing of its processors. With no spare slots the guest uses ordinary demand paging. The experiment covers small x86 guests with at most 512 MiB of base RAM. It does not cover simultaneous resizing or production fleet load.
+
+### Experiment
+
+The [hosted workflow](../.github/workflows/overlap.yml) applies `prefault.patch` and then `overlap.patch` in a disposable checkout. Neither is in the release series. For a manual build follow the separate worktree procedure above and copy `benchmarks/overlap.patch` to `patches/0012-overlap.patch` before running `tools/build test`.
+
+Create a fresh small VM under that binary with `--cpus 4 --most-cpus 8 --memory 256M`. Supply the full VM ID. The selector changes a policy marker, never signals the VM, and refuses to overwrite a different experiment's marker.
+
+```sh
+sudo python3 benchmarks/prefault.py mch_example overlap
+sudo ./ninelives renew mch_example
+sudo python3 benchmarks/prefault.py mch_example status
+sudo python3 benchmarks/prefault.py mch_example off
+```
+
+The progress counter is asynchronous. A reading of zero can mean the workers have not reported yet, no spare slot is available, or the kernel did not perform the work. Turning the policy off affects future handoffs. Disable it before removing the test VM.
+
+### Measurements
+
+[The harness](overlap.py) runs a separate guest per action. Each of 20 randomized blocks contains demand paging, synchronous prefault and background prefault with the same binary and guest shape. A kill sends SIGKILL. A renewal reopens the same installed build through the planned replacement path. The [two-VM ledger trial](../docs/transactions.md) covers changing executables. Each guest holds a 128 MiB working set.
+
+Standstill ends at the existing ownership transfer boundary. Total time includes the CLI command through a verified reply containing two page sweeps. It does not wait for background work to finish. The monitor may perform work after a reply. The harness records progress when it inspects the life, rejects zero progress in either treatment and retains partial coverage. Each timing array gives median and maximum in milliseconds. The paired savings fields use the unit in the key. Positive means overlap was faster than synchronous prefault. Always compare both pause and total response time. This test cannot establish fleet-wide throughput or typical database latency.
