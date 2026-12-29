@@ -125,7 +125,7 @@ jobs:
       - run: sudo ./ninelives install --anyway out/virtax-vmm.before && sleep 3
       - run: |
           . ~/virtax/env
-          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm --back out/virtax-vmm.before --out upgrade.json
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm --back out/virtax-vmm.before --stage-assets --out upgrade.json
       - if: always()
         run: sudo tail -n 60 /run/virtax/vmm/*.log
       - if: always()

@@ -56,6 +56,7 @@ def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("new", type=Path)
     ask.add_argument("--back", type=Path)
+    ask.add_argument("--stage-assets", action="store_true")
     ask.add_argument("--machines", type=int, default=6)
     ask.add_argument("--out", type=Path, default=Path("renew.json"))
     given = ask.parse_args()
@@ -76,6 +77,11 @@ def main():
            "import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.parent.mkdir(exist_ok=True); "
            "p.write_text(sys.argv[2]); p.chmod(0o755)", probe, PROBE.replace("GUEST_ADDRESS", ip))
     guards = ["--guest-check", probe, "--max-pause-ms", "5000", "--max-ready-ms", "10000"]
+    staged = None
+    if given.stage_assets:
+        from stage_assets import prepare
+        staged = prepare(state["monitor"] for state, _ in before.values())
+        print("Asset preparation", staged, flush=True)
     installed = put(given.new)
     plan = tool("renew", "--dry-run", "--json", *machines)
     order = json.loads(plan.stdout)
@@ -139,7 +145,7 @@ def main():
         checks["every machine went back to the build before, and on to the new one again"] = went_back.returncode == 0 and all(
             back[one][0]["life"] == before[one][0]["life"] + 2 and settled[one]["life"] == before[one][0]["life"] + 3
             and back[one][1]["boot"] == before[one][1]["boot"] for one in machines)
-    given.out.write_text(json.dumps(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), machines=len(machines), standstill_ms=still, ready_ns=ready, checks=checks)))
+    given.out.write_text(json.dumps(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), machines=len(machines), standstill_ms=still, ready_ns=ready, staged=staged, checks=checks)))
     for what, so in checks.items():
         print(" ok " if so else "FAIL", what)
     sys.exit(not all(checks.values()))
