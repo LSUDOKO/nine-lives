@@ -1,4 +1,5 @@
 """Randomized crossover on one guest. Both arms kill the same monitor build."""
+import argparse
 import json
 import os
 import platform
@@ -8,7 +9,10 @@ import subprocess
 import time
 from pathlib import Path
 
-from first_touch import READ, ROOT
+if __package__:
+    from .first_touch import READ, ROOT
+else:
+    from first_touch import READ, ROOT
 from lab import RUN, lives, made, vx
 
 
@@ -29,7 +33,39 @@ def summary(rows):
     return result
 
 
+def verify(report):
+    """Reject broken controls, skipped treatment, and reordered or partial trials."""
+    rows = report["rows"]
+    warm = report["warmup"]
+    if (len(rows) != 40 or report["seed"] != 47 or not warm["boot"]
+            or warm["seq"] != 1 or warm["pages"] != 32768):
+        raise ValueError("missing warmup or pairs")
+    rng = random.Random(report["seed"])
+    order = [mode for _ in range(20) for mode in rng.sample(["demand", "prefault"], 2)]
+    for n, (mode, row) in enumerate(zip(order, rows), 2):
+        if (row["seq"] != n or row["life"] != n or row["boot"] != warm["boot"]
+                or row["mode"] != mode or row["pages"] != 32768):
+            raise ValueError(f"invalid guest identity or order at life {n}")
+        if any(type(row[k]) is not int or row[k] < 1
+               for k in ("first_ns", "second_ns", "total_ns", "standstill_us")):
+            raise ValueError(f"invalid timing at life {n}")
+        count = row["prefault_bytes"]
+        if (type(count) is not int or count % 4096 or not 0 <= count <= 256 << 20
+                or (count > 0) != (mode == "prefault")):
+            raise ValueError(f"missing or unexpected KVM prefault at life {n}")
+    actual = summary(rows)
+    if report["summary"] != actual:
+        raise ValueError("timings disagree with summary")
+    return actual
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify", type=Path, help="audit a recorded run without a VM")
+    args = parser.parse_args()
+    if args.verify:
+        print(json.dumps(verify(json.loads(args.verify.read_text())), indent=2))
+        return
     name = f"recovery-{os.getpid()}"
     disk = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", name)
     vx("disk", "wait", disk)
@@ -72,7 +108,7 @@ def main():
             print(rows[-1], flush=True)
     report["summary"] = summary(rows)
     output.write_text(json.dumps(report, indent=2))
-    print(report["summary"])
+    print(verify(report))
 
 
 if __name__ == "__main__":
