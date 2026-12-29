@@ -1,6 +1,7 @@
 """The operator's tool against monitors made up of small processes."""
 import importlib.machinery, importlib.util, json, os, signal, subprocess, sys, tempfile, threading, time, unittest
 from pathlib import Path
+from unittest.mock import patch
 
 loader = importlib.machinery.SourceFileLoader("ninelives", str(Path(__file__).parent.parent / "ninelives"))
 tool = importlib.util.module_from_spec(importlib.util.spec_from_loader("ninelives", loader))
@@ -138,6 +139,69 @@ class Tool(unittest.TestCase):
         self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.25")
         tool.install(self.build("0.1.23"), anyway=True)
         self.assertIn("0.1.23", tool.MONITOR.read_text())
+
+    def test_plan_preserves_order_and_never_signals(self):
+        self.say("mch_a")
+        self.say("mch_b")
+        with patch.object(tool, "end") as end, patch("builtins.print") as output:
+            tool.main(["renew", "b", "a", "--limit", "1", "--dry-run", "--json"])
+            output.assert_called_once_with('["mch_b"]')
+            end.assert_not_called()
+            with self.assertRaises(tool.Refused):
+                tool.renew(["a", "mch_a"])
+
+    def test_rollout_stops_after_budget_breach(self):
+        self.server("0.1.25")
+        first = self.say("mch_a")
+        self.say("mch_b")
+        after = dict(tool.machine("a"), life=2)
+        death = dict(self.death(20001, True), pid=first["monitor"])
+        with patch.object(tool, "end", return_value=(after, death)) as end:
+            with self.assertRaisesRegex(tool.Refused, "exceeded"):
+                tool.renew(["a", "b", "--max-pause-ms", "20"])
+            self.assertEqual(end.call_count, 1)
+            death["standstill_us"] = 20000
+            self.assertEqual(tool.renew(["--limit", "1", "a", "b", "--max-pause-ms", "20"]), 0)
+            self.assertEqual(end.call_count, 2)
+            death["renewed"] = False
+            with self.assertRaisesRegex(tool.Refused, "unexpected"):
+                tool.renew(["a"])
+
+    def test_real_renewal_signal_reaches_only_the_canary(self):
+        self.server("0.1.25")
+        first = self.say("mch_a")
+        self.say("mch_b")
+        old = self.started[0]
+        second = self.started[2]
+
+        def recover():
+            old.wait(5)
+            death = dict(self.death(5000, True), pid=first["monitor"])
+            self.say("mch_a", life=2, deaths=[death], keeper=first["keeper"])
+
+        thread = threading.Thread(target=recover)
+        thread.start()
+        try:
+            self.assertEqual(tool.main(["renew", "--limit", "1", "a", "b"]), 0)
+        finally:
+            thread.join()
+        self.assertEqual(old.returncode, -signal.SIGUSR2)
+        self.assertIsNone(second.poll())
+
+    def test_stale_selection_does_not_signal_old_monitor(self):
+        self.say("mch_a")
+        old = tool.machine("a")
+        self.say("mch_a", life=2)
+        with self.assertRaisesRegex(tool.Refused, "changed"):
+            tool.kill(old)
+        self.assertIsNone(self.started[0].poll())
+
+    def test_batch_checks_keepers_before_first_renewal(self):
+        self.say("mch_a")
+        self.say("mch_b", keeper=self.started_one())
+        with patch.object(tool, "end") as end, self.assertRaisesRegex(tool.Refused, "keeper"):
+            tool.renew(["a", "b"])
+        end.assert_not_called()
 
 
 if __name__ == "__main__":
