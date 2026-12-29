@@ -46,7 +46,9 @@ It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs o
 
 ## For judges
 
-**Can one monitor start a database transaction and another finish it?** [The two-VM experiment](docs/transactions.md) holds a SQLite transfer halfway through, then changes the monitor. A client on another guest checks both balances, every receipt and an explicit rollback on one TCP connection. [Guest code](prove/guest/ledger.py) · [Host orchestration](prove/transactions)
+**A SQLite transfer started under one monitor and finished under another.** In [the two-VM run](evidence/2026-12-29-transfers/transactions.json), a client held one TCP connection through three monitor kills and two live switches. Five transfers committed and one rolled back. The accounts finished with 9,677 and 323 cents, exactly the original 10,000. [Experiment and controls](docs/transactions.md) · [Guest code](prove/guest/ledger.py) · [Host orchestration](prove/transactions)
+
+**The pause is only part of the cost.** In [two runs of 20 pairs](evidence/2026-12-29-transfers), reading one byte per page across 128 MiB took a median of 439 ms and 249 ms respectively on the first pass after recovery. The immediate repeat took under 1 ms in the median on both runs. Test the application's working set before rolling out a new build to the fleet.
 
 **[Watch the terminal demo](docs/media/demo.mp4)** (1m 53s). Compare a stock failure with two recoveries, then watch a shell job finish and five machines switch builds under load.
 
@@ -138,7 +140,7 @@ What the four machines did meanwhile, and what they lost:
 <br>
 
 - **Standstill** is from the kill to the moment the next monitor has the machine. The keeper notices a kill 0.2 ms after the signal in the median.
-- **The client's wait** is for the one answer that the kill held up. It is longer than the standstill: the machine starts in a new KVM machine whose page tables are empty. I expect that to be most of the difference, and have not measured it apart.
+- **The client's wait** is for the one answer that the kill held up. It is longer than the standstill: the new KVM machine starts with empty page tables. The [paired memory experiment](evidence/2026-12-29-transfers) measures a separate first-access cost. It does not establish how much of this client wait came from page tables.
 - In the second row 224 kills hit the keeper alone. The machine does not stand still for those, and a new keeper is made.
 - In the third row two monitors die shortly after one another. The standstill is that of the second death, and the wait is for both.
 - In the fourth row the time includes the 4.7 ms (median) that the kernel takes to stop a program that crashed, before anybody can hear of it.
@@ -169,7 +171,7 @@ git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
 
 A [SQLite writer](prove/receipts.py) commits numbered receipts with WAL and full synchronization. The script kills the monitor three times. Before the first kill and after each recovery it reads a consistent snapshot, checks SQLite integrity and verifies every receipt number and amount. A different boot or writer ID, missing row or stalled count fails the run. The writer stops adding rows at 100,000.
 
-The guest stays up for inspection. The printed cleanup commands remove its disks and restore the stock monitor. They leave the cluster and host configuration in place. [Earlier counter demo](docs/media/proof-try.png) · [Live CI workflow](.github/workflows/try.yml)
+The guest stays up for inspection. The printed cleanup commands remove its disks and restore the stock monitor. They leave the cluster and host configuration in place. [Live run with 724 SQLite receipts](evidence/2026-12-29-transfers/try.txt) · [Live CI workflow](.github/workflows/try.yml)
 
 ### On a server that runs virtax 0.1.25 already
 
@@ -237,6 +239,8 @@ sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY ./ninelives renew --guest-check /o
 [The renewal experiment](prove/renew) checks that the guest's TCP service still answers and a fresh synced write reads back correctly. If the after-check fails, the changed guest stays on the new build for investigation. A dry run never invokes a guest command.
 
 An update takes the way of a death, so each kill proves it as well. If the new build cannot take a machine on, the machine goes on under the build it had, and `renew` leaves the others alone.
+
+**With the guest check enabled**, [all six machines switched builds and back](evidence/2026-12-29-transfers/upgrade.json). One initial pause reached 454 ms. The experiment used a 5,000 ms cutoff, so it continued. The 100 ms example above would have stopped the batch.
 
 **From the release before.** Six machines at work under Nine Lives v0.2.0 on virtax 0.1.23 went on under this build on virtax 0.1.25, after 20.3, 20.4, 22.1, 23.8, 27.1 and 115.5 ms, then back to the old build, and on to the new one again. None was started again, and none lost a block of its disk. CI does this for each change ([data](evidence/2026-12-28-moved/upgrade.json)).
 
