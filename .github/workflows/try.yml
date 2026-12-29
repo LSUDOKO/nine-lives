@@ -1,6 +1,11 @@
 # What a stranger does: an empty server, this repository, and the monitor from the latest release.
 name: try
 on:
+  pull_request:
+    paths: [try, prove/receipts.py, .github/workflows/try.yml]
+  push:
+    branches: [main]
+    paths: [try, prove/receipts.py, ninelives, .github/workflows/try.yml]
   workflow_dispatch:
   workflow_run: { workflows: [release], types: [completed] }
 permissions:
