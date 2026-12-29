@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-29 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading) and [four more](#four-more-found-by-reading) that came from reading its code.
+31 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading) and [two more](#two-more-found-by-reading) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -139,3 +139,12 @@ In virtax 0.1.26, and on `main` at 0fc8f664. Each has a test that fails on virta
 | vx machine fs read --output /dev/null, run as root, replaces /dev/null with a regular file | [before](../evidence/found/read-output-before.txt), [after](../evidence/found/read-output-after.txt), [picture](media/found/found-read-output.png) | [0025](../upstream/0025-vx-machine-fs-read-output-writes-to-a-device-or-a-pi.patch) | [#2991](https://github.com/boxd-sh/virtax/issues/2991) |
 | scp -O to a gateway hangs after a file that the client could not read whole | [before](../evidence/found/scp-no-answer-before.txt), [after](../evidence/found/scp-no-answer-after.txt), [picture](media/found/found-scp-no-answer.png) | [0026](../upstream/0026-A-gateway-answers-scp-after-a-file-its-client-could-.patch) | [#2992](https://github.com/boxd-sh/virtax/issues/2992) |
 | scp -O -r of a directory without write permission through a gateway leaves out all that is in it, for a user other than root | [before](../evidence/found/scp-read-only-before.txt), [after](../evidence/found/scp-read-only-after.txt), [picture](media/found/found-scp-read-only.png) | [0027](../upstream/0027-A-gateway-gives-a-directory-received-by-scp-its-mode.patch) | [#2993](https://github.com/boxd-sh/virtax/issues/2993) |
+
+## Two more, found by reading
+
+In virtax 0.1.26, and on `main` at 8b6ae71f. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container without KVM. Neither was tried on a cluster that runs, and each report says what was not tried.
+
+| The fault | The runs | The mend | The report |
+| --- | --- | --- | --- |
+| SFTP through a gateway changes names that are not UTF-8: scp makes one file of two and says nothing, and cannot fetch what it lists | [before](../evidence/found/sftp-names-before.txt), [after](../evidence/found/sftp-names-after.txt), [picture](media/found/found-sftp-names.png) | [0028](../upstream/0028-SFTP-takes-and-gives-a-name-that-is-not-UTF-8-as-it-.patch) | [#3022](https://github.com/boxd-sh/virtax/issues/3022) |
+| A directory that an image's layer removes and makes again keeps the old files on the machine's disk: opaque whiteouts are not kept to | [before](../evidence/found/opaque-layer-before.txt), [after](../evidence/found/opaque-layer-after.txt), [picture](media/found/found-opaque-layer.png) | [0029](../upstream/0029-A-directory-an-image-s-layer-empties-holds-nothing-o.patch) | [#3023](https://github.com/boxd-sh/virtax/issues/3023) |
