@@ -1,0 +1,256 @@
+From 175d423c9e498f272ae7a580b0f8a479222b8b18 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 12:40:21 +0000
+Subject: [PATCH] A directory an image's layer empties holds nothing of the
+ layers under it
+
+A layer empties a directory of what the layers below it have there with an
+opaque whiteout, .wh..wh..opq. Docker writes one for a directory that a step
+removes and makes again. mutate.Extract of go-containerregistry 0.20.2 takes
+it for the whiteout of a file named .wh..opq, so every file that was removed
+came back on the machine's disk, and among a service's files.
+
+The layers are now merged here, as mutate.Extract does it, and with opaque
+whiteouts kept to. For an image without one the tar is the same, byte for
+byte.
+---
+ worker/images/checked.go          |   7 +-
+ worker/images/merged.go           | 120 ++++++++++++++++++++++++++++++
+ worker/images/src/served_tests.rs |  59 +++++++++++++++
+ 3 files changed, 182 insertions(+), 4 deletions(-)
+ create mode 100644 worker/images/merged.go
+
+diff --git a/worker/images/checked.go b/worker/images/checked.go
+index fcb37cc5..01c84d9f 100644
+--- a/worker/images/checked.go
++++ b/worker/images/checked.go
+@@ -10,7 +10,6 @@ import (
+ 	"sync/atomic"
+ 
+ 	v1 "github.com/google/go-containerregistry/pkg/v1"
+-	"github.com/google/go-containerregistry/pkg/v1/mutate"
+ )
+ 
+ // checks keeps the first thing found wrong with an image's layers while
+@@ -141,7 +140,7 @@ func (r *checkedReader) Close() (err error) {
+ 	return nil
+ }
+ 
+-// extracted is the files of `img` as one tar, as mutate.Extract gives them,
++// extracted is the files of `img` as one tar, as merged gives them,
+ // with each layer checked against its config's diff id, and its layers'
+ // unpacking ended past `most` bytes in all (none when 0). What is wrong is
+ // known only once the tar has been read to its end: see ended.
+@@ -166,11 +165,11 @@ func extracted(img v1.Image, most int64) (io.ReadCloser, *checks, error) {
+ 		}
+ 		checked[at] = &checkedLayer{Layer: layer, at: at, diffID: diffIDs[at], checks: found}
+ 	}
+-	return mutate.Extract(&checkedImage{Image: img, layers: checked}), found, nil
++	return merged(&checkedImage{Image: img, layers: checked}), found, nil
+ }
+ 
+ // ended reads `from`, a tar that has been read up to its end, to the end of
+-// the stream: mutate.Extract ends its tar before it tells a layer it could
++// the stream: merged ends its tar before it tells a layer it could
+ // not read, so a reader that stops at the tar's end never sees the failure.
+ // Then what the layers' checks found.
+ func (c *checks) ended(from io.Reader) error {
+diff --git a/worker/images/merged.go b/worker/images/merged.go
+new file mode 100644
+index 00000000..850271b8
+--- /dev/null
++++ b/worker/images/merged.go
+@@ -0,0 +1,120 @@
++package main
++
++import (
++	"archive/tar"
++	"errors"
++	"fmt"
++	"io"
++	"path/filepath"
++	"strings"
++
++	v1 "github.com/google/go-containerregistry/pkg/v1"
++)
++
++const (
++	whiteout = ".wh."
++	// opaque is the whiteout of all the layers below have in its directory,
++	// never of what its own layer has there.
++	opaque = ".wh..wh..opq"
++)
++
++// merged is the files of img's layers as one tar, as mutate.Extract of
++// go-containerregistry gives them, with opaque whiteouts, which that one
++// takes for a file's, kept to. Its tar ends before a layer that could not be
++// read is told.
++func merged(img v1.Image) io.ReadCloser {
++	from, into := io.Pipe()
++	go func() {
++		into.CloseWithError(merge(img, into))
++	}()
++	return from
++}
++
++// above is what the layers above one hide of it.
++type above struct {
++	// has are the names they have, and of each whether it hides all below
++	// it: a file, or a whiteout.
++	has map[string]bool
++	// emptied are the directories an opaque whiteout empties.
++	emptied map[string]bool
++}
++
++func (a *above) hides(name string) bool {
++	if _, has := a.has[name]; has {
++		return true
++	}
++	for parent := filepath.Dir(name); parent != name; name, parent = parent, filepath.Dir(parent) {
++		if a.has[parent] || a.emptied[parent] {
++			return true
++		}
++	}
++	return false
++}
++
++func merge(img v1.Image, w io.Writer) error {
++	into := tar.NewWriter(w)
++	defer into.Close()
++	layers, err := img.Layers()
++	if err != nil {
++		return fmt.Errorf("retrieving image layers: %w", err)
++	}
++	above := &above{has: map[string]bool{}, emptied: map[string]bool{}}
++	for at := len(layers) - 1; at >= 0; at-- {
++		if err := above.merge(layers[at], into); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++// merge writes what of layer no layer above it hides, and adds what it hides
++// itself.
++func (a *above) merge(layer v1.Layer, into *tar.Writer) error {
++	files, err := layer.Uncompressed()
++	if err != nil {
++		return fmt.Errorf("reading layer contents: %w", err)
++	}
++	defer files.Close()
++	var emptied []string
++	from := tar.NewReader(files)
++	for {
++		header, err := from.Next()
++		if errors.Is(err, io.EOF) {
++			break
++		}
++		if err != nil {
++			return fmt.Errorf("reading tar: %w", err)
++		}
++		header.Name = filepath.Clean(header.Name)
++		// PAX has no limit on the length of a name.
++		header.Format = tar.FormatPAX
++		directory, base := filepath.Split(header.Name)
++		if base == opaque {
++			emptied = append(emptied, filepath.Clean(directory))
++			continue
++		}
++		name := header.Name
++		gone := header.Typeflag != tar.TypeDir && strings.HasPrefix(base, whiteout)
++		if gone {
++			name = filepath.Join(directory, base[len(whiteout):])
++		}
++		if a.hides(name) {
++			continue
++		}
++		a.has[name] = header.Typeflag != tar.TypeDir
++		if gone {
++			continue
++		}
++		if err := into.WriteHeader(header); err != nil {
++			return err
++		}
++		if _, err := io.CopyN(into, from, header.Size); err != nil {
++			return err
++		}
++	}
++	// Only now: it hides what the layers below have, not what this one has.
++	for _, directory := range emptied {
++		a.emptied[directory] = true
++	}
++	return nil
++}
+diff --git a/worker/images/src/served_tests.rs b/worker/images/src/served_tests.rs
+index 237f3ed5..8678033d 100644
+--- a/worker/images/src/served_tests.rs
++++ b/worker/images/src/served_tests.rs
+@@ -386,6 +386,65 @@ fn a_layer_whose_tar_stops_inside_a_file_is_no_such_image_even_with_its_right_di
+     );
+ }
+ 
++/// A layer of the directory `app` and the files `files` in it, in the order
++/// given.
++fn a_layer_of_app(files: &[(&str, &str)]) -> Layer {
++    let mut tar = tar::Builder::new(Vec::new());
++    let mut directory = tar::Header::new_gnu();
++    directory.set_entry_type(tar::EntryType::Directory);
++    directory.set_mode(0o755);
++    directory.set_size(0);
++    tar.append_data(&mut directory, "app/", std::io::empty())
++        .expect("a directory");
++    for (path, content) in files {
++        let mut header = tar::Header::new_gnu();
++        header.set_size(content.len() as u64);
++        header.set_mode(0o644);
++        tar.append_data(&mut header, path, content.as_bytes())
++            .expect("a file");
++    }
++    Layer::tar(tar.into_inner().expect("a tar"))
++}
++
++/// A layer that empties a directory and fills it anew (`rm -r app; mkdir
++/// app` in one step) says so by an opaque whiteout, `app/.wh..wh..opq`:
++/// nothing the layers under it have in `app` is in the image, and all its
++/// own layer has there is, wherever in the layer the whiteout comes.
++#[test]
++fn a_directory_a_layer_empties_holds_nothing_of_the_layers_under_it() {
++    for whiteout_first in [true, false] {
++        let mut above = vec![("app/new", "new"), ("app/.wh..wh..opq", "")];
++        if whiteout_first {
++            above.reverse();
++        }
++        let (image, digest) = served(
++            a_config(),
++            vec![
++                a_layer_of_app(&[("app/old", "old"), ("app/sub/older", "older")]),
++                a_layer_of_app(&above),
++            ],
++        );
++        let into = tempfile::tempdir().expect("a directory");
++        let path = into.path().join("disk");
++        let mut file = File::create_new(&path).expect("a file");
++        convert(&image, &digest, None, &known(&image), &mut file).expect("converted");
++        drop(file);
++        let listed = std::process::Command::new("debugfs")
++            .args(["-R", "ls -p /app"])
++            .arg(&path)
++            .output()
++            .expect("debugfs");
++        // Each line is /inode/mode/uid/gid/name/size/.
++        let mut names: Vec<String> = String::from_utf8_lossy(&listed.stdout)
++            .lines()
++            .filter_map(|line| line.split('/').nth(5).map(str::to_owned))
++            .filter(|name| !matches!(name.as_str(), "" | "." | ".."))
++            .collect();
++        names.sort();
++        assert_eq!(names, ["new"], "whiteout first: {whiteout_first}");
++    }
++}
++
+ #[test]
+ fn a_layer_that_claims_gzip_and_is_not_gzip_is_not_unpacked_either() {
+     let mut bytes = vec![0x1f, 0x8b];
+-- 
+2.43.0
+

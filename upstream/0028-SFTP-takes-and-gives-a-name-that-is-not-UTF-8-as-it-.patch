@@ -1,0 +1,147 @@
+From b538552bc6434cb9f2958871cdf3c6e3fdddf2f5 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 12:40:22 +0000
+Subject: [PATCH] SFTP takes and gives a name that is not UTF-8 as it is
+
+Names in SFTP version 3 are bytes, as they are in a machine. russh-sftp keeps
+them so only with its feature raw-string, which was off, and the gateway made
+the names it gives lossy itself. So a listed file whose name is not UTF-8
+could not be read, renamed or removed, and one that was sent got another
+name, the same one for two different files, with nothing said.
+---
+ Cargo.toml                      |  2 +-
+ ingress/bin/src/gateway/sftp.rs | 98 ++++++++++++++++++++++++++++++++-
+ 2 files changed, 98 insertions(+), 2 deletions(-)
+
+diff --git a/Cargo.toml b/Cargo.toml
+index 47f8f52d..4ff4b743 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -124,7 +124,7 @@ protox = "0.10"
+ pty-process = { version = "0.5", features = ["async"] }
+ rcgen = "0.14"
+ russh = { version = "0.65", default-features = false, features = ["flate2", "ring", "rsa"] }
+-russh-sftp = "4"
++russh-sftp = { version = "4", features = ["raw-string"] }
+ rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls-no-provider"] }
+ serde = { version = "1", features = ["derive"] }
+diff --git a/ingress/bin/src/gateway/sftp.rs b/ingress/bin/src/gateway/sftp.rs
+index 4d788e2f..1986a62d 100644
+--- a/ingress/bin/src/gateway/sftp.rs
++++ b/ingress/bin/src/gateway/sftp.rs
+@@ -283,7 +283,7 @@ fn home_if_empty(path: SftpString) -> FilePath {
+ }
+ 
+ fn text(bytes: &[u8]) -> SftpString {
+-    SftpString::from(String::from_utf8_lossy(bytes).into_owned())
++    SftpString::from(bytes)
+ }
+ 
+ fn length_of(size: usize) -> u64 {
+@@ -1018,6 +1018,102 @@ mod tests {
+         assert_eq!(sftp.canonicalize(".").await.unwrap().as_bytes(), b"/");
+     }
+ 
++    /// Asks a sftp server for `kind` of `named`, in the protocol's own bytes,
++    /// as a client that keeps names as they are does: the kind of its answer
++    /// and the first string in it, the first name of names.
++    async fn answer_to(
++        server: &mut tokio::io::DuplexStream,
++        kind: u8,
++        named: &[u8],
++    ) -> (u8, Vec<u8>) {
++        const NAMES: u8 = 104;
++        const HANDLE: u8 = 102;
++        const MKDIR: u8 = 14;
++        let mut packet = vec![kind, 0, 0, 0, 7];
++        packet.extend((named.len() as u32).to_be_bytes());
++        packet.extend(named);
++        if kind == MKDIR {
++            packet.extend([0; 4]);
++        }
++        server.write_u32(packet.len() as u32).await.unwrap();
++        server.write_all(&packet).await.unwrap();
++        let mut answer = vec![0; server.read_u32().await.unwrap() as usize];
++        server.read_exact(&mut answer).await.unwrap();
++        let string = match answer[0] {
++            NAMES => &answer[9..],
++            HANDLE => &answer[5..],
++            _ => return (answer[0], answer[5..9].to_vec()),
++        };
++        let length = u32::from_be_bytes(string[..4].try_into().unwrap()) as usize;
++        (answer[0], string[4..4 + length].to_vec())
++    }
++
++    /// A name in a machine is bytes, not always UTF-8, and sftp's are bytes
++    /// too: what a listing, a link and a path's resolving give are the names
++    /// as they are, and what is asked by such a name is done to it alone.
++    #[tokio::test]
++    async fn a_name_that_is_not_utf8_is_taken_and_given_as_it_is() {
++        use std::os::unix::ffi::OsStrExt as _;
++        let root = tempfile::tempdir().unwrap();
++        let at = |name: &[u8]| root.path().join(std::ffi::OsStr::from_bytes(name));
++        std::fs::create_dir(at(b"men\xfc")).unwrap();
++        std::fs::write(at(b"men\xfc/caf\xe9"), b"coffee").unwrap();
++        std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(b"caf\xe9"), at(b"link")).unwrap();
++        let init = Backend::fake(root.path().to_path_buf())
++            .init(&MachineId::from("m"))
++            .files(None);
++        let (mut sftp, server) = tokio::io::duplex(1 << 20);
++        serve(init, server);
++        sftp.write_all(&[0, 0, 0, 5, 1, 0, 0, 0, 3]).await.unwrap();
++        let mut version = vec![0; sftp.read_u32().await.unwrap() as usize];
++        sftp.read_exact(&mut version).await.unwrap();
++
++        let (names, status, ok) = (104, 101, vec![0; 4]);
++        let mut wrong = Vec::new();
++        let mut is = |what: &str, answer: (u8, Vec<u8>), right: (u8, Vec<u8>)| {
++            if answer != right {
++                let said =
++                    |(kind, bytes): &(u8, Vec<u8>)| format!("{kind} {}", bytes.escape_ascii());
++                wrong.push(format!("{what}: {}, not {}", said(&answer), said(&right)));
++            }
++        };
++        let answer = answer_to(&mut sftp, 19, b"/link").await;
++        is("readlink of link", answer, (names, b"caf\xe9".to_vec()));
++        let answer = answer_to(&mut sftp, 16, b"/men\xfc").await;
++        is(
++            "realpath of men\\xfc",
++            answer,
++            (names, b"/men\xfc".to_vec()),
++        );
++        let (_, handle) = answer_to(&mut sftp, 11, b"/men\xfc").await;
++        let answer = answer_to(&mut sftp, 12, &handle).await;
++        is(
++            "the listing of men\\xfc",
++            answer,
++            (names, b"caf\xe9".to_vec()),
++        );
++        let answer = answer_to(&mut sftp, 13, b"/men\xfc/caf\xe9").await;
++        is("remove of men\\xfc/caf\\xe9", answer, (status, ok.clone()));
++        let answer = answer_to(&mut sftp, 14, b"/th\xe9").await;
++        is("mkdir of th\\xe9", answer, (status, ok));
++        if !at(b"th\xe9").is_dir() {
++            let mut made: Vec<_> = std::fs::read_dir(root.path())
++                .unwrap()
++                .map(|entry| {
++                    entry
++                        .unwrap()
++                        .file_name()
++                        .as_bytes()
++                        .escape_ascii()
++                        .to_string()
++                })
++                .collect();
++            made.sort();
++            wrong.push(format!("mkdir of th\\xe9 made no such directory: {made:?}"));
++        }
++        assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
++    }
++
+     /// A file fetched is one file from its opening to its end: a new file
+     /// renamed over its path, or its path removed, between two pieces changes
+     /// nothing of what the pieces come from, nor of what fstat says of it.
+-- 
+2.43.0
+
