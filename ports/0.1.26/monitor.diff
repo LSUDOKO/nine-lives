@@ -4470,7 +4470,7 @@ index 89f731f..e74c59e 100644
  }
  
 diff --git a/worker/vmm/src/vm/vcpu.rs b/worker/vmm/src/vm/vcpu.rs
-index 2e8a2b2..054e084 100644
+index 2e8a2b2..c56e26f 100644
 --- a/worker/vmm/src/vm/vcpu.rs
 +++ b/worker/vmm/src/vm/vcpu.rs
 @@ -34,11 +34,19 @@ struct GateState {
@@ -4532,24 +4532,24 @@ index 2e8a2b2..054e084 100644
 -        Ok(VcpuExit::MmioWrite(address, data)) => buses.memory.write(address, data),
 +        Ok(VcpuExit::IoIn(port, data)) => {
 +            crate::lives::serving(id);
-+            buses.ports.read(u64::from(port);
++            buses.ports.read(u64::from(port), data);
 +            crate::lives::served(id, vcpu.get_kvm_run());
-+        } data),
++        }
 +        Ok(VcpuExit::IoOut(port, data)) => {
 +            crate::lives::serving(id);
-+            buses.ports.write(u64::from(port);
++            buses.ports.write(u64::from(port), data);
 +            crate::lives::served(id, vcpu.get_kvm_run());
-+        } data),
++        }
 +        Ok(VcpuExit::MmioRead(address, data)) => {
 +            crate::lives::serving(id);
-+            buses.memory.read(address;
++            buses.memory.read(address, data);
 +            crate::lives::served(id, vcpu.get_kvm_run());
-+        } data),
++        }
 +        Ok(VcpuExit::MmioWrite(address, data)) => {
 +            crate::lives::serving(id);
-+            buses.memory.write(address;
++            buses.memory.write(address, data);
 +            crate::lives::served(id, vcpu.get_kvm_run());
-+        } data),
++        }
          Ok(VcpuExit::Shutdown) => return Step::Ended(Ending::Reset),
          Ok(VcpuExit::SystemEvent(kind, _)) => {
              return Step::Ended(match kind {
@@ -4972,10 +4972,64 @@ index 1154504..35374ca 100644
          if let Some(queue) = kept {
              let mut queues = vec![queue];
 diff --git a/worker/vmm/src/vm/virtio/transport_tests.rs b/worker/vmm/src/vm/virtio/transport_tests.rs
-index 96302dc..ff78ed1 100644
+index 96302dc..1f6c10f 100644
 --- a/worker/vmm/src/vm/virtio/transport_tests.rs
 +++ b/worker/vmm/src/vm/virtio/transport_tests.rs
-@@ -1546,3 +1546,30 @@ fn a_device_whose_machine_goes_is_ended_and_one_its_driver_resets_is_reset() {
+@@ -64,9 +64,14 @@ struct Taking {
+     mends: Arc<AtomicUsize>,
+     /// What it offers now: nothing, as a block whose link is down.
+     offers: Arc<AtomicU64>,
++    /// Whether it is one that comes later than its machine, as soon as it can.
++    late: bool,
+ }
+ 
+ impl Backend for Taking {
++    fn late(&self) -> bool {
++        self.late && self.failing.load(Ordering::SeqCst)
++    }
+     fn id(&self) -> u16 {
+         2
+     }
+@@ -166,16 +171,25 @@ fn transport_offering(
+     offers: &Arc<AtomicU64>,
+     memory: GuestMemoryMmap,
+ ) -> Transport {
+-    let vm = crate::vm::arch::machine_for_tests();
+-    let routes = Arc::new(Routes::new(Arc::new(vm), Default::default()).expect("routes"));
+-    Transport::new(
++    transport_with(
+         label,
+-        Box::new(Taking {
++        Taking {
+             activated: Arc::clone(activated),
+             failing: Arc::clone(failing),
+             mends: Arc::clone(mends),
+             offers: Arc::clone(offers),
+-        }),
++            late: false,
++        },
++        memory,
++    )
++}
++
++fn transport_with(label: Label, backend: Taking, memory: GuestMemoryMmap) -> Transport {
++    let vm = crate::vm::arch::machine_for_tests();
++    let routes = Arc::new(Routes::new(Arc::new(vm), Default::default()).expect("routes"));
++    Transport::new(
++        label,
++        Box::new(backend),
+         routes,
+         Arc::new(Windows(Vec::new())),
+         memory,
+@@ -801,6 +815,7 @@ fn a_driver_s_start_over_a_running_device_starts_nothing_and_ends_it_with_the_ro
+             failing: Arc::new(AtomicBool::new(false)),
+             mends: Arc::default(),
+             offers: Arc::new(AtomicU64::new(1 << 32)),
++            late: false,
+         }),
+         other,
+     );
+@@ -1546,3 +1561,30 @@ fn a_device_whose_machine_goes_is_ended_and_one_its_driver_resets_is_reset() {
      );
      assert_eq!(resets.load(Ordering::SeqCst), 1, "and resets it no more");
  }
