@@ -38,3 +38,30 @@ class Recovery(unittest.TestCase):
             row["prefault_bytes"] = 0
         with self.assertRaisesRegex(ValueError, "prefault"):
             verify(self.report)
+
+
+class Policy(unittest.TestCase):
+    def test_explicit_machine_and_exclusive_marker(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from benchmarks.prefault import policy
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "vmm.mch_demo.lives"
+            state = dict(machine="mch_demo", life=1)
+            path.write_text(json.dumps(state))
+            with self.assertRaisesRegex(ValueError, "lacks"):
+                policy(root, "mch_demo", "on")
+            path.write_text(json.dumps(dict(state, prefault_bytes=0)))
+            with self.assertRaisesRegex(ValueError, "exact"):
+                policy(root, "demo", "on")
+            for action in ("on", "on", "status"):
+                self.assertTrue(policy(root, "mch_demo", action)["requested"])
+            self.assertFalse(policy(root, "mch_demo", "off")["requested"])
+            marker = path.with_suffix(".prefault")
+            marker.touch()
+            with self.assertRaisesRegex(ValueError, "another"):
+                policy(root, "mch_demo", "off")
+            self.assertTrue(marker.exists())
