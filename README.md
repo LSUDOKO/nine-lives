@@ -197,6 +197,8 @@ On a fresh disposable host meeting the requirements above, install `binutils` fo
 ./try --maintenance
 ```
 
+In the [recorded KVM run](evidence/2026-12-29-maintenance), the same writer advanced from 156 to 189 to 221 consecutive receipts. The VM paused for 12.965 ms on the way to the candidate and 14.012 ms on the way back.
+
 A simulated checkout service records sales in SQLite. The demo installs a stripped copy of the same patched binary, renews just that VM, then switches it back to the original. This exercises a real executable change without claiming compatibility with an arbitrary release. It checks the running executable after each switch.
 
 The [guest probe](prove/guest/receipt_ready.py) opens the ledger read-only and waits for another valid receipt from the same writer. It runs before and after each switch. A database that still answers reads but has stopped writing fails this test. The host also checks the guest boot, writer ID, every receipt and SQLite integrity. The 5 s pause and 10 s readiness cutoffs are test limits. Choose your own limits from measured client timeouts.
