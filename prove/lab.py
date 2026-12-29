@@ -81,9 +81,9 @@ def pair(name, *shape, **size):
     return machine, monitor, asks, address(machine), network
 
 
-def working(name, disk, network, *shape, cpus=2, memory="512M"):
+def working(name, disk, network, *shape, cpus=2, memory="512M", program=here / "guest/server.py"):
     return made("machine", "create", disk, "--name", name, "--cpus", str(cpus), "--memory", memory,
-                "--net", f"eth0={network}", *shape, "--wait", "--", "python3", "-c", (here / "guest/server.py").read_text())
+                "--net", f"eth0={network}", *shape, "--wait", "--", "python3", "-c", program.read_text())
 
 
 def address(machine):
