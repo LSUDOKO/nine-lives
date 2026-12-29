@@ -1,15 +1,16 @@
-From 993bc5d8bdabcac3deabaca2c32aca441d4c0534 Mon Sep 17 00:00:00 2001
+From b130e6d2314c9ea9a80ba75b9a735384ac75f67f Mon Sep 17 00:00:00 2001
 From: Nine Lives <nine-lives@localhost>
 Date: Tue, 29 Dec 2026 12:34:23 +0000
 Subject: [PATCH] Allow guest execution during mapping via offline hotplug
  slots
 
 ---
- worker/vmm/src/lives/heir.rs | 76 ++++++++++++++++++++++++++++++------
- worker/vmm/src/lives/mod.rs  |  2 +-
- worker/vmm/src/vm/mod.rs     |  6 ++-
- worker/vmm/src/vm/vcpu.rs    |  5 +++
- 4 files changed, 74 insertions(+), 15 deletions(-)
+ worker/vmm/src/lives/heir.rs          | 76 ++++++++++++++++++++++-----
+ worker/vmm/src/lives/mod.rs           |  2 +-
+ worker/vmm/src/vm/mod.rs              |  6 ++-
+ worker/vmm/src/vm/vcpu.rs             |  5 ++
+ worker/vmm/src/vm/vcpu_pause_tests.rs |  1 +
+ 5 files changed, 75 insertions(+), 15 deletions(-)
 
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
 index e7828a3..d04ab32 100644
@@ -150,3 +151,11 @@ index 4def31f..b1d8037 100644
 +            let _ = job.join();
 +        }
          for processor in std::mem::take(&mut self.running) {
+diff --git a/worker/vmm/src/vm/vcpu_pause_tests.rs b/worker/vmm/src/vm/vcpu_pause_tests.rs
+index e15b86d..c6fdc0b 100644
+--- a/worker/vmm/src/vm/vcpu_pause_tests.rs
++++ b/worker/vmm/src/vm/vcpu_pause_tests.rs
+@@ -27,2 +27,3 @@ fn processors(gate: &Arc<Gate>, threads: Vec<JoinHandle<()>>) -> Arc<Processors>
+     Arc::new(Processors {
++        warming: Vec::new(),
+         gate: gate.clone(),
