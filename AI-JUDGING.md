@@ -4,7 +4,7 @@
 
 Nine Lives finished **second of 147** in the short screening and **first of 21** in the detailed round. The lead over [As You Were](https://github.com/StephenSook/as-you-were) was **0.11/10**. Claude and DeepSeek tied the two. Gemini gave Nine Lives one extra point across its three marks. The evidence supports a close race. These are unofficial model opinions on public material. Submission status and eligibility are unknown.
 
-[Project gaps](#where-nine-lives-lags) · [LabFork](#labfork-comparison) · [Finalists](#final-round) · [All 147 repositories](#screening) · [Review method](#review-method) · [Finalist comments](#finalist-comments)
+[Follow-up engineering review](docs/review-update.md) · [Project gaps](#where-nine-lives-lags) · [LabFork](#labfork-comparison) · [Finalists](#final-round) · [All 147 repositories](#screening) · [Review method](#review-method) · [Finalist comments](#finalist-comments)
 
 ## Where Nine Lives lags
 

@@ -9,9 +9,9 @@ cd "$(dirname "$0")"
 . tools/release
 
 case "${1:-}" in
-    --offline) exec python3 prove/offline ;;
+    --offline) shift; exec python3 prove/offline "$@" ;;
     "") ;;
-    *) echo "Usage: ./try [--offline]" >&2; exit 2 ;;
+    *) echo "Usage: ./try [--offline [--budget-ms N]]" >&2; exit 2 ;;
 esac
 
 [ -e /dev/kvm ] || { echo "This server has no /dev/kvm: virtax needs it. Run ./try --offline to verify the recorded runs." >&2; exit 1; }

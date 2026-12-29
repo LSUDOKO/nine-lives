@@ -60,6 +60,10 @@ It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs o
 
 [The verifier](prove/offline) reads [the archived JSON](evidence/2026-12-28-moved), checks both failure controls and recomputes timing percentiles from 4,000 events. It also checks the recorded boot, TCP, disk and upgrade verdicts. This checks internal consistency only. [Run the live SQLite experiment](#try-it) to test your own machine.
 
+Try a different latency target with `./try --offline --budget-ms 50`. At the default 100 ms, **51 of 1,000 monitor kills** had a client wait over budget. In **28** of those cases the monitor pause was within budget. The client ran in another VM. Each wait is the longest recorded slow request overlapping the kill through 100 ms after standstill, cut off at the next injection. Keeper-only events are excluded. This counts affected recovery windows, not unique requests. Exceeding the target is diagnostic and does not fail the audit.
+
+The same command now reconciles the [two-VM ledger and both memory trials](evidence/2026-12-29-transfers). It checks receipt order, rollback, balances, guest life transitions, randomization order and paired sweep statistics against the archived reports. It cannot authenticate those reports or reproduce their timings on your hardware.
+
 **For a platform team** running long jobs in disposable sandboxes, a monitor update can mean draining every active session. [Preview a staged update](#a-new-build-of-the-monitor-with-no-draining), measure the pause on one guest and decide whether to continue. [Keep a job attached](#a-command-that-goes-on) through the switch. The host and keeper must survive.
 
 | Time | Look at | What it shows |
