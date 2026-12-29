@@ -1,0 +1,173 @@
+From a8b91daa59bcc81a78ced44c6c109422b72f46e4 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 20:42:20 +0000
+Subject: [PATCH] A name server that says it cannot answer is passed over for
+ the next
+
+A machine's question went to the next name server only when one could not
+be reached or did not answer in time. SERVFAIL, REFUSED and NOTIMP of the
+first were handed to the machine as they came, and the others were never
+asked. They are now passed over, as control does for its own names; that a
+name does not exist is still an answer, and when no name server has one,
+the first that said so is passed back.
+---
+ worker/bin/src/dns.rs | 116 +++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 114 insertions(+), 2 deletions(-)
+
+diff --git a/worker/bin/src/dns.rs b/worker/bin/src/dns.rs
+index 5ef23f42..8f8fff54 100644
+--- a/worker/bin/src/dns.rs
++++ b/worker/bin/src/dns.rs
+@@ -385,12 +385,27 @@ fn unanswered(question: &[u8]) -> Option<Vec<u8>> {
+     }
+ }
+ 
++/// Whether `answer` says only that its name server cannot answer: another may.
++/// That a name does not exist is an answer.
++fn cannot_say(answer: &[u8]) -> bool {
++    Header::from_bytes(answer).is_ok_and(|header| {
++        matches!(
++            header.metadata.response_code,
++            ResponseCode::ServFail | ResponseCode::NotImp | ResponseCode::Refused
++        )
++    })
++}
++
++/// The answer of the first of `upstream` that has one: a name server that is
++/// not reached, or that says it cannot answer, is passed over for the next.
++/// When none has one, the first that said so is passed back.
+ async fn forward(
+     question: &[u8],
+     upstream: &[SocketAddr],
+     transport: Transport,
+ ) -> Option<Vec<u8>> {
+     let id = question.get(..2)?;
++    let mut said = None;
+     for server in upstream {
+         let asked = match transport {
+             Transport::Udp => tokio::time::timeout(UPSTREAM, over_udp(question, id, *server)).await,
+@@ -402,7 +417,11 @@ async fn forward(
+                 if again {
+                     tracing::info!(%server, ?transport, "a name server that could not be asked answers again");
+                 }
+-                return Some(answer);
++                if !cannot_say(&answer) {
++                    return Some(answer);
++                }
++                tracing::debug!(%server, "a name server says it cannot answer");
++                said.get_or_insert(answer);
+             }
+             Ok(Err(error)) => {
+                 let first = failing().insert((*server, transport));
+@@ -418,7 +437,7 @@ async fn forward(
+             Err(_) => tracing::debug!(%server, "a name server did not answer in time"),
+         }
+     }
+-    unanswered(question)
++    said.or_else(|| unanswered(question))
+ }
+ 
+ /// The name servers that could not be asked, by how, since they last
+@@ -1508,6 +1527,99 @@ mod tests {
+         assert_eq!(reply.metadata.response_code, ResponseCode::ServFail);
+     }
+ 
++    /// A name server on loopback that answers every question, over UDP and
++    /// TCP alike, with `code`.
++    async fn answering(
++        code: ResponseCode,
++        transport: Transport,
++    ) -> (SocketAddr, tokio::task::JoinHandle<()>) {
++        let answer = move |asked: &[u8]| {
++            let id = Message::from_vec(asked).unwrap().metadata.id;
++            Message::error_msg(id, OpCode::Query, code)
++                .to_vec()
++                .unwrap()
++        };
++        match transport {
++            Transport::Udp => {
++                let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
++                let at = socket.local_addr().unwrap();
++                let serving = tokio::spawn(async move {
++                    let mut buffer = vec![0; LARGEST];
++                    loop {
++                        let (length, from) = socket.recv_from(&mut buffer).await.unwrap();
++                        socket
++                            .send_to(&answer(&buffer[..length]), from)
++                            .await
++                            .unwrap();
++                    }
++                });
++                (at, serving)
++            }
++            Transport::Tcp => {
++                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++                let at = listener.local_addr().unwrap();
++                let serving = tokio::spawn(async move {
++                    loop {
++                        let (mut stream, _) = listener.accept().await.unwrap();
++                        let length = stream.read_u16().await.unwrap();
++                        let mut asked = vec![0; usize::from(length)];
++                        stream.read_exact(&mut asked).await.unwrap();
++                        let answer = answer(&asked);
++                        let length = u16::try_from(answer.len()).unwrap();
++                        stream.write_all(&length.to_be_bytes()).await.unwrap();
++                        stream.write_all(&answer).await.unwrap();
++                    }
++                });
++                (at, serving)
++            }
++        }
++    }
++
++    /// The code a machine hears when the name servers answer `codes`, in turn.
++    async fn heard(codes: &[ResponseCode], transport: Transport) -> ResponseCode {
++        let mut servers = Vec::new();
++        let mut serving = Vec::new();
++        for code in codes {
++            let (at, task) = answering(*code, transport).await;
++            servers.push(at);
++            serving.push(task);
++        }
++        let asked = question("example.com.", RecordType::A);
++        let reply = forward(&asked, &servers, transport).await.unwrap();
++        for task in serving {
++            task.abort();
++        }
++        let reply = Message::from_vec(&reply).unwrap();
++        assert_eq!(reply.metadata.id, 4242);
++        reply.metadata.response_code
++    }
++
++    #[tokio::test]
++    async fn a_name_server_that_cannot_answer_is_passed_over_for_the_next() {
++        use ResponseCode::{NXDomain, NoError, NotImp, Refused, ServFail};
++        let mut wrong = Vec::new();
++        for transport in [Transport::Udp, Transport::Tcp] {
++            for (codes, wanted) in [
++                (vec![ServFail, NoError], NoError),
++                (vec![Refused, NoError], NoError),
++                (vec![NotImp, NoError], NoError),
++                (vec![ServFail, NXDomain], NXDomain),
++                // An answer that a name does not exist is an answer.
++                (vec![NXDomain, NoError], NXDomain),
++                // None can answer: the machine hears what the first said.
++                (vec![Refused, ServFail], Refused),
++            ] {
++                let heard = heard(&codes, transport).await;
++                if heard != wanted {
++                    wrong.push(format!(
++                        "{transport:?} {codes:?}: heard {heard:?}, not {wanted:?}"
++                    ));
++                }
++            }
++        }
++        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
++    }
++
+     /// The names listen again at once where a worker before this one closed
+     /// a connection over TCP: the closed connection's TIME_WAIT on the port
+     /// does not keep the listener off it for its minute.
+-- 
+2.43.0
+

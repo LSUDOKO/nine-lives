@@ -1,0 +1,237 @@
+From 1b512272d83856a80071c95fbc606642de3b333c Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 20:42:19 +0000
+Subject: [PATCH] A file of the longest name is read into a file and told to a
+ machine
+
+vx writes what it reads beside the file it saves, and init a file it is
+told beside its place, under the file's own name with more on both ends.
+A name the file system takes was then too long, and the file was not
+written. vx's part file is now not named after its target, and init puts
+a digest in the place of the end of a name that is too long to add to.
+---
+ cli/src/files.rs             | 27 +++++++++++++--------
+ cli/tests/machine.rs         | 46 ++++++++++++++++++++++++++++++++++++
+ guest/init/src/machine.rs    |  4 +---
+ guest/init/src/told.rs       | 46 ++++++++++++++++++++++++++++--------
+ guest/init/src/told/tests.rs | 39 ++++++++++++++++++++++++++++++
+ 5 files changed, 139 insertions(+), 23 deletions(-)
+
+diff --git a/cli/src/files.rs b/cli/src/files.rs
+index f04a1b9b..e3abd678 100644
+--- a/cli/src/files.rs
++++ b/cli/src/files.rs
+@@ -477,16 +477,23 @@ impl Read {
+ 
+     /// A part file beside `target`, renamed over it once all has come.
+     async fn beside(&self, target: PathBuf) -> Result<Saving, Failure> {
+-        let mut part_name = OsString::from(".");
+-        part_name.push(target.file_name().unwrap_or(OsStr::new("vx")));
+-        part_name.push(format!(".vx-{}", std::process::id()));
+-        let part = target.with_file_name(part_name);
+-        let file = tokio::fs::OpenOptions::new()
+-            .write(true)
+-            .create_new(true)
+-            .open(&part)
+-            .await
+-            .map_err(|error| unreadable_here(&target, &error))?;
++        // Not named after the target: with anything more, the longest name is
++        // one no file system takes. Another vx, in a container of its own, may
++        // have the same process number: the next name that is free is taken.
++        let mut nth = 0_u32;
++        let (part, file) = loop {
++            let part = target.with_file_name(format!(".vx-{}-{nth}", std::process::id()));
++            match tokio::fs::OpenOptions::new()
++                .write(true)
++                .create_new(true)
++                .open(&part)
++                .await
++            {
++                Ok(file) => break (part, file),
++                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => nth += 1,
++                Err(error) => return Err(unreadable_here(&target, &error)),
++            }
++        };
+         Ok(Saving {
+             target,
+             part: Some(part),
+diff --git a/cli/tests/machine.rs b/cli/tests/machine.rs
+index b55604af..18ea24c4 100644
+--- a/cli/tests/machine.rs
++++ b/cli/tests/machine.rs
+@@ -1587,6 +1587,52 @@ async fn fs_reads_lists_and_saves() {
+     );
+ }
+ 
++/// Any name this computer's file system takes is saved under, up to the longest: the file the bytes come to first has a
++/// name the file system takes too.
++#[cfg(unix)]
++#[tokio::test(flavor = "multi_thread")]
++async fn fs_read_saves_a_file_of_the_longest_name() {
++    let api = serve(99).await;
++    let directory = home("longest-names");
++    let _ = std::fs::remove_dir_all(&directory);
++    std::fs::create_dir_all(&directory).unwrap();
++    for name in ["a".repeat(240), "\u{8b70}".repeat(85), "a".repeat(255)] {
++        // The file system itself takes the name.
++        let saved = directory.join(&name);
++        std::fs::write(&saved, b"").unwrap();
++        std::fs::remove_file(&saved).unwrap();
++        for to in [&saved, &directory] {
++            let output = vx(
++                api,
++                &[
++                    "machine",
++                    "fs",
++                    "read",
++                    "m-1",
++                    &format!("named:{name}"),
++                    "--output",
++                    to.to_str().unwrap(),
++                ],
++                b"",
++            )
++            .await;
++            assert_eq!(
++                output.status.code(),
++                Some(0),
++                "a name of {} bytes: {}",
++                name.len(),
++                text(&output.stderr)
++            );
++            let left: Vec<_> = std::fs::read_dir(&directory)
++                .unwrap()
++                .map(|entry| entry.unwrap().file_name())
++                .collect();
++            assert_eq!(left, vec![std::ffi::OsString::from(&name)]);
++            std::fs::remove_file(&saved).unwrap();
++        }
++    }
++}
++
+ /// A file read into a directory is named by one plain name of the machine's; any other name is refused, named, and
+ /// nothing is written.
+ #[tokio::test(flavor = "multi_thread")]
+diff --git a/guest/init/src/machine.rs b/guest/init/src/machine.rs
+index 94425fae..9f801288 100644
+--- a/guest/init/src/machine.rs
++++ b/guest/init/src/machine.rs
+@@ -942,9 +942,7 @@ fn stage_file_whole(
+     let directory = crate::way::directory(&top, parent)?;
+     refuse(&directory, name)?;
+     let mode = file.mode.unwrap_or(0o644);
+-    let mut staged = b".".to_vec();
+-    staged.extend_from_slice(name);
+-    staged.extend_from_slice(format!(".virtax-{}", std::process::id()).as_bytes());
++    let staged = crate::told::staged_name(name, std::process::id());
+     let _ = nix::unistd::unlinkat(
+         &directory,
+         staged.as_slice(),
+diff --git a/guest/init/src/told.rs b/guest/init/src/told.rs
+index b9499b3b..51f28ca5 100644
+--- a/guest/init/src/told.rs
++++ b/guest/init/src/told.rs
+@@ -749,17 +749,43 @@ pub fn synced(directory: &OwnedFd) -> io::Result<()> {
+     Ok(nix::unistd::fsync(&opened)?)
+ }
+ 
+-/// Whether `entry` is a name init stages `name` under: `.<name>.virtax-<n>`,
+-/// for the process number `n` of the init that wrote it.
++/// The longest name a file system takes, in bytes.
++const LONGEST_NAME: usize = 255;
++
++/// The name init numbered `number` stages `name` under:
++/// `.<name>.virtax-<number>`, or, where that would be too long for a name,
++/// one with a digest of the name in the place of its end. A name that is
++/// itself too long stays so: it is refused as it is staged, before anything
++/// is put in place.
++pub(crate) fn staged_name(name: &[u8], number: u32) -> Vec<u8> {
++    let number = number.to_string();
++    let whole = [&staged_whole(name)[..], number.as_bytes()].concat();
++    if whole.len() <= LONGEST_NAME || name.len() > LONGEST_NAME {
++        return whole;
++    }
++    [&staged_cut(name)[..], number.as_bytes()].concat()
++}
++
++fn staged_whole(name: &[u8]) -> Vec<u8> {
++    [b".", name, b".virtax-"].concat()
++}
++
++fn staged_cut(name: &[u8]) -> Vec<u8> {
++    let mut cut = [b".", &name[..name.len().min(200)], b"-"].concat();
++    for byte in &digest(name)[..8] {
++        cut.extend_from_slice(format!("{byte:02x}").as_bytes());
++    }
++    cut.extend_from_slice(b".virtax-");
++    cut
++}
++
++/// Whether `entry` is a name init stages `name` under ([`staged_name`]), for
++/// the process number of the init that wrote it.
+ fn staged_for(entry: &[u8], name: &[u8]) -> bool {
+-    let Some(rest) = entry
+-        .strip_prefix(b".")
+-        .and_then(|rest| rest.strip_prefix(name))
+-    else {
+-        return false;
+-    };
+-    rest.strip_prefix(b".virtax-")
+-        .is_some_and(|number| !number.is_empty() && number.iter().all(u8::is_ascii_digit))
++    [staged_whole(name), staged_cut(name)]
++        .iter()
++        .filter_map(|start| entry.strip_prefix(&start[..]))
++        .any(|number| !number.is_empty() && number.iter().all(u8::is_ascii_digit))
+ }
+ 
+ /// Removes every staged copy of each of `names` in `directory`, by init's
+diff --git a/guest/init/src/told/tests.rs b/guest/init/src/told/tests.rs
+index 723e6bca..edcec3cc 100644
+--- a/guest/init/src/told/tests.rs
++++ b/guest/init/src/told/tests.rs
+@@ -1011,3 +1011,42 @@ fn a_file_put_in_the_place_of_init_s_after_its_status_is_left_unread() {
+         "none of what was put there is read"
+     );
+ }
++
++/// A file has any name the machine's file system takes, up to the longest;
++/// two that differ only at their end are two files, and what a stop left of
++/// one goes at the next telling.
++#[test]
++fn a_file_of_the_longest_name_is_written() {
++    let root = tempfile::tempdir().unwrap();
++    let etc = at(root.path(), "/etc");
++    std::fs::create_dir_all(&etc).unwrap();
++    let start = "a".repeat(254);
++    let (one, other) = (format!("{start}1"), format!("{start}2"));
++    // The file system itself takes the names.
++    std::fs::write(etc.join(&one), b"").unwrap();
++    std::fs::remove_file(etc.join(&one)).unwrap();
++    let told = [
++        file(&format!("/etc/{one}"), b"VAL_1"),
++        file(&format!("/etc/{other}"), b"VAL_2"),
++        file("/etc/short", b"VAL_3"),
++    ];
++    tell(root.path(), &told, &[]).unwrap();
++    assert_eq!(names(&etc), [one.as_str(), other.as_str(), "short"]);
++    assert_eq!(std::fs::read(etc.join(&one)).unwrap(), b"VAL_1");
++    assert_eq!(std::fs::read(etc.join(&other)).unwrap(), b"VAL_2");
++    // One longer is no name: refused before anything is put in place.
++    let longer = [
++        file("/etc/other", b"VAL_4"),
++        file(&format!("/etc/{one}1"), b"VAL_5"),
++    ];
++    tell(root.path(), &longer, &[]).unwrap_err();
++    assert_eq!(names(&etc), [one.as_str(), other.as_str(), "short"]);
++    // As a forced stop leaves it: a copy under its staged name.
++    let durable = crate::machine::Durable::Later;
++    std::mem::forget(
++        crate::machine::stage_file(root.path(), &told[0], |_, _| Ok(()), durable).unwrap(),
++    );
++    assert_eq!(names(&etc).len(), 4);
++    tell(root.path(), &[], &[]).unwrap();
++    assert!(names(&etc).is_empty());
++}
+-- 
+2.43.0
+

@@ -1,0 +1,21 @@
+# virtax main at 8b14ca6b, as it is
+
+$ cargo test -q -p virtax-cli --test machine fs_read_saves_a_file_of_the_longest_name
+running 1 test
+fs_read_saves_a_file_of_the_longest_name --- FAILED
+---- fs_read_saves_a_file_of_the_longest_name stdout ----
+thread 'fs_read_saves_a_file_of_the_longest_name' (8240) panicked at cli/tests/machine.rs:1619:13:
+assertion `left == right` failed: a name of 255 bytes: error: the file here cannot be used: File name too long (os error 36)
+  file: /tmp/vx-machine-longest-names-8239/議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議議
+  left: Some(7)
+ right: Some(0)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 54 filtered out; finished in 0.13s
+
+$ cargo test -q -p virtax-init --lib a_file_of_the_longest_name_is_written
+running 1 test
+told::tests::a_file_of_the_longest_name_is_written --- FAILED
+---- told::tests::a_file_of_the_longest_name_is_written stdout ----
+thread 'told::tests::a_file_of_the_longest_name_is_written' (8365) panicked at guest/init/src/told/tests.rs:1033:35:
+called `Result::unwrap()` on an `Err` value: Custom { kind: InvalidFilename, error: "the file /etc/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1 is not written: File name too long (os error 36)" }
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 335 filtered out; finished in 0.00s
+

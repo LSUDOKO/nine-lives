@@ -1,0 +1,34 @@
+# virtax main at 8b14ca6b, as it is
+
+# what glibc does: two name servers in /etc/resolv.conf, the second knows the name (evidence/found/next-name-server.py)
+# 127.0.0.2 answers SERVFAIL
+$ getent hosts example.com
+192.0.2.7       example.com
+exit 0
+# 127.0.0.2 answers REFUSED
+$ getent hosts example.com
+192.0.2.7       example.com
+exit 0
+# 127.0.0.2 answers NOTIMP
+$ getent hosts example.com
+192.0.2.7       example.com
+exit 0
+# 127.0.0.2 answers NXDOMAIN
+$ getent hosts example.com
+exit 2
+
+$ cargo test -q -p virtax-worker --bins a_name_server_that_cannot_answer_is_passed_over_for_the_next
+running 1 test
+dns::tests::a_name_server_that_cannot_answer_is_passed_over_for_the_next --- FAILED
+---- dns::tests::a_name_server_that_cannot_answer_is_passed_over_for_the_next stdout ----
+thread 'dns::tests::a_name_server_that_cannot_answer_is_passed_over_for_the_next' (9239) panicked at worker/bin/src/dns.rs:1601:9:
+Udp [ServFail, NoError]: heard ServFail, not NoError
+Udp [Refused, NoError]: heard Refused, not NoError
+Udp [NotImp, NoError]: heard NotImp, not NoError
+Udp [ServFail, NXDomain]: heard ServFail, not NXDomain
+Tcp [ServFail, NoError]: heard ServFail, not NoError
+Tcp [Refused, NoError]: heard Refused, not NoError
+Tcp [NotImp, NoError]: heard NotImp, not NoError
+Tcp [ServFail, NXDomain]: heard ServFail, not NXDomain
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1262 filtered out; finished in 0.00s
+
