@@ -46,6 +46,8 @@ It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs o
 
 ## For judges
 
+**Can one monitor start a database transaction and another finish it?** [The two-VM experiment](docs/transactions.md) holds a SQLite transfer halfway through, then changes the monitor. A client on another guest checks both balances, every receipt and an explicit rollback on one TCP connection. [Guest code](prove/guest/ledger.py) · [Host orchestration](prove/transactions)
+
 **[Watch the terminal demo](docs/media/demo.mp4)** (1m 53s). Compare a stock failure with two recoveries, then watch a shell job finish and five machines switch builds under load.
 
 **Check the results on a laptop** with Python 3 and Bash. From the checkout, run:

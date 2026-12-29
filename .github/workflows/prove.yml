@@ -231,3 +231,20 @@ jobs:
         with: { name: virtax-vmm, path: out }
       - run: chmod +x out/virtax-vmm
       - run: ./try
+  transactions:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm
+      - run: tools/one-server
+      - run: sudo ./ninelives install out/virtax-vmm && strip -o out/virtax-vmm.new out/virtax-vmm && sleep 3
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/transactions out/virtax-vmm.new out/virtax-vmm
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: transactions, path: transactions.json }
