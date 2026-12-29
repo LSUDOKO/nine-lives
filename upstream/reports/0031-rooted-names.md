@@ -35,7 +35,7 @@ I expected the files that `docker run` shows. #2149 was about directories writte
 ### What I ran, and what not
 
 - A test of the merge with layers that write from the root over ones that do not, and the other way round: a file replaced, one removed, and a directory made opaque.
-- The ko image, and the two above, built by Docker 29.10.2 with BuildKit on overlay2. Their layers were served by the tests' own registry and turned into a disk by `convert`.
+- The ko image, and the two above that Docker 29.10.2 built on it with BuildKit on overlay2. Their layers were served by the tests' own registry and turned into a disk by `convert`.
 
 I read the disks with `debugfs`. No machine was started from one. The files of a guest service's image come through the same merge; I did not try those. The test binary ran in a network of its own with a private address, for in this container's own network the tests' registry did not answer.
 

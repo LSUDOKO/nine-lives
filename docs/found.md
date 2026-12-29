@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-31 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading) and [two more](#two-more-found-by-reading) that came from reading its code.
+33 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading) and [two more](#two-more-in-how-an-images-layers-are-merged) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -148,3 +148,12 @@ In virtax 0.1.26, and on `main` at 8b6ae71f. Each has a test that fails on virta
 | --- | --- | --- | --- |
 | SFTP through a gateway changes names that are not UTF-8: scp makes one file of two and says nothing, and cannot fetch what it lists | [before](../evidence/found/sftp-names-before.txt), [after](../evidence/found/sftp-names-after.txt), [picture](media/found/found-sftp-names.png) | [0028](../upstream/0028-SFTP-takes-and-gives-a-name-that-is-not-UTF-8-as-it-.patch) | [#3022](https://github.com/boxd-sh/virtax/issues/3022) |
 | A directory that an image's layer removes and makes again keeps the old files on the machine's disk: opaque whiteouts are not kept to | [before](../evidence/found/opaque-layer-before.txt), [after](../evidence/found/opaque-layer-after.txt), [picture](media/found/found-opaque-layer.png) | [0029](../upstream/0029-A-directory-an-image-s-layer-empties-holds-nothing-o.patch) | [#3023](https://github.com/boxd-sh/virtax/issues/3023) |
+
+## Two more, in how an image's layers are merged
+
+In virtax 0.1.26, and on `main` at 7fe5cd00. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container without KVM. No machine was started from the disks, and each report says what was not tried.
+
+| The fault | The runs | The mend | The report |
+| --- | --- | --- | --- |
+| A file with two names in an image loses its content on the machine's disk when a later layer removes or replaces one of them | [before](../evidence/found/kept-links-before.txt), [after](../evidence/found/kept-links-after.txt), [picture](media/found/found-kept-links.png) | [0030](../upstream/0030-A-hard-link-keeps-its-file-when-a-later-layer-takes-.patch) | [#3046](https://github.com/boxd-sh/virtax/issues/3046) |
+| An image that replaces a file of a ko image gets no disk, and one that removes a file gets it back: "/app/x" and "app/x" are two files to the layer merge | [before](../evidence/found/rooted-names-before.txt), [after](../evidence/found/rooted-names-after.txt), [picture](media/found/found-rooted-names.png) | [0031](../upstream/0031-A-name-an-image-s-layer-writes-from-the-root-is-the-.patch) | [#3047](https://github.com/boxd-sh/virtax/issues/3047) |
