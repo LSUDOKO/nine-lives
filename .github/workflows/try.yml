@@ -2,10 +2,10 @@
 name: try
 on:
   pull_request:
-    paths: [try, prove/receipts.py, .github/workflows/try.yml]
+    paths: [try, prove/receipts.py, prove/guest/receipt_ready.py, .github/workflows/try.yml]
   push:
     branches: [main]
-    paths: [try, prove/receipts.py, ninelives, .github/workflows/try.yml]
+    paths: [try, prove/receipts.py, prove/guest/receipt_ready.py, ninelives, .github/workflows/try.yml]
   workflow_dispatch:
   workflow_run: { workflows: [release], types: [completed] }
 permissions:
@@ -15,6 +15,17 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: ./try
       - run: sudo ./ninelives status && sudo ./ninelives undo
+
+  maintenance:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./try --maintenance 2>&1 | tee maintenance.txt
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: maintenance, path: maintenance.txt }
