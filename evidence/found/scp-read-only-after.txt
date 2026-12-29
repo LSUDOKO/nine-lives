@@ -1,4 +1,4 @@
-# The same with the mend
+# The same with both mends of scp.rs, 0026 and 0027
 # The test binary of virtax-ingress, run as the user nobody
 $ virtax_ingress a_directory_that_is_not_writable
 running 1 test

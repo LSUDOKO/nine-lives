@@ -1,4 +1,4 @@
-From 09894fbeffec9797a9772d066b6a8ed1ebf39dd8 Mon Sep 17 00:00:00 2001
+From fc9d43491228c9bf563507e08420b42197ff0bb3 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 10:28:49 +0000
 Subject: [PATCH 27/27] A gateway gives a directory received by scp its mode

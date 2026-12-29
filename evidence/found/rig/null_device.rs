@@ -3,7 +3,7 @@
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs root"]
 async fn rig_null_device() {
-    let api = serve(85).await;
+    let api = serve(86).await;
     let directory = home("null-device");
     std::fs::create_dir_all(&directory).unwrap();
     let null = directory.join("null");

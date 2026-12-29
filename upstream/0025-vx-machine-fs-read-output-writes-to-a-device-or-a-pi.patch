@@ -1,19 +1,19 @@
-From e0b13767573123d5db7511f48756353e83cfc1f3 Mon Sep 17 00:00:00 2001
+From 9559e2114032d8d57365f35840467925e7a97196 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 10:28:49 +0000
 Subject: [PATCH 25/27] vx machine fs read --output writes to a device or a
  pipe, and does not replace it
 
 ---
- cli/src/files.rs     | 73 +++++++++++++++++++++++++++++++++-----------
- cli/tests/machine.rs | 39 +++++++++++++++++++++++
- 2 files changed, 95 insertions(+), 17 deletions(-)
+ cli/src/files.rs     | 83 +++++++++++++++++++++++++++++++++++---------
+ cli/tests/machine.rs | 49 ++++++++++++++++++++++++++
+ 2 files changed, 115 insertions(+), 17 deletions(-)
 
 diff --git a/cli/src/files.rs b/cli/src/files.rs
-index 0004bbef..f68252fd 100644
+index 0004bbef..e477ba77 100644
 --- a/cli/src/files.rs
 +++ b/cli/src/files.rs
-@@ -210,10 +210,28 @@ impl Received {
+@@ -210,10 +210,42 @@ impl Received {
  
  struct Saving {
      target: PathBuf,
@@ -31,19 +31,33 @@ index 0004bbef..f68252fd 100644
 +        }
 +    }
 +
-+    async fn finished(&mut self) -> std::io::Result<()> {
-+        let Some(part) = &self.part else {
-+            return self.file.flush().await;
++    async fn finished(self) -> Result<(), Failure> {
++        let Self {
++            target,
++            part,
++            mut file,
++        } = self;
++        let Some(part) = part else {
++            let flushed = file.flush().await;
++            return flushed.map_err(|error| unreadable_here(&target, &error));
 +        };
-+        self.file.sync_all().await?;
-+        tokio::fs::rename(part, &self.target).await
++        let named = async {
++            file.sync_all().await?;
++            drop(file);
++            tokio::fs::rename(&part, &target).await
++        };
++        if let Err(error) = named.await {
++            let _ = tokio::fs::remove_file(&part).await;
++            return Err(unreadable_here(&target, &error));
++        }
++        Ok(())
 +    }
 +}
 +
  impl Read {
      pub async fn run(self, cx: &mut Cx) -> Ran {
          let request = api::ReadRequest {
-@@ -235,7 +253,7 @@ impl Read {
+@@ -235,7 +267,7 @@ impl Read {
                  answer = answers.message() => answer,
                  _ = interrupt.recv() => {
                      if let Some(saving) = saving {
@@ -52,7 +66,7 @@ index 0004bbef..f68252fd 100644
                      }
                      return Ok(INTERRUPTED);
                  }
-@@ -245,7 +263,7 @@ impl Read {
+@@ -245,7 +277,7 @@ impl Read {
                  Ok(None) => break,
                  Err(status) => {
                      if let Some(saving) = saving {
@@ -61,7 +75,7 @@ index 0004bbef..f68252fd 100644
                      }
                      return Err(status.into());
                  }
-@@ -268,8 +286,11 @@ impl Read {
+@@ -268,8 +300,11 @@ impl Read {
                              if let Some(open) = saving.as_mut()
                                  && let Err(error) = open.file.write_all(&bytes).await
                              {
@@ -75,13 +89,7 @@ index 0004bbef..f68252fd 100644
                              }
                              progress
                                  .moved(received.arrived, received.total(self.offset, self.length));
-@@ -284,23 +305,18 @@ impl Read {
-             received.whole()?;
-             return Ok(0);
-         };
--        let saving = match saving {
-+        let mut saving = match saving {
-             Some(saving) => saving,
+@@ -289,19 +324,10 @@ impl Read {
              None => self.open(to, &received).await?,
          };
          if let Err(failure) = received.whole() {
@@ -98,14 +106,12 @@ index 0004bbef..f68252fd 100644
 -        if let Err(error) = finished.await {
 -            let _ = tokio::fs::remove_file(&part).await;
 -            return Err(unreadable_here(&target, &error));
-+        if let Err(error) = saving.finished().await {
-+            let failure = unreadable_here(&saving.target, &error);
-+            saving.dropped().await;
-+            return Err(failure);
-         }
+-        }
++        saving.finished().await?;
          drop(progress);
          let shown_to = to.display().to_string();
-@@ -350,6 +366,25 @@ impl Read {
+         let view = View::Text(format!(
+@@ -350,6 +376,25 @@ impl Read {
          } else {
              to.to_path_buf()
          };
@@ -131,7 +137,7 @@ index 0004bbef..f68252fd 100644
          let mut part_name = OsString::from(".");
          part_name.push(target.file_name().unwrap_or(OsStr::new("vx")));
          part_name.push(format!(".vx-{}", std::process::id()));
-@@ -360,7 +395,11 @@ impl Read {
+@@ -360,7 +405,11 @@ impl Read {
              .open(&part)
              .await
              .map_err(|error| unreadable_here(&target, &error))?;
@@ -145,10 +151,10 @@ index 0004bbef..f68252fd 100644
  }
  
 diff --git a/cli/tests/machine.rs b/cli/tests/machine.rs
-index 153e8b8f..04e36047 100644
+index 153e8b8f..e3e894a6 100644
 --- a/cli/tests/machine.rs
 +++ b/cli/tests/machine.rs
-@@ -1413,6 +1413,45 @@ async fn fs_reads_lists_and_saves() {
+@@ -1413,6 +1413,55 @@ async fn fs_reads_lists_and_saves() {
      );
  }
  
@@ -156,11 +162,11 @@ index 153e8b8f..04e36047 100644
 +/// program of this computer.
 +#[cfg(target_os = "linux")]
 +#[tokio::test(flavor = "multi_thread")]
-+async fn a_file_read_into_a_pipe_or_through_a_link_leaves_both_in_place() {
++async fn a_file_read_into_a_pipe_leaves_it_a_pipe() {
 +    use std::io::Read as _;
 +    use std::os::unix::fs::FileTypeExt as _;
 +    let api = serve(84).await;
-+    let directory = home("not-replaced");
++    let directory = home("into-a-pipe");
 +    std::fs::create_dir_all(&directory).unwrap();
 +    let pipe = directory.join("pipe");
 +    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
@@ -171,24 +177,34 @@ index 153e8b8f..04e36047 100644
 +        .write(true)
 +        .open(&pipe)
 +        .unwrap();
-+    let file = directory.join("file");
-+    std::fs::write(&file, b"before").unwrap();
-+    let link = directory.join("link");
-+    std::os::unix::fs::symlink("file", &link).unwrap();
-+    for to in [&pipe, &link] {
-+        let to = to.to_str().unwrap();
-+        let arguments = ["machine", "fs", "read", "m-1", "hello.txt", "--output", to];
-+        let output = vx(api, &arguments, b"").await;
-+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-+    }
++    let to = pipe.to_str().unwrap();
++    let arguments = ["machine", "fs", "read", "m-1", "hello.txt", "--output", to];
++    let output = vx(api, &arguments, b"").await;
++    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
 +    let kind = std::fs::symlink_metadata(&pipe).unwrap().file_type();
 +    assert!(kind.is_fifo(), "the pipe was replaced: {kind:?}");
 +    let mut arrived = [0; 11];
 +    held.read_exact(&mut arrived).unwrap();
 +    assert_eq!(&arrived, b"hello world");
-+    let kind = std::fs::symlink_metadata(&link).unwrap().file_type();
-+    assert!(kind.is_symlink(), "the link was replaced: {kind:?}");
-+    assert_eq!(std::fs::read(&file).unwrap(), b"hello world");
++}
++
++/// A file read through a link is the file behind it, and the link stays.
++#[cfg(unix)]
++#[tokio::test(flavor = "multi_thread")]
++async fn a_file_read_through_a_link_leaves_the_link() {
++    let api = serve(85).await;
++    let directory = home("through-a-link");
++    std::fs::create_dir_all(&directory).unwrap();
++    let (file, link) = (directory.join("file"), directory.join("link"));
++    std::fs::write(&file, b"before").unwrap();
++    std::os::unix::fs::symlink("file", &link).unwrap();
++    let to = link.to_str().unwrap();
++    let arguments = ["machine", "fs", "read", "m-1", "hello.txt", "--output", to];
++    let output = vx(api, &arguments, b"").await;
++    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
++    let still = std::fs::symlink_metadata(&link).unwrap().is_symlink();
++    let behind = std::fs::read_to_string(&file).unwrap();
++    assert_eq!((still, behind.as_str()), (true, "hello world"));
 +}
 +
  /// A file read into a directory is named by one plain name of the machine's; any other name is refused, named, and

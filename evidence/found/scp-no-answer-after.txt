@@ -1,4 +1,4 @@
-# The same with the mend
+# The same with both mends of scp.rs, 0026 and 0027
 # The test binary of virtax-ingress, run as the user nobody
 $ virtax_ingress a_file_the_client_could_not
 running 1 test
