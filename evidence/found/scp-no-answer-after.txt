@@ -1,0 +1,22 @@
+# The same with the mend
+# The test binary of virtax-ingress, run as the user nobody
+$ virtax_ingress a_file_the_client_could_not
+running 1 test
+test gateway::scp::tests::a_file_the_client_could_not_read_whole_is_answered_and_the_next_is_received ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 157 filtered out; finished in 0.01s
+
+# OpenSSH 9.6p1's own scp, with rig/real_scp.rs in the place of ssh and the gateway
+$ scp -O -r /sys/class/net/lo/address next.txt m:/in/
+running 1 test
+the gateway is asked: scp -r -d -t /in/
+/sys/class/net/lo/address: Broken pipe
+scp ended: exit status: 1
+/tmp/rigovcr/.tmpxApYW4/in:
+total 8
+-r--r--r-- 1 root root 4096 Dec 29 10:39 address
+-rw-r--r-- 1 root root    3 Dec 29 10:39 next.txt
+
+test gateway::scp::tests::rig_real_scp ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 157 filtered out; finished in 0.01s

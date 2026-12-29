@@ -1,0 +1,78 @@
+From 413b9ee34242870f744eb4554d1e4cbdcfc48c05 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 10:28:49 +0000
+Subject: [PATCH 24/27] A byte in /etc/passwd that is not UTF-8 hides no user
+ of the machine
+
+---
+ guest/init/src/users.rs | 31 +++++++++++++++++++++++--------
+ 1 file changed, 23 insertions(+), 8 deletions(-)
+
+diff --git a/guest/init/src/users.rs b/guest/init/src/users.rs
+index 9aba303e..2c7b7745 100644
+--- a/guest/init/src/users.rs
++++ b/guest/init/src/users.rs
+@@ -15,15 +15,14 @@ pub struct User {
+ pub struct NoSuchUser(pub String);
+ 
+ pub fn find(root: &Path, user: Option<&str>) -> Result<User, NoSuchUser> {
+-    let passwd = std::fs::read_to_string(root.join("etc/passwd")).unwrap_or_default();
+-    let group = std::fs::read_to_string(root.join("etc/group")).unwrap_or_default();
++    let passwd = std::fs::read(root.join("etc/passwd")).unwrap_or_default();
++    let group = std::fs::read(root.join("etc/group")).unwrap_or_default();
+     resolve(&passwd, &group, user)
+ }
+ 
+-pub fn resolve(passwd: &str, group: &str, user: Option<&str>) -> Result<User, NoSuchUser> {
++pub fn resolve(passwd: &[u8], group: &[u8], user: Option<&str>) -> Result<User, NoSuchUser> {
+     let written = user.unwrap_or("0");
+-    let user =
+-        files::from_tables(passwd.as_bytes(), group.as_bytes(), written).map_err(NoSuchUser)?;
++    let user = files::from_tables(passwd, group, written).map_err(NoSuchUser)?;
+     Ok(User {
+         name: user.name,
+         identity: Identity {
+@@ -39,8 +38,8 @@ pub fn resolve(passwd: &str, group: &str, user: Option<&str>) -> Result<User, No
+ mod tests {
+     use super::*;
+ 
+-    const PASSWD: &str = "root:x:0:0:root:/root:/bin/bash\nada:x:1000:1000::/home/ada:/bin/sh\n";
+-    const GROUP: &str = "root:x:0:\nada:x:1000:\ndocker:x:998:ada\n";
++    const PASSWD: &[u8] = b"root:x:0:0:root:/root:/bin/bash\nada:x:1000:1000::/home/ada:/bin/sh\n";
++    const GROUP: &[u8] = b"root:x:0:\nada:x:1000:\ndocker:x:998:ada\n";
+ 
+     #[test]
+     fn no_user_is_root() {
+@@ -70,7 +69,7 @@ mod tests {
+         assert_eq!(user.identity.groups, vec![4242]);
+         assert_eq!(user.home, PathBuf::from("/"));
+         assert_eq!(user.name, "4242");
+-        let user = resolve("", "", None).unwrap();
++        let user = resolve(b"", b"", None).unwrap();
+         assert_eq!((user.identity.uid, user.home), (0, PathBuf::from("/")));
+     }
+ 
+@@ -85,4 +84,20 @@ mod tests {
+             Some(NoSuchUser("ada:nobody".into()))
+         );
+     }
++
++    /// A name written in Latin-1, as an old system's /etc/passwd has them.
++    #[test]
++    fn a_byte_that_is_not_utf_8_in_the_tables_hides_no_user() {
++        let root = tempfile::tempdir().unwrap();
++        std::fs::create_dir(root.path().join("etc")).unwrap();
++        std::fs::write(
++            root.path().join("etc/passwd"),
++            b"root:x:0:0:root:/root:/bin/bash\njose:x:1001:1001:Jos\xe9:/home/jose:/bin/sh\nada:x:1000:1000::/home/ada:/bin/sh\n",
++        )
++        .unwrap();
++        std::fs::write(root.path().join("etc/group"), GROUP).unwrap();
++        let root_home = find(root.path(), None).unwrap().home;
++        let ada = find(root.path(), Some("ada")).map(|user| user.identity.uid);
++        assert_eq!((root_home, ada), (PathBuf::from("/root"), Ok(1000)));
++    }
+ }
+-- 
+2.43.0
+

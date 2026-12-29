@@ -1,0 +1,17 @@
+# The same with the mend
+# rig_null_device is rig/null_device.rs: a null device made for it stands for /dev/null
+$ cargo test --locked -p virtax-cli --test machine -- --include-ignored --nocapture a_file_read_into_a_pipe rig_null
+running 2 tests
+$ mknod -m 666 /tmp/vx-machine-null-device-29640/null c 1 3; ls -l /tmp/vx-machine-null-device-29640/null
+crw-rw-rw- 1 root root 1, 3 Dec 29 10:38 /tmp/vx-machine-null-device-29640/null
+
+$ vx machine fs read m-1 hello.txt --output /tmp/vx-machine-null-device-29640/null
+Saved 11 B of hello.txt in the machine m-1 to /tmp/vx-machine-null-device-29640/null.
+
+$ ls -l /tmp/vx-machine-null-device-29640/null
+crw-rw-rw- 1 root root 1, 3 Dec 29 10:38 /tmp/vx-machine-null-device-29640/null
+
+test rig_null_device ... ok
+test a_file_read_into_a_pipe_or_through_a_link_leaves_both_in_place ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 51 filtered out; finished in 0.07s

@@ -1,0 +1,11 @@
+# The same with the mend
+$ cargo test --locked -p virtax-init --lib users::
+running 6 tests
+test users::tests::a_number_and_a_group_are_taken_as_given ... ok
+test users::tests::a_name_takes_its_ids_home_and_groups ... ok
+test users::tests::a_number_the_machine_lacks_is_its_own_group_with_home_at_the_root ... ok
+test users::tests::an_unknown_name_is_no_such_user ... ok
+test users::tests::no_user_is_root ... ok
+test users::tests::a_byte_that_is_not_utf_8_in_the_tables_hides_no_user ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 0.00s
