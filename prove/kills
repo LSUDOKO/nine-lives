@@ -164,9 +164,7 @@ def main():
             now = end(machine, said, target, pid, server)
         if storage_test:
             print(f"storage trial {number+1}: restarting service", flush=True)
-            restarted = storage_trial.start()
-            if restarted == server[0]:
-                raise RuntimeError("storage PID unchanged after injection")
+            restarted = storage_trial.start(previous=server[0])
             entry.update(storage_pid=server[0], replacement_pid=restarted)
         entry["survived"] = bool(now)
         if now and target != "keeper":

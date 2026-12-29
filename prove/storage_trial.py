@@ -2,6 +2,7 @@
 import os
 import signal
 import subprocess
+import time
 from contextlib import contextmanager
 
 UNIT = "virtax-storage"
@@ -19,10 +20,19 @@ def main_pid():
     return pid
 
 
-def start():
-    systemctl("reset-failed")
-    systemctl("start")
-    return main_pid()
+def start(previous=None):
+    # systemctl start can return while systemd is still reaping the old
+    # process. Never use the old PID or a transient MainPID=0 as a target.
+    deadline = time.monotonic() + 30
+    while True:
+        systemctl("reset-failed")
+        systemctl("start")
+        pid = int(systemctl("show", "-p", "MainPID", "--value"))
+        if pid > 1 and pid != previous:
+            return pid
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"{UNIT} has no new MainPID (last={pid}, previous={previous})")
+        time.sleep(0.1)
 
 
 @contextmanager
