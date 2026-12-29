@@ -24,7 +24,7 @@ A test that sends what such a client sends, and OpenSSH 9.6p1's own `scp` agains
 
 ### As a terminal shows it
 
-The test on `main` as it is, and with the mend below ([before](https://github.com/LSUDOKO/nine-lives/blob/52dd4bb7da8a388ce4e792fbb3352837e16a1587/evidence/found/scp-no-answer-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/52dd4bb7da8a388ce4e792fbb3352837e16a1587/evidence/found/scp-no-answer-after.txt), as text): The mends of both faults I found in `scp.rs` were in for the run after; each was also tried alone, and all 156 unit tests of `virtax-ingress` pass with it.
+The test on `main` as it is, and with the mend below ([before](https://github.com/LSUDOKO/nine-lives/blob/52dd4bb7da8a388ce4e792fbb3352837e16a1587/evidence/found/scp-no-answer-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/52dd4bb7da8a388ce4e792fbb3352837e16a1587/evidence/found/scp-no-answer-after.txt), as text). The mends of both faults I found in `scp.rs` were in for the run after; each was also tried alone, and all 156 unit tests of `virtax-ingress` pass with it.
 
 <img src="https://raw.githubusercontent.com/LSUDOKO/nine-lives/52dd4bb7da8a388ce4e792fbb3352837e16a1587/docs/media/found/found-scp-no-answer.png" width="100%" alt="cargo test of the gateway and a run of scp: on main scp has not ended after 20 s and next.txt is missing; with the mend it ends with status 1 and next.txt is there">
 

@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-25 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading) and then [fifteen more](#fifteen-more-found-by-reading) that came from reading its code.
+29 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading) and [four more](#four-more-found-by-reading) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -128,3 +128,14 @@ In virtax 0.1.25, and on `main` at 5d1c5bb3. Each has a test that fails on virta
 | A machine started from a point, or renamed, loses every other 127.0.0.1 line of its /etc/hosts | [before](../evidence/found/hosts-names-lost-before.txt), [after](../evidence/found/hosts-names-lost-after.txt), [picture](media/found/found-hosts-names-lost.png) | [0021](../upstream/0021-Init-renames-only-the-machine-s-own-line-in-etc-host.patch) | [#2855](https://github.com/boxd-sh/virtax/issues/2855) |
 | virtax.worker.cpu.busy counts the time spent running machines twice: a host that is half idle is shown as 67% busy | [before](../evidence/found/cpu-guest-twice-before.txt), [after](../evidence/found/cpu-guest-twice-after.txt), [picture](media/found/found-cpu-guest-twice.png) | [0022](../upstream/0022-The-time-a-worker-s-processors-run-machines-is-count.patch) | [#2856](https://github.com/boxd-sh/virtax/issues/2856) |
 | Certificates for example.com and &#42;.example.com that are issued at the same time by dns-01: the first to be proven deletes the other's proof | [before](../evidence/found/proof-wiped-before.txt), [after](../evidence/found/proof-wiped-after.txt), [picture](media/found/found-proof-wiped.png) | [0023](../upstream/0023-Keep-another-certificate-s-proof-under-a-shared-name.patch) | [#2857](https://github.com/boxd-sh/virtax/issues/2857) |
+
+## Four more, found by reading
+
+In virtax 0.1.26, and on `main` at 0fc8f664. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container without KVM. None was tried on a cluster that runs, and each report says what was not tried.
+
+| The fault | The runs | The mend | The report |
+| --- | --- | --- | --- |
+| One byte in /etc/passwd that is not UTF-8 hides every user of the machine from exec | [before](../evidence/found/passwd-latin1-before.txt), [after](../evidence/found/passwd-latin1-after.txt), [picture](media/found/found-passwd-latin1.png) | [0024](../upstream/0024-A-byte-in-etc-passwd-that-is-not-UTF-8-hides-no-user.patch) | [#2990](https://github.com/boxd-sh/virtax/issues/2990) |
+| vx machine fs read --output /dev/null, run as root, replaces /dev/null with a regular file | [before](../evidence/found/read-output-before.txt), [after](../evidence/found/read-output-after.txt), [picture](media/found/found-read-output.png) | [0025](../upstream/0025-vx-machine-fs-read-output-writes-to-a-device-or-a-pi.patch) | [#2991](https://github.com/boxd-sh/virtax/issues/2991) |
+| scp -O to a gateway hangs after a file that the client could not read whole | [before](../evidence/found/scp-no-answer-before.txt), [after](../evidence/found/scp-no-answer-after.txt), [picture](media/found/found-scp-no-answer.png) | [0026](../upstream/0026-A-gateway-answers-scp-after-a-file-its-client-could-.patch) | [#2992](https://github.com/boxd-sh/virtax/issues/2992) |
+| scp -O -r of a directory without write permission through a gateway leaves out all that is in it, for a user other than root | [before](../evidence/found/scp-read-only-before.txt), [after](../evidence/found/scp-read-only-after.txt), [picture](media/found/found-scp-read-only.png) | [0027](../upstream/0027-A-gateway-gives-a-directory-received-by-scp-its-mode.patch) | [#2993](https://github.com/boxd-sh/virtax/issues/2993) |
