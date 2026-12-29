@@ -7,6 +7,7 @@ import platform
 import random
 import statistics
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -23,15 +24,18 @@ PROGRAM = Path(__file__).with_name("roundtrip_guest.py")
 MODES = ("demand", "on", "overlap")
 
 
-def plan():
+def plan(heavy=False):
+    modes = ("demand", "balanced", "overlap") if heavy else MODES
     rng = random.Random(52)
     return [(action, mode) for _ in range(10) for action in rng.sample(["renew", "kill"], 2)
-            for mode in rng.sample(MODES, 3)]
+            for mode in rng.sample(modes, 3)]
 
 
 def verify(report):
     rows = report["rows"]
-    if (len(rows) != len(plan()) or not report["server"] or not report["observer"]
+    heavy = report.get("heavy", False)
+    previous = report.get("start")
+    if (len(rows) != len(plan(heavy)) or not report["server"] or not report["observer"]
             or report["server"] == report["observer"] or len(set(report["builds"])) != 2):
         raise ValueError("incomplete run or missing control")
     identity = rows[0]["identity"]
@@ -39,12 +43,19 @@ def verify(report):
         raise ValueError("missing identity or wrong working set")
     seq, build = 1, 0
     result = {}
-    for i, (row, (action, mode)) in enumerate(zip(rows, plan())):
+    for i, (row, (action, mode)) in enumerate(zip(rows, plan(heavy))):
         build ^= int(action == "renew")
         if (row["index"] != i or row["identity"] != identity or row["life"] != i+2
                 or (row["action"], row["mode"], row["build"]) != (action, mode, build)
                 or row["pause_us"] <= 0):
             raise ValueError(f"invalid transition {i}")
+        if heavy:
+            current = row["progress"]
+            if (len(previous) != 3 or len(current) != 3 or
+                    any(type(a) is not int or type(b) is not int or not 0 < a < b
+                        for a, b in zip(previous, current))):
+                raise ValueError(f"stalled workload {i}")
+            previous = current
         count = row["prefault_bytes"]
         if (type(count) is not int or count % 4096 or not 0 <= count <= 256 << 20
                 or (count == 0) != (mode == "demand")):
@@ -67,26 +78,37 @@ def verify(report):
                       windows_over_100_ms=sum(v > 100 for v in values)) for key, values in result.items()}
 
 
-def live():
+def live(heavy=False):
     files = [ROOT / "out" / name for name in ("virtax-vmm", "virtax-vmm.new")]
     hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in files]
     if hashes[0] == hashes[1]:
         raise RuntimeError("need distinct binaries")
-    server, _, observer, address, _ = pair(f"rtt-{os.getpid()}", "--most-cpus", "8",
-                                         cpus=4, memory="256M", program=PROGRAM)
+    with tempfile.TemporaryDirectory() as temp:
+        source = PROGRAM
+        if heavy:
+            source = Path(temp) / "loaded.py"
+            source.write_text(PROGRAM.with_name("pressure.py").read_text() + "\n" + PROGRAM.read_text())
+        server, _, observer, address, _ = pair(f"rtt-{os.getpid()}", "--most-cpus", "8",
+                                              cpus=4, memory="256M", program=source)
+
+    def progress():
+        return json.loads(vx("machine", "exec", server, "--", "cat", "/tmp/progress"))
+
     time.sleep(2)
     rows = []
     report = dict(server=server, observer=observer, builds=hashes, kernel=platform.release(), rows=rows)
+    if heavy:
+        report.update(heavy=True, start=progress())
     output = Path("roundtrip.json")
     tool = ROOT / "ninelives"
     build = 0
     with subprocess.Popen(["vx", "machine", "exec", observer, "--", "python3", "-c",
-                           PROGRAM.read_text(), address, str(len(plan()))], text=True,
+                           PROGRAM.read_text(), address, str(len(plan(heavy)))], text=True,
                           stdout=subprocess.PIPE) as client:
         timeout = threading.Timer(600, client.kill)
         timeout.start()
         try:
-            for i, (action, mode) in enumerate(plan()):
+            for i, (action, mode) in enumerate(plan(heavy)):
                 if json.loads(client.stdout.readline()) != ["ready", i]:
                     raise RuntimeError("observer out of order")
                 before = lives(server)
@@ -109,6 +131,8 @@ def live():
                         or death["failed"] or death["refused"] or death["renewed"] != (action == "renew")
                         or not exe.samefile("/usr/local/bin/virtax-vmm")):
                     raise RuntimeError(f"unexpected handoff at {i}")
+                if heavy:
+                    sample["progress"] = progress()
                 rows.append(dict(sample, action=action, mode=mode, build=build, life=after["life"],
                                  pause_us=death["standstill_us"], prefault_bytes=after["prefault_bytes"]))
                 output.write_text(json.dumps(report))
@@ -126,5 +150,6 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--live", action="store_true")
     group.add_argument("--verify", type=Path)
+    parser.add_argument("--heavy", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(verify(live() if args.live else json.loads(args.verify.read_text())), indent=2))
+    print(json.dumps(verify(live(args.heavy) if args.live else json.loads(args.verify.read_text())), indent=2))

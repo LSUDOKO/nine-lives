@@ -1,0 +1,42 @@
+From 25eb1e06613d1f11853dec2a9c06da2b9381f95e Mon Sep 17 00:00:00 2001
+From: Nine-Lives <nine@localhost>
+Date: Tue, 29 Dec 2026 18:58:14 +0000
+Subject: [PATCH] Offer two background workers for CPU-contended hosts
+
+---
+ worker/vmm/src/lives/heir.rs | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
+index d04ab32..8fecdbe 100644
+--- a/worker/vmm/src/lives/heir.rs
++++ b/worker/vmm/src/lives/heir.rs
+@@ -446,7 +446,7 @@ fn say(machine: &str) {
+         })
+         .collect();
+     let text = format!(
+-        "{{\"machine\":\"{}\",\"monitor\":{},\"keeper\":{},\"life\":{},\"overlap_supported\":true,\"prefault_bytes\":{},\"deaths\":[{}]}}\n",
++        "{{\"machine\":\"{}\",\"monitor\":{},\"keeper\":{},\"life\":{},\"overlap_supported\":true,\"balanced_supported\":true,\"prefault_bytes\":{},\"deaths\":[{}]}}\n",
+         machine.replace(['"', '\\', '\n'], ""),
+         std::process::id(),
+         keeper::now(),
+@@ -519,14 +519,14 @@ pub fn overlap(
+ ) -> Vec<std::thread::JoinHandle<()>> {
+     let mut jobs = Vec::new();
+     if !took_over() || size > 512 << 20 || !SAID_IN.get().is_some_and(|path| {
+-        path.with_extension("overlap").is_file() && !path.with_extension("prefault").exists()
++        (path.with_extension("overlap").is_file() || path.with_extension("balanced").is_file()) && !path.with_extension("prefault").exists()
+     }) {
+         return jobs;
+     }
+     let present = gate.present();
+     let idle: Vec<_> = cpus.iter().enumerate()
+         .filter(|(i, _)| present.get(*i) == Some(&false))
+-        .take(4).collect();
++        .take(if SAID_IN.get().is_some_and(|p| p.with_extension("balanced").is_file()) { 2 } else { 4 }).collect();
+     let count = idle.len();
+     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+     for (i, (id, cell)) in idle.into_iter().enumerate() {
+-- 
+2.56.1
+
