@@ -1,4 +1,23 @@
-# Can we get the guest running sooner?
+# Resume first and prepare memory in the background
+
+## Shared queue · current experiment
+
+[Hosted KVM job](https://github.com/LSUDOKO/nine-lives/actions/runs/52523739567/job/162499406966) · [Kill trace](queue/overlap-kill.json) · [Renewal trace](queue/overlap-renew.json) · [Protocol](../../benchmarks/README.md#resume-first-with-spare-cpu-slots)
+
+Each row compares 20 randomized blocks on one guest, on kernel 7.0.0-1024-azure. A block contains demand paging, synchronous prefault and the new background policy. The guest has 4 active vCPUs, 4 spare hotplug slots and 256 MiB of base RAM. The timer includes the operator command through two verified 128 MiB sweeps. The following figures are medians in milliseconds.
+
+| Action | Pause, demand | Pause, sync | Pause, background | Total, demand | Total, sync | Total, background |
+|---|---:|---:|---:|---:|---:|---:|
+| Kill | 10.42 | 58.38 | **10.81** | 352.04 | 214.50 | **210.64** |
+| Renew | 11.33 | 59.46 | **10.79** | 392.37 | 264.70 | **217.34** |
+
+Background prefault beat synchronous prefault on pause in all 40 blocks. It beat it on total time in 17 of 20 kill blocks and all 20 renewal blocks. Median paired total savings were 11.87 and 47.42 ms. Maximum total times fell from 348.64 to 274.43 ms for kills and from 346.23 to 233.70 ms for renewals. Every background sample recorded 256 MiB of KVM progress. The guest boot and sweep sequence stayed intact.
+
+The renewal action here exercises the same binary. These figures describe a dense memory workload, not time to commit a database write. The runner differs from the earlier fixed-partition trial below. Compare policies within each run. Differences between hosts prevent attributing the change in worst-case time to the new queue alone. Demand paging remains the default.
+
+The raw files are unchanged from revision 26baf09, artifact 18145677323, ZIP SHA-256 `8dfb89d5c431aa0187577b9890fc63face80713c242c690e28182d9339818a5c`. Recompute all four reports with `python3 -m unittest discover -s tests -p test_recorded_overlap.py`.
+
+## Fixed partitions · initial experiment
 
 [Hosted KVM job](https://github.com/LSUDOKO/nine-lives/actions/runs/52522423180/job/162494951817) · [Forced exits](overlap-kill.json) · [Planned handoffs](overlap-renew.json) · [Protocol](../../benchmarks/README.md#resume-first-with-spare-cpu-slots)
 
