@@ -83,6 +83,9 @@ def main():
         print("Canary state at refusal:", all_of(asks, at), flush=True)
         sys.exit("canary failed, refusing to continue")
     renewed = tool("renew", "--max-pause-ms", "5000")
+    if renewed.returncode:
+        tool("status")
+        sys.exit("renewal stopped early, skipping the broken-build trial")
     after = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
     tool("status")
 
