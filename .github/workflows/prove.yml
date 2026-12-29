@@ -72,7 +72,11 @@ jobs:
         timeout-minutes: 25
         run: |
           . ~/virtax/env
-          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/kills --kills '${{ matrix.kills }}' --target '${{ matrix.target }}' --every '${{ matrix.every || 0.4 }}' ${{ matrix.shape }} --out kills.json
+          guard=()
+          if [[ "${{ matrix.target }}" == storage ]]; then
+            guard=(timeout --kill-after=15s 12m)
+          fi
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" "${guard[@]}" python3 prove/kills --kills '${{ matrix.kills }}' --target '${{ matrix.target }}' --every '${{ matrix.every || 0.4 }}' ${{ matrix.shape }} --out kills.json
         # A machine that ends is what these two are to show.
         continue-on-error: ${{ matrix.ends || false }}
       - if: always()
@@ -83,7 +87,7 @@ jobs:
           ls -la /run/virtax/vmm; sudo tail -n 40 /run/virtax/vmm/*.log
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "kills-${{ matrix.monitor }}-${{ matrix.target }}${{ matrix.size && '-big' }}", path: "kills.json\nlogs" }
+        with: { name: "kills-${{ matrix.monitor }}-${{ matrix.target }}${{ matrix.size && '-big' }}", path: "kills.json\nkills.jsonl\nlogs" }
   renewal:
     needs: build
     runs-on: ubuntu-26.04
