@@ -1,0 +1,104 @@
+From 7537703313578a5f1e56537bfcd70a7fcd7ad492 Mon Sep 17 00:00:00 2001
+From: Nine Lives <nine-lives@localhost>
+Date: Tue, 29 Dec 2026 12:14:43 +0000
+Subject: [PATCH] Experiment with bounded parallel KVM prefault before resuming
+ small guests
+
+---
+ worker/vmm/src/lives/heir.rs | 44 +++++++++++++++++++++++++++++++++++-
+ worker/vmm/src/lives/mod.rs  |  2 ++
+ worker/vmm/src/vm/mod.rs     |  2 ++
+ 3 files changed, 47 insertions(+), 1 deletion(-)
+
+diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
+index 8ae9e1f..e7828a3 100644
+--- a/worker/vmm/src/lives/heir.rs
++++ b/worker/vmm/src/lives/heir.rs
+@@ -446,11 +446,12 @@ fn say(machine: &str) {
+         })
+         .collect();
+     let text = format!(
+-        "{{\"machine\":\"{}\",\"monitor\":{},\"keeper\":{},\"life\":{},\"deaths\":[{}]}}\n",
++        "{{\"machine\":\"{}\",\"monitor\":{},\"keeper\":{},\"life\":{},\"prefault_bytes\":{},\"deaths\":[{}]}}\n",
+         machine.replace(['"', '\\', '\n'], ""),
+         std::process::id(),
+         keeper::now(),
+         keeper::FORGOTTEN.load(Ordering::Relaxed) + deaths.len() as u64 + 1,
++        WARMED.load(Ordering::Relaxed),
+         said.join(",")
+     );
+     let new = path.with_extension("lives.new");
+@@ -459,3 +460,44 @@ fn say(machine: &str) {
+         tracing::debug!(%error, "the machine's lives cannot be said");
+     }
+ }
++
++static WARMED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
++/// Opt-in experiment for small x86 guests. The first 512 MiB of base RAM
++/// is contiguous from GPA zero. Never include growth slots or MMIO.
++#[cfg(target_arch = "x86_64")]
++pub fn warm(cpus: &[kvm_ioctls::VcpuFd], size: u64) {
++    use std::os::fd::AsRawFd;
++    if !taking_on() || size > 512 << 20 || cpus.is_empty()
++        || !SAID_IN.get().is_some_and(|path| path.with_extension("prefault").is_file())
++    {
++        return;
++    }
++    let count = cpus.len().min(4);
++    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
++    std::thread::scope(|scope| {
++        for (i, cpu) in cpus[..count].iter().enumerate() {
++            let fd = cpu.as_raw_fd();
++            let edge = |n: usize| (size / 4096 * n as u64 / count as u64) * 4096;
++            let mut pos = edge(i);
++            let end = edge(i + 1);
++            // Failed spawns and unsupported kernels leave demand paging intact.
++            let _ = std::thread::Builder::new().spawn_scoped(scope, move || {
++                while pos < end && std::time::Instant::now() < deadline {
++                    let len = (end - pos).min(2 << 20);
++                    // KVM_PRE_FAULT_MEMORY = _IOWR(0xae, 0xd5, 8 x u64).
++                    // The kernel advances gpa and shrinks size on partial success.
++                    let mut range = [pos, len, 0, 0, 0, 0, 0, 0];
++                    // SAFETY: the scoped worker owns this buffer, the vCPU stays
++                    // alive and idle until all workers join before KVM_RUN.
++                    let rc = unsafe { libc::ioctl(fd, 0xc040_aed5, range.as_mut_ptr()) };
++                    if rc != 0 || range[1] >= len || range[0] != pos + len - range[1] {
++                        break;
++                    }
++                    WARMED.fetch_add(len - range[1], Ordering::Relaxed);
++                    pos = range[0];
++                }
++            });
++        }
++    });
++}
+diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
+index 9bc18c7..b7ac4cf 100644
+--- a/worker/vmm/src/lives/mod.rs
++++ b/worker/vmm/src/lives/mod.rs
+@@ -51,6 +51,8 @@ pub use heir::{
+     Late, comes_late, inherit, none_comes_late, plugs, region, remember, settled, taking_on, taps,
+     took_over, unserved,
+ };
++#[cfg(target_arch = "x86_64")]
++pub use heir::warm;
+ pub use keeper::enable;
+ 
+ /// What an exit is marked as once it is served: no reason KVM ever gives.
+diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
+index e1860a8..33fc169 100644
+--- a/worker/vmm/src/vm/mod.rs
++++ b/worker/vmm/src/vm/mod.rs
+@@ -1441,6 +1441,8 @@ impl Built {
+         if !outlives {
+             gate.set(wanted);
+         }
++        #[cfg(target_arch = "x86_64")]
++        crate::lives::warm(&vcpus, size);
+         let processors = Processors::start(gate.clone(), vcpus, buses.clone(), endings)?;
+         let mut life = None;
+         if outlives {
+-- 
+2.56.1
+
