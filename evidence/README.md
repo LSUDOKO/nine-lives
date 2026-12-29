@@ -1,8 +1,10 @@
 # What the runs showed
 
+[Heavy CPU, memory and disk traffic](2026-12-29-load)
+
 [Persistent TCP client and storage restart traces](2026-12-29-client)
 
-Every file is as `prove/` wrote it on a GitHub runner. Runs that found a fault are kept too.
+The raw traces come from `prove/` and `benchmarks/` on GitHub runners. Runs that found a fault are kept too.
 
 The standstills of every row before `clock` are counted from when the kernel said that the monitor
 was gone. With a vhost that is some milliseconds after the kill, 4 on average, and the machine stood
