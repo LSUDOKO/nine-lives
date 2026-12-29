@@ -152,10 +152,12 @@ def end(one, by):
     until = time.monotonic() + PATIENCE
     while time.monotonic() < until:
         now = next((now for now in machines() if now["machine"] == one["machine"]), None)
-        if now and now["life"] > one["life"]:
+        # The replacement can publish its life before its keeper runs
+        # prctl(PR_SET_NAME). Poll the same handoff, never signal twice.
+        if now and now["life"] > one["life"] and now["alive"] and now["kept"] and now["deaths"]:
             return now, now["deaths"][-1]
         time.sleep(0.002)
-    raise Refused(f"{one['machine']} did not come back within {PATIENCE} s: the log beside its socket in {RUN} says why")
+    raise Refused(f"{one['machine']} did not report a live monitor and keeper within {PATIENCE} s: the log beside its socket in {RUN} says why")
 
 
 def kill(one):
