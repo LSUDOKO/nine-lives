@@ -1,4 +1,6 @@
 # Nine Lives · AI judging and competitor review
+[Follow-up review of Virtax 0.1.26, the shutdown fix and request deadlines](docs/engineering-review-026.md)
+
 
 **29 December 2026 · Unofficial engineering review**
 
