@@ -1,7 +1,7 @@
 name: replay 0.1.26 device changes
 on:
   pull_request:
-    paths: ['.github/workflows/shape-replay.yml']
+    paths: ['.github/workflows/shape-replay.yml', 'ports/0.1.26/monitor.diff', 'tests/test_restore_boundary.py']
   workflow_dispatch:
     inputs:
       run:
@@ -14,7 +14,19 @@ permissions:
   contents: read
   actions: read
 jobs:
+  boundary:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          git clone -q --depth 1 --branch v0.1.26 https://github.com/boxd-sh/virtax.git upstream
+          test "$(git -C upstream rev-parse HEAD)" = e16fa162809ef631bdc10aac1d9501f014ade150
+          git -C upstream apply --index "$PWD/ports/0.1.26/monitor.diff"
+          python3 tests/test_restore_boundary.py upstream/worker/vmm/src/orders.rs
   changes:
+    if: github.event_name == 'workflow_dispatch'
+    needs: boundary
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -22,12 +34,12 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.run || '52597318766' }}
+          run-id: ${{ inputs.run }}
           name: virtax-vmm
           path: out
       - name: Verify monitor before installation
         env:
-          EXPECTED: ${{ inputs.digest || '150615e1b9c0f52e155c3d15d5b0f9c8c67700e1c89a11d4e28577ae629ef911' }}
+          EXPECTED: ${{ inputs.digest }}
         run: |
           test -c /dev/kvm
           [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
