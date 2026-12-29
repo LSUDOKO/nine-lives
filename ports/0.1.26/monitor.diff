@@ -2744,10 +2744,10 @@ index 0000000..95b1b42
 +}
 diff --git a/worker/vmm/src/lives/snapshot.rs b/worker/vmm/src/lives/snapshot.rs
 new file mode 100644
-index 0000000..cff2de9
+index 0000000..dac86ff
 --- /dev/null
 +++ b/worker/vmm/src/lives/snapshot.rs
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,234 @@
 +//! What the keeper reads of a machine whose monitor is dead (x86-64).
 +
 +use std::sync::atomic::Ordering;
@@ -2787,6 +2787,9 @@ index 0000000..cff2de9
 +    {
 +        arch::run_on(&machine.vm, &vcpus, still).context("its clocks cannot be set back")?;
 +    }
++    // Capture interrupt controllers before reading the vCPUs, then the clock.
++    let early = arch::chips_early(&machine.vm, &arch::Irqchip)
++        .context("the interrupt controllers cannot be read")?;
 +    let processors = present
 +        .iter()
 +        .zip(&vcpus)
@@ -2795,8 +2798,8 @@ index 0000000..cff2de9
 +                .with_context(|| format!("processor {id} cannot be read"))
 +        })
 +        .collect::<anyhow::Result<Vec<_>>>()?;
-+    let chips = arch::save_chips(&machine.vm, &arch::Irqchip)
-+        .context("the interrupt controllers cannot be read")?;
++    let chips = arch::save_chips(&machine.vm, &arch::Irqchip, early)
++        .context("the clock cannot be read")?;
 +    // SAFETY: the monitor wrote the journal, and it is gone.
 +    let read = |part: usize| unsafe { BOOK[part].read() }.1;
 +    let bridge = proto::Bridge::decode(read(book::BRIDGE))?;
@@ -5061,7 +5064,7 @@ index 96302dc..1f6c10f 100644
 +    device.save().expect("it came");
 +}
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index 8daf0eb..f807dbc 100644
+index 8daf0eb..95141be 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
 @@ -451,6 +451,9 @@ impl Join {
@@ -5143,15 +5146,6 @@ index 8daf0eb..f807dbc 100644
          Ok(())
      }
  
-@@ -766,7 +793,7 @@ impl VhostUserBlock {
-     fn joined(&mut self, link: Link) {
-         let before = self.shown.take().map(|shown| shown.capacity());
-         let now = link.shown.capacity();
--        self.link = Some(link);
-+        self.joined(link);
-         if let (Some(before), Some(changes)) = (before, &self.changes)
-             && before != now
-         {
 @@ -1081,6 +1108,44 @@ impl Backend for VhostUserBlock {
          2
      }

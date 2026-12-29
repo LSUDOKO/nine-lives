@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
         with:
           path: |
             .build/port26/.build/target
@@ -23,12 +23,21 @@ jobs:
           restore-keys: |
             port26-
             build-
-          save-always: true
       - run: |
           test -c /dev/kvm
           sudo apt-get update -qq
           sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
           ports/0.1.26/build
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: |
+            .build/port26/.build/target
+            .build/port26/.build/zig
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: port26-${{ hashFiles('ports/0.1.26/monitor.diff') }}
       - run: tools/one-server 0.1.26
       - run: |
           sudo ./ninelives install .build/port26/out/virtax-vmm
