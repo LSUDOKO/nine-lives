@@ -26,8 +26,14 @@ curl -fsSL "$from/releases/$VIRTAX_RELEASE/SHA256SUMS" -o SHA256SUMS
 curl -fsSL "$from/releases/$VIRTAX_RELEASE/virtax-install-linux-x86_64" -o virtax-install-linux-x86_64
 sha256sum --check --ignore-missing --quiet SHA256SUMS
 chmod +x virtax-install-linux-x86_64
-curl -fsSL "$from/install-vx.sh" | sh > /dev/null
+curl -fsSL "$from/install-vx.sh" | VIRTAX_VERSION="$VIRTAX_RELEASE" sh > /dev/null
 [ -e cluster.toml ] || ./virtax-install-linux-x86_64 init --example single-node
+# The installer's own version does not select the cluster release.
+sed -i "/^\[release\]/,/^\[/s/^version = \"latest\"$/version = \"$VIRTAX_RELEASE\"/" cluster.toml
+if ! sed -n '/^\[release\]/,/^\[/p' cluster.toml | grep -Fxq "version = \"$VIRTAX_RELEASE\""; then
+    echo "Expected release $VIRTAX_RELEASE in $lab/cluster.toml. Check the existing configuration." >&2
+    exit 1
+fi
 sed -i "s/ubuntu@192\.0\.2\.10/$(id -un)@$ip/; s/192\.0\.2\.10/$ip/; s/^\( *outside *=\).*/\1 \"$card\"/" cluster.toml
 ./virtax-install-linux-x86_64 up cluster.toml
 cat > env <<EOF
