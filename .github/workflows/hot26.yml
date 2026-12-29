@@ -34,7 +34,7 @@ jobs:
           sudo ./ninelives install out/virtax-vmm
           sleep 3
           . ~/virtax/env
-          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 benchmarks/roundtrip.py --live --heavy --hints
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 benchmarks/roundtrip.py --live --heavy --schedule
       - if: always()
         uses: actions/upload-artifact@v6
-        with: { name: hinted, path: roundtrip.json }
+        with: { name: schedule, path: roundtrip.json }

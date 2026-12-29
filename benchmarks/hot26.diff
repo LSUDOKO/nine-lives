@@ -1,5 +1,5 @@
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
-index 8ae9e1f..79c7760 100644
+index 8ae9e1f..df1276f 100644
 --- a/worker/vmm/src/lives/heir.rs
 +++ b/worker/vmm/src/lives/heir.rs
 @@ -446,11 +446,12 @@ fn say(machine: &str) {
@@ -16,7 +16,7 @@ index 8ae9e1f..79c7760 100644
          said.join(",")
      );
      let new = path.with_extension("lives.new");
-@@ -459,3 +460,148 @@ fn say(machine: &str) {
+@@ -459,3 +460,184 @@ fn say(machine: &str) {
          tracing::debug!(%error, "the machine's lives cannot be said");
      }
  }
@@ -27,6 +27,32 @@ index 8ae9e1f..79c7760 100644
 +/// is contiguous from GPA zero. Never include growth slots or MMIO.
 +#[cfg(target_arch = "x86_64")]
 +pub fn warm(cpus: &[kvm_ioctls::VcpuFd], size: u64) {
++    if taking_on() && size <= 512 << 20 && !cpus.is_empty()
++        && let Some(path) = SAID_IN.get()
++        && path.with_extension("early").is_file()
++    {
++        let spans = read_hint(path.with_extension("early"), size);
++        let next = AtomicU64::new(0);
++        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
++        std::thread::scope(|scope| {
++            for cpu in cpus.iter().take(4) {
++                let fd = cpu.as_raw_fd();
++                let (spans, next) = (&spans, &next);
++                let _ = std::thread::Builder::new().spawn_scoped(scope, move || {
++                    while std::time::Instant::now() < deadline {
++                        let i = next.fetch_add(1, Ordering::Relaxed) as usize;
++                        let Some(&(mut pos, end)) = spans.get(i) else { break };
++                        while pos < end {
++                            if std::time::Instant::now() >= deadline || !advance(fd, &mut pos, end) {
++                                return;
++                            }
++                        }
++                    }
++                });
++            }
++        });
++        return;
++    }
 +    if !taking_on() || size > 512 << 20 || cpus.is_empty()
 +        || !SAID_IN.get().is_some_and(|path| path.with_extension("prefault").is_file())
 +    {
@@ -79,25 +105,24 @@ index 8ae9e1f..79c7760 100644
 +) -> Vec<std::thread::JoinHandle<()>> {
 +    let mut jobs = Vec::new();
 +    if !took_over() || size > 512 << 20 || !SAID_IN.get().is_some_and(|path| {
-+        (path.with_extension("overlap").is_file() || path.with_extension("balanced").is_file() || path.with_extension("hinted").is_file()) && !path.with_extension("prefault").exists()
++        (path.with_extension("overlap").is_file() || path.with_extension("balanced").is_file() || path.with_extension("hinted").is_file() || path.with_extension("duo").is_file()) && !path.with_extension("prefault").exists()
 +    }) {
 +        return jobs;
 +    }
 +    let present = gate.present();
 +    let idle: Vec<_> = cpus.iter().enumerate()
 +        .filter(|(i, _)| present.get(*i) == Some(&false))
-+        .take(if SAID_IN.get().is_some_and(|p| p.with_extension("balanced").is_file()) { 2 } else { 4 }).collect();
++        .take(if SAID_IN.get().is_some_and(|p| p.with_extension("balanced").is_file() || p.with_extension("duo").is_file()) { 2 } else { 4 }).collect();
 +    // Guest hints can only select pages in this machine's contiguous base RAM.
 +    // An absent or malformed hint falls back to demand paging.
-+    let path = SAID_IN.get().unwrap().with_extension("hinted");
++    let base = SAID_IN.get().unwrap();
++    let path = if base.with_extension("duo").is_file() {
++        base.with_extension("duo")
++    } else {
++        base.with_extension("hinted")
++    };
 +    let spans = if path.is_file() {
-+        let Ok(file) = File::open(path) else { return jobs };
-+        use std::io::Read;
-+        let mut bits = Vec::new();
-+        if file.take(size / 4096 + 1).read_to_end(&mut bits).is_err() {
-+            return jobs;
-+        }
-+        hot_ranges(&bits, size)
++        read_hint(path, size)
 +    } else {
 +        (0..size).step_by(2 << 20).map(|pos| (pos, (pos + (2 << 20)).min(size))).collect()
 +    };
@@ -164,6 +189,17 @@ index 8ae9e1f..79c7760 100644
 +    assert!(hot_ranges(&[1,2], 8192).is_empty());
 +    assert!(hot_ranges(&[1], 8192).is_empty());
 +    assert_eq!(hot_ranges(&[1;129], 129 * 4096).len(), 2);
++}
++
++#[cfg(target_arch = "x86_64")]
++fn read_hint(path: std::path::PathBuf, size: u64) -> Vec<(u64,u64)> {
++    use std::io::Read;
++    let Ok(file) = File::open(path) else { return Vec::new() };
++    let mut bits = Vec::new();
++    if file.take(size / 4096 + 1).read_to_end(&mut bits).is_err() {
++        return Vec::new();
++    }
++    hot_ranges(&bits, size)
 +}
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
 index 9bc18c7..0b82810 100644
