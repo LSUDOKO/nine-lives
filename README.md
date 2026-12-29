@@ -232,7 +232,7 @@ When `vx` is available to the operator, add `--guest-check /opt/ready`. Nine Liv
 sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY ./ninelives renew --guest-check /opt/ready --limit 1
 ```
 
-[The renewal experiment](prove/renew) checks that the guest's TCP service still answers and its synced disk loop makes progress. If the after-check fails, the changed guest stays on the new build for investigation. A dry run never invokes a guest command.
+[The renewal experiment](prove/renew) checks that the guest's TCP service still answers and a fresh synced write reads back correctly. If the after-check fails, the changed guest stays on the new build for investigation. A dry run never invokes a guest command.
 
 An update takes the way of a death, so each kill proves it as well. If the new build cannot take a machine on, the machine goes on under the build it had, and `renew` leaves the others alone.
 
