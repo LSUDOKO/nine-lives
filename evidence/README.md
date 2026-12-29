@@ -1,5 +1,7 @@
 # What the runs showed
 
+[Heavy CPU, memory and disk traffic](2026-12-29-load)
+
 [Persistent TCP client and storage restart traces](2026-12-29-client)
 
 Every file is as `prove/` wrote it on a GitHub runner. Runs that found a fault are kept too.
