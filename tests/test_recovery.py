@@ -24,6 +24,16 @@ class Recovery(unittest.TestCase):
         self.assertEqual(result["median_saved_ms"], -1)
         self.assertEqual(result["faster_pairs"], 0)
 
+    def test_archived_runs(self):
+        import json
+        from pathlib import Path
+        folder = Path(__file__).resolve().parents[1] / "evidence/2026-12-29-prefault"
+        for path in (folder / "azure.json", folder / "aws.json"):
+            report = json.loads(path.read_text())
+            self.assertEqual(verify(report)["faster_pairs"], 20)
+            for row in report["rows"]:
+                self.assertEqual(row["prefault_bytes"], 256 << 20 if row["mode"] == "prefault" else 0)
+
     def test_bad_trace(self):
         rows = self.report["rows"]
         for key, value in dict(boot="new", seq=1, life=1, pages=1, first_ns=-1, mode="wrong",
