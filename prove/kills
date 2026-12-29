@@ -18,6 +18,9 @@ the machine lost, which is to be nothing, and exits with 1 if it was more.
 """
 import argparse, json, os, random, signal, subprocess, sys, threading, time
 from pathlib import Path
+from contextlib import nullcontext
+
+import storage_trial
 
 from lab import alive, here, keepers, lives, pair, vx
 
@@ -35,12 +38,23 @@ def held(pid):
 WAITED = 120
 
 
-def storage():
-    """The pid of the storage server, started if it is down: by itself systemd waits longer after each kill, up to a minute."""
-    of = lambda *words: subprocess.run(["systemctl", *words, "virtax-storage"], check=True, text=True, stdout=subprocess.PIPE, timeout=WAITED).stdout
-    of("reset-failed")
-    of("start")
-    return int(of("show", "-p", "MainPID", "--value"))
+def synchronize(client):
+    # Bound both the initial greeting and all 20 clock samples. A blocked
+    # exec must not keep a dead trial alive until the workflow expires.
+    timer = threading.Timer(WAITED, client.kill)
+    timer.start()
+    try:
+        first = client.stdout.readline()
+        if not first:
+            raise RuntimeError("client stopped or timed out before greeting")
+        began = json.loads(first)["began"]
+        return began, clock_offset(client)
+    finally:
+        timer.cancel()
+
+
+def clock_offset(client):
+    return min(-json.loads(client.stdout.readline())["now"] + time.time() for _ in range(20))
 
 
 def end(machine, said, target, pid, server):
@@ -56,7 +70,7 @@ def end(machine, said, target, pid, server):
     if target in ("keeper", "both"):
         os.kill(said["keeper"], signal.SIGKILL)
     if target == "storage":
-        os.kill(server, signal.SIGKILL)
+        storage_trial.inject(server[1])
     if target != "keeper":
         os.kill(said["monitor"], random.choice([signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGABRT]) if target == "crash" else signal.SIGKILL)
     dead = {said["monitor"]}
@@ -129,13 +143,8 @@ def main():
     least = 0.3 if given.target in ("young", "mixed") else 0
     client = subprocess.Popen(["vx", "machine", "exec", asks, "--", "python3", "-c", (here / "guest/client.py").read_text(),
                                address, "86400"], text=True, stdout=subprocess.PIPE)
-    first = client.stdout.readline()
-    if not first:
-        sys.exit("the asking machine did not reach the other")
-    began = json.loads(first)["began"]
-    # The line is read first, for it is waited for; the clock is looked at then.
-    apart = lambda: min(-json.loads(client.stdout.readline())["now"] + time.time() for _ in range(20))
-    early = apart()
+    print("waiting for client greeting and clock samples", flush=True)
+    began, early = synchronize(client)
     began += early
     killed, lost = [], None
     time.sleep(1)
@@ -143,13 +152,20 @@ def main():
         said = lives(machine)
         disks(killed, said)
         target = random.choice(["monitor", "keeper", "heir", "young"]) if given.target == "mixed" else given.target
-        server = target == "storage" and storage()
-        at = time.time()
-        entry = dict(t_ms=round((at - began) * 1000, 1), target=target, pid=said["monitor"] if said else pid)
-        killed_ns = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
-        now = end(machine, said, target, pid, server)
-        if server:
-            storage()
+        storage_test = target == "storage"
+        if storage_test:
+            print(f"storage trial {number+1}/{given.kills}: selecting service", flush=True)
+            if not said:
+                raise RuntimeError("missing monitor before storage injection")
+        with storage_trial.pinned() if storage_test else nullcontext() as server:
+            at = time.time()
+            entry = dict(t_ms=round((at - began) * 1000, 1), target=target, pid=said["monitor"] if said else pid)
+            killed_ns = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
+            now = end(machine, said, target, pid, server)
+        if storage_test:
+            print(f"storage trial {number+1}: restarting service", flush=True)
+            restarted = storage_trial.start(previous=server[0])
+            entry.update(storage_pid=server[0], replacement_pid=restarted)
         entry["survived"] = bool(now)
         if now and target != "keeper":
             death = now["deaths"][-1]
@@ -164,6 +180,10 @@ def main():
         if now:
             entry.update(held(now["monitor"]))
         killed.append(entry)
+        if storage_test:
+            with given.out.with_suffix(".jsonl").open("a") as log:
+                print(json.dumps(entry), file=log)
+            print(f"storage trial {number+1}: {entry}", flush=True)
         if not now:
             lost = number + 1
             print(f"the machine did not come back from kill {lost}, of its {target}", flush=True)
@@ -175,17 +195,19 @@ def main():
     while killed and "life" in killed[-1] and "disk_ms" not in killed[-1] and time.monotonic() < until:
         disks(killed, lives(machine))
         time.sleep(0.05)
+    print("collecting final client response", flush=True)
     vx("machine", "exec", asks, "--", "touch", "/tmp/enough")
     drift = None
     hung = threading.Timer(120, client.kill)
     hung.start()
     try:
-        drift = (apart() - early) / (time.time() - began)
+        drift = (clock_offset(client) - early) / (time.time() - began)
         client_said = json.loads(client.stdout.readline())
         client_said["slow"] = [[round(at * (1 + drift), 1), took] for at, took in client_said["slow"]]
     except json.JSONDecodeError:
         client_said = {"broken": "it hung, or said nothing"}
-    hung.cancel()
+    finally:
+        hung.cancel()
     phase = json.loads(vx("machine", "get", machine, "--json")).get("phase")
 
     # What the other machine noticed of each kill: its slowest answer of those it
@@ -240,4 +262,5 @@ def main():
     sys.exit(not all(checks.values()))
 
 
-main()
+if __name__ == "__main__":
+    main()

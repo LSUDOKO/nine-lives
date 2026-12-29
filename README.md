@@ -29,9 +29,11 @@
   <a href="evidence"><b>Evidence</b></a>
 </p>
 
-[virtax](https://virtax.dev) runs each machine in one process, its monitor, `virtax-vmm`. When that process dies, by a crash, a signal or an update, the machine dies with it.
+**Replace a running VM’s monitor while its application keeps its place.** A customer is halfway through a transaction. A developer has a two-hour build running in a sandbox. You need to update the host-side [virtax](https://virtax.dev) monitor today. Nine Lives lets you switch a compatible patched monitor in place, one guest at a time, on the same server.
 
-**With Nine Lives the machine goes on.** Same memory, same boot, same TCP connections, every disk block as it was written. It stands still for some tens of milliseconds, and a new monitor has it. The same way puts a new build of the monitor under running machines, with no draining and no second server.
+The guest pauses briefly while a keeper hands its state to the replacement. Its memory, boot and open connections can survive the switch. The same mechanism recovers from an unexpected monitor exit. A slow handoff can still exceed a client timeout. The host, keeper and backing services must survive.
+
+**[Rehearse a live update](#rehearse-a-live-update)** · [See a transfer cross the switch](docs/transactions.md) · [Roll out to one guest first](#a-new-build-of-the-monitor-with-no-draining)
 
 It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [21 more](#every-report), found by reading its code, are reported with a test and a mend each.
 
@@ -43,6 +45,16 @@ It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs o
 ## Contents
 
 [For judges](#for-judges) · [The problem](#the-problem) · [Results](#results) · [Try it](#try-it) · [Use it](#use-it) · [A command that goes on](#a-command-that-goes-on) · [How it works](#how-it-works) · [When the monitor crashes](#when-the-monitor-crashes) · [Everything that was tested](#everything-that-was-tested) · [What it costs](#what-it-costs) · [Faults found in virtax](#faults-found-in-virtax) · [Runs that failed](#runs-that-failed-and-what-they-mended) · [Limits](#limits) · [Prior work](#prior-work) · [Paper and deck](#the-paper-and-the-deck) · [Run the proofs](#run-the-proofs-yourself) · [Repository](#the-repository) · [Releases](#releases) · [Licence](#licence)
+
+## When would I use this?
+
+| Operator's problem | What to do | What to check before continuing |
+|---|---|---|
+| A compatible VMM fix is ready while a database is accepting writes. | Update one guest. Have the application probe observe a new committed receipt. | The boot and writer IDs match, balances reconcile, and the client still has its session. [Two-VM transaction test](docs/transactions.md) |
+| A CI worker or interactive sandbox has hours of state in memory. | [Keep the command attached](#a-command-that-goes-on) while replacing the monitor. | The same process produces the next expected output. Check the caller's timeout too. |
+| A fleet update could strand customers on a faulty candidate. | [Preview the order](#a-new-build-of-the-monitor-with-no-draining), try a canary and set pause and readiness limits. | Stop on fallback, a failed probe or an overrun. Leave the other guests alone. [Six-guest trials](evidence/2026-12-29-readiness) |
+
+Use a patched monitor from the start. A stock guest whose monitor has already died has no keeper. For a host kernel reboot, physical failure, or simultaneous loss of both processes, plan separate failover and backups. A successful handoff does not undo an application bug or protect against a compromised monitor.
 
 ## For judges
 
@@ -176,6 +188,22 @@ git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
 ```
 
 A [SQLite writer](prove/receipts.py) commits numbered receipts with WAL and full synchronization. The script kills the monitor three times. Before the first kill and after each recovery it reads a consistent snapshot, checks SQLite integrity and verifies every receipt number and amount. A different boot or writer ID, missing row or stalled count fails the run. The writer stops adding rows at 100,000.
+
+### Rehearse a live update
+
+On a fresh disposable host meeting the requirements above, install `binutils` for `strip` and run the following from this checkout.
+
+```sh
+./try --maintenance
+```
+
+In the [recorded KVM run](evidence/2026-12-29-maintenance), the same writer advanced from 156 to 189 to 221 consecutive receipts. The VM paused for 12.965 ms on the way to the candidate and 14.012 ms on the way back.
+
+A simulated checkout service records sales in SQLite. The demo installs a stripped copy of the same patched binary, renews just that VM, then switches it back to the original. This exercises a real executable change without claiming compatibility with an arbitrary release. It checks the running executable after each switch.
+
+The [guest probe](prove/guest/receipt_ready.py) opens the ledger read-only and waits for another valid receipt from the same writer. It runs before and after each switch. A database that still answers reads but has stopped writing fails this test. The host also checks the guest boot, writer ID, every receipt and SQLite integrity. The 5 s pause and 10 s readiness cutoffs are test limits. Choose your own limits from measured client timeouts.
+
+If a check fails, the demo stops. Inspect `sudo ./ninelives history MACHINE` before continuing. The installed binary may still be the candidate. To return a healthy test guest to the original patched build, run `sudo ./ninelives install out/virtax-vmm` followed by `sudo ./ninelives renew MACHINE`. Use the full test machine ID. Reverting a monitor does not roll back committed data.
 
 The guest stays up for inspection. The printed cleanup commands remove its disks and restore the stock monitor. They leave the cluster and host configuration in place. [Live run with 724 SQLite receipts](evidence/2026-12-29-transfers/try.txt) · [Live CI workflow](.github/workflows/try.yml)
 
