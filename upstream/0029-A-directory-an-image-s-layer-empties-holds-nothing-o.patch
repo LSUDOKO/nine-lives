@@ -1,4 +1,4 @@
-From 175d423c9e498f272ae7a580b0f8a479222b8b18 Mon Sep 17 00:00:00 2001
+From 1ea49ad4ba03351b5f447bc46b9ae919f662e527 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 12:40:21 +0000
 Subject: [PATCH] A directory an image's layer empties holds nothing of the
@@ -8,7 +8,7 @@ A layer empties a directory of what the layers below it have there with an
 opaque whiteout, .wh..wh..opq. Docker writes one for a directory that a step
 removes and makes again. mutate.Extract of go-containerregistry 0.20.2 takes
 it for the whiteout of a file named .wh..opq, so every file that was removed
-came back on the machine's disk, and among a service's files.
+came back on the machine's disk. A service's files are read the same way.
 
 The layers are now merged here, as mutate.Extract does it, and with opaque
 whiteouts kept to. For an image without one the tar is the same, byte for
