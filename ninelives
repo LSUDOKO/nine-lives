@@ -12,6 +12,7 @@
         --dry-run                preview the order without signalling anything
         --limit N                renew at most N machines this time
         --max-pause-ms N         stop after a pause longer than N milliseconds
+        --max-ready-ms N         stop if handoff through guest verification exceeds N ms
         --guest-check PATH       require a guest health check and unchanged boot ID
     ninelives undo                puts virtax's own virtax-vmm back
 
@@ -46,13 +47,28 @@ def keeper(said):
     """The machine's keeper: the one that the file names, or the one the monitor made after that one's end."""
     if process(said["keeper"]) == "virtax-keeper":
         return said["keeper"]
+    readable = False
     for path in Path(f"/proc/{said['monitor']}/task").glob("*/children"):
         try:
-            for child in map(int, path.read_text().split()):
+            children = path.read_text().split()
+            readable = True
+            for child in map(int, children):
                 if process(child) == "virtax-keeper":
                     return child
         except OSError:
             pass
+    # CONFIG_PROC_CHILDREN is optional. Only scan procfs when the fast
+    # path is unavailable. Match name, state and parent in one snapshot.
+    if not readable and said["monitor"] > 0:
+        for path in Path("/proc").glob("[0-9]*/stat"):
+            try:
+                name, rest = path.read_bytes().split(b"(", 1)[1].rsplit(b")", 1)
+                state, parent = rest.split()[:2]
+                if (name == b"virtax-keeper" and state not in (b"Z", b"X")
+                        and int(parent) == said["monitor"]):
+                    return int(path.parent.name)
+            except (OSError, IndexError, ValueError):
+                continue
     return None
 
 
@@ -247,9 +263,12 @@ def renew(words, as_json=False):
     parser.add_argument("--dry-run", action="store_true", help="preview without sending signals")
     parser.add_argument("--limit", type=positive, help="maximum machines to renew")
     parser.add_argument("--max-pause-ms", type=positive, help="stop after a longer standstill")
+    parser.add_argument("--max-ready-ms", type=positive, help="limit handoff through guest verification")
     parser.add_argument("--guest-check", metavar="PATH", help="run a guest executable before and after each handoff")
     parser.add_argument("machines", nargs="*", help="default: all outdated monitors")
     args = parser.parse_intermixed_args(words)
+    if args.max_ready_ms and not args.guest_check:
+        raise Refused("--max-ready-ms requires --guest-check")
     if args.guest_check is not None and not os.path.isabs(args.guest_check):
         raise Refused("--guest-check needs an absolute path inside the guest")
     if as_json and not args.dry_run:
@@ -279,6 +298,7 @@ def renew(words, as_json=False):
             boot = guest_check(one, args.guest_check, "before")
         if not os.path.samestat(build, MONITOR.stat()):
             raise Refused("installed monitor changed during rollout")
+        start = time.monotonic_ns()
         now, death = end(one, signal.SIGUSR2)
         pause = death["standstill_us"]
         print(f"{one['machine']}: life {now['life']}, stood still for {pause / 1000:.3f} ms", flush=True)
@@ -294,7 +314,11 @@ def renew(words, as_json=False):
             if (any(checked[k] != now[k] for k in ("monitor", "life", "keeper"))
                     or not checked["alive"] or checked["outdated"]):
                 raise Refused(f"{one['machine']} changed during the guest check")
-            print(f"{one['machine']}: guest check passed on the same boot", flush=True)
+            elapsed = time.monotonic_ns() - start
+            print(f"{one['machine']}: guest check passed on the same boot, ready_ns={elapsed}", flush=True)
+            if args.max_ready_ms and elapsed > args.max_ready_ms * 1_000_000:
+                raise Refused(f"{one['machine']} exceeded readiness budget of {args.max_ready_ms} ms. "
+                              "Remaining machines left alone")
         if args.max_pause_ms and pause > args.max_pause_ms * 1000:
             raise Refused(f"{one['machine']} exceeded {args.max_pause_ms} ms. Remaining machines left alone")
     return 0

@@ -233,14 +233,18 @@ The CLI checks the batch for live monitors and keepers and rechecks identity bef
 When `vx` is available to the operator, add `--guest-check /opt/ready`. Nine Lives runs the executable **inside each Linux guest** with one argument, `before` or `after`, and compares the guest boot IDs. Use a read-only check that exits zero only when the service is ready. A missing command, failed check, changed boot, or 20-second timeout stops the batch. The guest needs `sh`, `cat` and the probe. The host needs a trusted `vx` on root's PATH and access to the same cluster.
 
 ```sh
-sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY ./ninelives renew --guest-check /opt/ready --limit 1
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY ./ninelives renew --guest-check /opt/ready --max-ready-ms 1500 --limit 1
 ```
+
+Use `--max-ready-ms` with a guest check to stop a rollout even when the monitor pause is short. The host measures from just before handoff through the successful after-check and identity verification, including CLI overhead. The before-check is excluded. The 1,500 ms example is a stop condition for the next machine, not a timeout or a measurement of external client latency. Choose a probe that touches the working set your clients need.
 
 [The renewal experiment](prove/renew) checks that the guest's TCP service still answers and a fresh synced write reads back correctly. If the after-check fails, the changed guest stays on the new build for investigation. A dry run never invokes a guest command.
 
 An update takes the way of a death, so each kill proves it as well. If the new build cannot take a machine on, the machine goes on under the build it had, and `renew` leaves the others alone.
 
-**With the guest check enabled**, [all six machines switched builds and back](evidence/2026-12-29-transfers/upgrade.json). One initial pause reached 454 ms. The experiment used a 5,000 ms cutoff, so it continued. The 100 ms example above would have stopped the batch.
+[Two later trials checked every guest](evidence/2026-12-29-readiness). The slowest of twelve forward handoffs took 1,414 ms through verification, including a guest service query and synced file check. The largest recorded standstill was 1,246 ms.
+
+**With the guest check on the canary**, [all six machines switched builds and back](evidence/2026-12-29-transfers/upgrade.json). One initial pause reached 454 ms. The experiment used a 5,000 ms cutoff, so it continued. The 100 ms example above would have stopped the batch.
 
 **From the release before.** Six machines at work under Nine Lives v0.2.0 on virtax 0.1.23 went on under this build on virtax 0.1.25, after 20.3, 20.4, 22.1, 23.8, 27.1 and 115.5 ms, then back to the old build, and on to the new one again. None was started again, and none lost a block of its disk. CI does this for each change ([data](evidence/2026-12-28-moved/upgrade.json)).
 
