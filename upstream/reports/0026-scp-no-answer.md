@@ -1,10 +1,10 @@
-# scp -O to a gateway hangs for good after a file that the client could not read whole
+# scp -O to a gateway hangs after a file that the client could not read whole
 
 Release: 0.1.26, and `main` at 0fc8f664. 0.1.25 has the same code.
 
 ## What happens
 
-With OpenSSH's older protocol (`scp -O`, or a client before 9.0), a copy to a machine through a gateway never ends once one file could not be read whole on the client's side, such as a log that is cut while it is copied. The files after it are not sent. A file of sysfs shows it each time, for it says a size of 4096 and gives less:
+With OpenSSH's older protocol (`scp -O`, or a client before 9.0), a copy to a machine through a gateway hangs once one file could not be read whole on the client's side, such as a log that is cut while it is copied. The files after it are not sent. A file of sysfs shows it each time, for it says a size of 4096 and gives less:
 
 ```
 $ scp -O -r /sys/class/net/lo/address next.txt m:/in/
