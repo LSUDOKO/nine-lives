@@ -20,10 +20,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: |
-          git clone -q --depth 1 --branch v0.1.26 https://github.com/boxd-sh/virtax.git upstream
-          test "$(git -C upstream rev-parse HEAD)" = e16fa162809ef631bdc10aac1d9501f014ade150
-          git -C upstream apply --index "$PWD/ports/0.1.26/monitor.diff"
-          python3 tests/test_restore_boundary.py upstream/worker/vmm/src/orders.rs
+          git clone -q --depth 1 --branch v0.1.26 https://github.com/boxd-sh/virtax.git "$RUNNER_TEMP/port-source"
+          test "$(git -C "$RUNNER_TEMP/port-source" rev-parse HEAD)" = e16fa162809ef631bdc10aac1d9501f014ade150
+          git -C "$RUNNER_TEMP/port-source" apply --index "$PWD/ports/0.1.26/monitor.diff"
+          python3 tests/test_restore_boundary.py "$RUNNER_TEMP/port-source/worker/vmm/src/orders.rs"
   changes:
     if: github.event_name == 'workflow_dispatch'
     needs: boundary
