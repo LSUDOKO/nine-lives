@@ -12,7 +12,7 @@ on:
     paths: ['patches/**', 'tools/**', 'prove/**', 'ninelives', 'try', '.github/workflows/prove.yml']
 permissions:
   contents: read
-concurrency: { group: 'prove-${{ github.ref }}', cancel-in-progress: true }
+concurrency: { group: 'prove-bounded-${{ github.ref }}', cancel-in-progress: true }
 defaults: { run: { shell: bash } }
 jobs:
   build:
