@@ -1,19 +1,19 @@
-From b130e6d2314c9ea9a80ba75b9a735384ac75f67f Mon Sep 17 00:00:00 2001
+From 34157b5671cf93d77dfd4cf8c0bd18ef13e06f3a Mon Sep 17 00:00:00 2001
 From: Nine Lives <nine-lives@localhost>
 Date: Tue, 29 Dec 2026 12:34:23 +0000
 Subject: [PATCH] Allow guest execution during mapping via offline hotplug
  slots
 
 ---
- worker/vmm/src/lives/heir.rs          | 76 ++++++++++++++++++++++-----
+ worker/vmm/src/lives/heir.rs          | 88 +++++++++++++++++++++++----
  worker/vmm/src/lives/mod.rs           |  2 +-
- worker/vmm/src/vm/mod.rs              |  6 ++-
+ worker/vmm/src/vm/mod.rs              |  6 +-
  worker/vmm/src/vm/vcpu.rs             |  5 ++
  worker/vmm/src/vm/vcpu_pause_tests.rs |  1 +
- 5 files changed, 75 insertions(+), 15 deletions(-)
+ 5 files changed, 87 insertions(+), 15 deletions(-)
 
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
-index e7828a3..d04ab32 100644
+index e7828a3..8871129 100644
 --- a/worker/vmm/src/lives/heir.rs
 +++ b/worker/vmm/src/lives/heir.rs
 @@ -448,3 +448,3 @@ fn say(machine: &str) {
@@ -46,7 +46,7 @@ index e7828a3..d04ab32 100644
 -                    WARMED.fetch_add(len - range[1], Ordering::Relaxed);
 -                    pos = range[0];
                  }
-@@ -503 +493,61 @@ pub fn warm(cpus: &[kvm_ioctls::VcpuFd], size: u64) {
+@@ -503 +493,73 @@ pub fn warm(cpus: &[kvm_ioctls::VcpuFd], size: u64) {
  }
 +
 +
@@ -84,18 +84,30 @@ index e7828a3..d04ab32 100644
 +    let idle: Vec<_> = cpus.iter().enumerate()
 +        .filter(|(i, _)| present.get(*i) == Some(&false))
 +        .take(4).collect();
-+    let count = idle.len();
++    // A busy slot or failed spawn must not strand a whole partition.
++    // Claim one 2 MiB chunk only after acquiring an offline vCPU.
++    let next = std::sync::Arc::new(AtomicU64::new(0));
 +    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
-+    for (i, (id, cell)) in idle.into_iter().enumerate() {
++    for (id, cell) in idle {
 +        let cell = cell.clone();
 +        let gate = gate.clone();
-+        let edge = |n: usize| (size / 4096 * n as u64 / count as u64) * 4096;
-+        let mut pos = edge(i);
-+        let end = edge(i + 1);
++        let next = next.clone();
 +        if let Ok(job) = std::thread::Builder::new().spawn(move || {
-+            while pos < end && std::time::Instant::now() < deadline {
++            let mut pos = 0;
++            let mut end = 0;
++            while std::time::Instant::now() < deadline {
 +                let Ok(cpu) = cell.try_lock() else { break };
-+                if gate.present_now().contains(&id) || !advance(cpu.as_raw_fd(), &mut pos, end) {
++                if gate.present_now().contains(&id) {
++                    break;
++                }
++                if pos == end {
++                    pos = next.fetch_add(2 << 20, Ordering::Relaxed);
++                    if pos >= size {
++                        break;
++                    }
++                    end = (pos + (2 << 20)).min(size);
++                }
++                if !advance(cpu.as_raw_fd(), &mut pos, end) {
 +                    break;
 +                }
 +            }
