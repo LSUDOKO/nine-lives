@@ -39,12 +39,12 @@ I read the disks with `debugfs`. No machine was started from one. The files of a
 
 ### As a terminal shows it
 
-On `main` as it is, and with the mend below ([before](https://github.com/LSUDOKO/nine-lives/blob/6910d4a9e2e4ffa63bba3c65897dbb4ac7a784cc/evidence/found/kept-links-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/6910d4a9e2e4ffa63bba3c65897dbb4ac7a784cc/evidence/found/kept-links-after.txt), as text).
+On `main` as it is, and with the mend below ([before](https://github.com/LSUDOKO/nine-lives/blob/524ea5c0fd6cc3a61307acc724187efe91c8f97f/evidence/found/kept-links-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/524ea5c0fd6cc3a61307acc724187efe91c8f97f/evidence/found/kept-links-after.txt), as text).
 
-<img src="https://raw.githubusercontent.com/LSUDOKO/nine-lives/6910d4a9e2e4ffa63bba3c65897dbb4ac7a784cc/docs/media/found/found-kept-links.png" width="100%" alt="two Dockerfiles that change one name of a file with two: on main the other name holds the new file, or no disk is made; with the mend it holds the old file, as in a container">
+<img src="https://raw.githubusercontent.com/LSUDOKO/nine-lives/524ea5c0fd6cc3a61307acc724187efe91c8f97f/docs/media/found/found-kept-links.png" width="100%" alt="two Dockerfiles that change one name of a file with two: on main the other name holds the new file, or no disk is made; with the mend it holds the old file, as in a container">
 
 With the mend, 74 of the 78 tests of `virtax-images` that ran pass. The other four are in `reach_tests` and fail here without it too, as this container has no IPv6.
 
 ### A mend that works here
 
-[The patch, with the tests](https://github.com/LSUDOKO/nine-lives/blob/6910d4a9e2e4ffa63bba3c65897dbb4ac7a784cc/upstream/0030-A-hard-link-keeps-its-file-when-a-later-layer-takes-.patch), as `git am` takes it. The file is written under the first of its links that stay, and the other links are made to that one. For that the layer is read a second time, held to its diff id again and counted apart, so that the most an image may unpack to stays as it is. What it leaves: a layer with such a link is read from the registry twice, and a disk that was made before keeps what it has.
+[The patch, with the tests](https://github.com/LSUDOKO/nine-lives/blob/524ea5c0fd6cc3a61307acc724187efe91c8f97f/upstream/0030-A-hard-link-keeps-its-file-when-a-later-layer-takes-.patch), as `git am` takes it. The file is written under the first of its links that stay, and the other links are made to that one. For that the layer is read a second time, held to its diff id again and counted apart, so that the most an image may unpack to stays as it is. It applies to 7fe5cd00 by itself, and so does the one of my report on names written from the root; the two touch the same lines, and joined by hand the Go tests pass with both. What it leaves: a layer with such a link is read from the registry twice, and a disk that was made before keeps what it has.
