@@ -32,6 +32,26 @@ def put(file):
     return tool("install", "--anyway", file)
 
 
+# Force a synced round trip per probe. The background writer can be between
+# completions for a long time on a saturated worker.
+PROBE = r"""#!/usr/bin/env python3
+import json, os, socket, tempfile
+with socket.create_connection(("GUEST_ADDRESS", 7000), 5) as client:
+    client.sendall(b"all\n")
+    value = json.loads(client.makefile().readline())
+    if value["wrong"] or value["errors"] or not value["reads"]:
+        raise SystemExit(31)
+data = os.urandom(4096)
+with tempfile.TemporaryFile(dir="/var/tmp", buffering=0) as file:
+    if file.write(data) != len(data):
+        raise SystemExit(32)
+    os.fdatasync(file.fileno())
+    file.seek(0)
+    if file.read() != data:
+        raise SystemExit(33)
+"""
+
+
 def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("new", type=Path)
@@ -50,8 +70,22 @@ def main():
     time.sleep(3)
     before = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
 
+    probe = "/opt/nine-ready"
+    vx("machine", "exec", first, "--", "python3", "-c",
+       "import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.parent.mkdir(exist_ok=True); "
+       "p.write_text(sys.argv[2]); p.chmod(0o755)", probe, PROBE.replace("GUEST_ADDRESS", at))
     installed = put(given.new)
-    renewed = tool("renew")
+    plan = tool("renew", "--dry-run", "--json", *machines)
+    order = json.loads(plan.stdout)
+    canary = tool("renew", "--limit", "1", "--guest-check", probe, "--max-pause-ms", "5000", *machines)
+    changed = {one for one in machines if lives(one)["life"] != before[one][0]["life"]}
+    if canary.returncode or changed != {first}:
+        print("Canary state at refusal:", all_of(asks, at), flush=True)
+        sys.exit("canary failed, refusing to continue")
+    renewed = tool("renew", "--max-pause-ms", "5000")
+    if renewed.returncode:
+        tool("status")
+        sys.exit("renewal stopped early, skipping the broken-build trial")
     after = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
     tool("status")
 
@@ -74,13 +108,16 @@ def main():
         broken.write_text(BROKEN)
         broken.chmod(0o755)
         put(broken)
-        refused = tool("renew")
+        refused = tool("renew", *machines)
         put(given.new)
     last = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
     failed = [said["deaths"][-1]["failed"] for said, _ in last.values()]
 
     still = sorted(said["deaths"][-1]["standstill_us"] / 1000 for said, _ in after.values())
     checks = {
+        "only the first planned machine changed before continuing": plan.returncode == canary.returncode == 0
+        and order == list(machines) and changed == {order[0]},
+        "guest boot and synced disk check passed around the canary": "guest check passed" in canary.stdout,
         "every machine went on under the new build": installed.returncode == renewed.returncode == 0
         and all(after[one][0]["life"] == before[one][0]["life"] + 1 and after[one][0]["deaths"][-1]["renewed"] for one in machines),
         "a machine takes processors under its new monitor": has == "4",
