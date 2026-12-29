@@ -17,3 +17,7 @@ The JSON files are unchanged extracts. SHA-256 below applies to each original Gi
 
 - [Renewal job](https://github.com/LSUDOKO/nine-lives/actions/runs/52516177864/job/162474013141), artifact 18143440738, `dc07024afc09fca7b1936d97919ab33cce43fad55151727182d7088e7ec7d432`
 - [Upgrade job](https://github.com/LSUDOKO/nine-lives/actions/runs/52516177864/job/162474013112), artifact 18143645211, `d2d6dde0f6f9e1f7283daa9d538ce1ec45daea41d7aee6f56b4cd51adbf20d29`
+
+## Where the rollout stops
+
+Run `python3 -m unittest discover -s tests -p test_rollout_matrix.py`. The [matrix](../../tests/test_rollout_matrix.py) exercises the real CLI loop with simulated handoffs, guest probes and time. It enumerates 343 three-guest plans over seven outcomes per guest. It checks the exact prefix signalled, including equality at both budgets and a one-unit overrun. This checks the operator's stop rule within the listed cases. It does not explore concurrent kernel interleavings or prove VMM correctness.
