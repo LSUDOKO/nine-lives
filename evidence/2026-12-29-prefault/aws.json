@@ -1,0 +1,526 @@
+{
+  "vm": "mch_1735c8ca560621e85829",
+  "kernel": "7.0.0-1021-aws",
+  "warmup": {
+    "seq": 1,
+    "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+    "pages": 32768,
+    "first_ns": 609846,
+    "second_ns": 417062
+  },
+  "seed": 47,
+  "rows": [
+    {
+      "seq": 2,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 69268054,
+      "second_ns": 675498,
+      "mode": "prefault",
+      "total_ns": 263338228,
+      "life": 2,
+      "standstill_us": 39022,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 3,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 442658843,
+      "second_ns": 721903,
+      "mode": "demand",
+      "total_ns": 615234238,
+      "life": 3,
+      "standstill_us": 10937,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 4,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 69273568,
+      "second_ns": 629713,
+      "mode": "prefault",
+      "total_ns": 261100603,
+      "life": 4,
+      "standstill_us": 36268,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 5,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 438063095,
+      "second_ns": 703676,
+      "mode": "demand",
+      "total_ns": 610610239,
+      "life": 5,
+      "standstill_us": 7494,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 6,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 70261874,
+      "second_ns": 582378,
+      "mode": "prefault",
+      "total_ns": 286837393,
+      "life": 6,
+      "standstill_us": 39014,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 7,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 440634664,
+      "second_ns": 674851,
+      "mode": "demand",
+      "total_ns": 621059311,
+      "life": 7,
+      "standstill_us": 11127,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 8,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 69336113,
+      "second_ns": 517848,
+      "mode": "prefault",
+      "total_ns": 258697099,
+      "life": 8,
+      "standstill_us": 36557,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 9,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 441530165,
+      "second_ns": 607010,
+      "mode": "demand",
+      "total_ns": 615738397,
+      "life": 9,
+      "standstill_us": 9108,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 10,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 438777646,
+      "second_ns": 706987,
+      "mode": "demand",
+      "total_ns": 611589622,
+      "life": 10,
+      "standstill_us": 12046,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 11,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 69968896,
+      "second_ns": 657697,
+      "mode": "prefault",
+      "total_ns": 259994397,
+      "life": 11,
+      "standstill_us": 36657,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 12,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 443557866,
+      "second_ns": 525810,
+      "mode": "demand",
+      "total_ns": 617102546,
+      "life": 12,
+      "standstill_us": 8794,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 13,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 70368576,
+      "second_ns": 710236,
+      "mode": "prefault",
+      "total_ns": 260115436,
+      "life": 13,
+      "standstill_us": 43043,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 14,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 444515405,
+      "second_ns": 618526,
+      "mode": "demand",
+      "total_ns": 618321691,
+      "life": 14,
+      "standstill_us": 9780,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 15,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 70680453,
+      "second_ns": 584628,
+      "mode": "prefault",
+      "total_ns": 259994158,
+      "life": 15,
+      "standstill_us": 37914,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 16,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 69002679,
+      "second_ns": 607747,
+      "mode": "prefault",
+      "total_ns": 255795449,
+      "life": 16,
+      "standstill_us": 35231,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 17,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 436534460,
+      "second_ns": 677639,
+      "mode": "demand",
+      "total_ns": 610981239,
+      "life": 17,
+      "standstill_us": 12627,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 18,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 70532312,
+      "second_ns": 603161,
+      "mode": "prefault",
+      "total_ns": 259593774,
+      "life": 18,
+      "standstill_us": 36784,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 19,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 442825002,
+      "second_ns": 643184,
+      "mode": "demand",
+      "total_ns": 616467393,
+      "life": 19,
+      "standstill_us": 9754,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 20,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 444295147,
+      "second_ns": 585552,
+      "mode": "demand",
+      "total_ns": 617318419,
+      "life": 20,
+      "standstill_us": 12214,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 21,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 70750230,
+      "second_ns": 681817,
+      "mode": "prefault",
+      "total_ns": 257546632,
+      "life": 21,
+      "standstill_us": 42841,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 22,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 69822409,
+      "second_ns": 643877,
+      "mode": "prefault",
+      "total_ns": 259135544,
+      "life": 22,
+      "standstill_us": 39173,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 23,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 437955562,
+      "second_ns": 678406,
+      "mode": "demand",
+      "total_ns": 614204299,
+      "life": 23,
+      "standstill_us": 9158,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 24,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 437434063,
+      "second_ns": 700748,
+      "mode": "demand",
+      "total_ns": 611091510,
+      "life": 24,
+      "standstill_us": 13147,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 25,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 69718219,
+      "second_ns": 642819,
+      "mode": "prefault",
+      "total_ns": 257491508,
+      "life": 25,
+      "standstill_us": 40078,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 26,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 70563589,
+      "second_ns": 602072,
+      "mode": "prefault",
+      "total_ns": 259943027,
+      "life": 26,
+      "standstill_us": 39160,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 27,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 440945225,
+      "second_ns": 704884,
+      "mode": "demand",
+      "total_ns": 615924501,
+      "life": 27,
+      "standstill_us": 17753,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 28,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 69554341,
+      "second_ns": 606926,
+      "mode": "prefault",
+      "total_ns": 262289368,
+      "life": 28,
+      "standstill_us": 39699,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 29,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 441864200,
+      "second_ns": 608347,
+      "mode": "demand",
+      "total_ns": 614590513,
+      "life": 29,
+      "standstill_us": 9686,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 30,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 438439299,
+      "second_ns": 685829,
+      "mode": "demand",
+      "total_ns": 610047786,
+      "life": 30,
+      "standstill_us": 10023,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 31,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 71177636,
+      "second_ns": 674056,
+      "mode": "prefault",
+      "total_ns": 260177395,
+      "life": 31,
+      "standstill_us": 36782,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 32,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 436612075,
+      "second_ns": 659932,
+      "mode": "demand",
+      "total_ns": 611021623,
+      "life": 32,
+      "standstill_us": 10529,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 33,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 69286774,
+      "second_ns": 631373,
+      "mode": "prefault",
+      "total_ns": 256439604,
+      "life": 33,
+      "standstill_us": 36175,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 34,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 441810479,
+      "second_ns": 659237,
+      "mode": "demand",
+      "total_ns": 617456160,
+      "life": 34,
+      "standstill_us": 15727,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 35,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 70803919,
+      "second_ns": 630628,
+      "mode": "prefault",
+      "total_ns": 260821643,
+      "life": 35,
+      "standstill_us": 38428,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 36,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 71137566,
+      "second_ns": 602792,
+      "mode": "prefault",
+      "total_ns": 260631125,
+      "life": 36,
+      "standstill_us": 37702,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 37,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 441313194,
+      "second_ns": 596243,
+      "mode": "demand",
+      "total_ns": 618308751,
+      "life": 37,
+      "standstill_us": 10295,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 38,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 441376523,
+      "second_ns": 691707,
+      "mode": "demand",
+      "total_ns": 618064413,
+      "life": 38,
+      "standstill_us": 11047,
+      "prefault_bytes": 0
+    },
+    {
+      "seq": 39,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 71271830,
+      "second_ns": 494681,
+      "mode": "prefault",
+      "total_ns": 261106718,
+      "life": 39,
+      "standstill_us": 42792,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 40,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 71191060,
+      "second_ns": 547683,
+      "mode": "prefault",
+      "total_ns": 258356835,
+      "life": 40,
+      "standstill_us": 35305,
+      "prefault_bytes": 268435456
+    },
+    {
+      "seq": 41,
+      "boot": "a3cdbc2a-4e5e-4568-94fe-d0ffed714c6f",
+      "pages": 32768,
+      "first_ns": 441988640,
+      "second_ns": 631951,
+      "mode": "demand",
+      "total_ns": 616839669,
+      "life": 41,
+      "standstill_us": 10503,
+      "prefault_bytes": 0
+    }
+  ],
+  "summary": {
+    "median_saved_ms": 355.58363199999997,
+    "faster_pairs": 20,
+    "demand": {
+      "total_ms": [
+        615.831449,
+        621.059311
+      ],
+      "first_ms": [
+        441.3448585,
+        444.515405
+      ],
+      "standstill_ms": [
+        10.516,
+        17.753
+      ]
+    },
+    "prefault": {
+      "total_ms": [
+        259.9942775,
+        286.837393
+      ],
+      "first_ms": [
+        70.315225,
+        71.27183
+      ],
+      "standstill_ms": [
+        38.171,
+        43.043
+      ]
+    }
+  }
+}
