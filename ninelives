@@ -46,13 +46,28 @@ def keeper(said):
     """The machine's keeper: the one that the file names, or the one the monitor made after that one's end."""
     if process(said["keeper"]) == "virtax-keeper":
         return said["keeper"]
+    readable = False
     for path in Path(f"/proc/{said['monitor']}/task").glob("*/children"):
         try:
-            for child in map(int, path.read_text().split()):
+            children = path.read_text().split()
+            readable = True
+            for child in map(int, children):
                 if process(child) == "virtax-keeper":
                     return child
         except OSError:
             pass
+    # CONFIG_PROC_CHILDREN is optional. Only scan procfs when the fast
+    # path is unavailable. Match name, state and parent in one snapshot.
+    if not readable and said["monitor"] > 0:
+        for path in Path("/proc").glob("[0-9]*/stat"):
+            try:
+                name, rest = path.read_bytes().split(b"(", 1)[1].rsplit(b")", 1)
+                state, parent = rest.split()[:2]
+                if (name == b"virtax-keeper" and state not in (b"Z", b"X")
+                        and int(parent) == said["monitor"]):
+                    return int(path.parent.name)
+            except (OSError, IndexError, ValueError):
+                continue
     return None
 
 

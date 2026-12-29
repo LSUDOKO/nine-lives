@@ -87,6 +87,19 @@ class Tool(unittest.TestCase):
         one = tool.machine("a1")
         self.assertEqual((one["keeper"], one["kept"]), (again, True))
 
+    def test_keeper_without_proc_children_requires_a_live_direct_child(self):
+        child = self.started_one("virtax-keeper")
+        monitor = self.started_one()
+        glob = Path.glob
+        def restricted(path, pattern):
+            return [] if pattern == "*/children" else glob(path, pattern)
+        with patch.object(Path, "glob", restricted):
+            self.assertIsNone(tool.keeper(dict(keeper=0, monitor=monitor)))
+            self.assertEqual(tool.keeper(dict(keeper=0, monitor=os.getpid())), child)
+            self.started[0].kill()
+            os.waitid(os.P_PID, child, os.WEXITED | os.WNOWAIT)
+            self.assertIsNone(tool.keeper(dict(keeper=0, monitor=os.getpid())))
+
     def test_no_monitor_is_ended_without_a_keeper(self):
         said = self.say("mch_a1", keeper=self.started_one())
         with self.assertRaises(tool.Refused):
