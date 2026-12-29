@@ -32,16 +32,16 @@ I expected the names as they are, both ways. SFTP version 3 sends a name as byte
 
 ### What I ran, and what not
 
-A test that speaks SFTP's own bytes to the gateway's `serve`; and OpenSSH 9.6p1's own `scp` against the same `serve`, with a [small stand-in](https://github.com/LSUDOKO/nine-lives/blob/e3454fda1bc6cb9488496ce4f69841f5c5c90c7d/evidence/found/rig/real_sftp.rs) for ssh and the gateway's fake init. No real gateway or machine was part of it.
+A test that speaks SFTP's own bytes to the gateway's `serve`; and OpenSSH 9.6p1's own `scp` against the same `serve`, with a [small stand-in](https://github.com/LSUDOKO/nine-lives/blob/8f2caecf97f456526c38cc7f3df25b5b1368a6a4/evidence/found/rig/real_sftp.rs) for ssh and the gateway's fake init. No real gateway or machine was part of it.
 
 ### As a terminal shows it
 
-The test and the two copies on `main` as it is, and with the mend below ([before](https://github.com/LSUDOKO/nine-lives/blob/e3454fda1bc6cb9488496ce4f69841f5c5c90c7d/evidence/found/sftp-names-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/e3454fda1bc6cb9488496ce4f69841f5c5c90c7d/evidence/found/sftp-names-after.txt), as text). `ls -b` writes a byte as three octal digits.
+The test and the two copies on `main` as it is, and with the mend below ([before](https://github.com/LSUDOKO/nine-lives/blob/8f2caecf97f456526c38cc7f3df25b5b1368a6a4/evidence/found/sftp-names-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/8f2caecf97f456526c38cc7f3df25b5b1368a6a4/evidence/found/sftp-names-after.txt), as text). `ls -b` writes a byte as three octal digits.
 
-<img src="https://raw.githubusercontent.com/LSUDOKO/nine-lives/e3454fda1bc6cb9488496ce4f69841f5c5c90c7d/docs/media/found/found-sftp-names.png" width="100%" alt="cargo test of the gateway and two runs of scp: on main one file cannot be fetched and two files arrive as one; with the mend all names are as they were">
+<img src="https://raw.githubusercontent.com/LSUDOKO/nine-lives/8f2caecf97f456526c38cc7f3df25b5b1368a6a4/docs/media/found/found-sftp-names.png" width="100%" alt="cargo test of the gateway and two runs of scp: on main one file cannot be fetched and two files arrive as one; with the mend all names are as they were">
 
 Of the 164 unit tests of `virtax-ingress`, 163 pass with the mend. The other, `a_control_node_at_an_ipv6_address_is_dialled`, fails here without it too, as this container has no IPv6.
 
 ### A mend that works here
 
-[The patch, with the test](https://github.com/LSUDOKO/nine-lives/blob/e3454fda1bc6cb9488496ce4f69841f5c5c90c7d/upstream/0028-SFTP-takes-and-gives-a-name-that-is-not-UTF-8-as-it-.patch), as `git am` takes it. It turns `raw-string` on, and `text` gives the bytes as they are: two lines beside the test. What it leaves: files that were sent before keep the names they got.
+[The patch, with the test](https://github.com/LSUDOKO/nine-lives/blob/8f2caecf97f456526c38cc7f3df25b5b1368a6a4/upstream/0028-SFTP-takes-and-gives-a-name-that-is-not-UTF-8-as-it-.patch), as `git am` takes it. It turns `raw-string` on, and `text` gives the bytes as they are: two lines beside the test. What it leaves: files that were sent before keep the names they got.

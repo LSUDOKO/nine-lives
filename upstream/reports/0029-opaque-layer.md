@@ -34,16 +34,16 @@ The files of a service that runs from an image are read through the same `extrac
 - A test with two layers and the whiteout, first in its layer and last, served by the tests' own registry and turned into a disk by `convert`.
 - An image that Docker 29.10.2 built from the Dockerfile above, on overlay2, with BuildKit and without: both wrote the opaque whiteout. The layers of the one BuildKit made went through the same `convert`.
 
-I read the disks with `debugfs`. No machine was started from one.
+I read the disks with `debugfs`. No machine was started from one. The test binary ran in a network of its own with a private address, for in this container's own network the tests' registry did not answer.
 
 ### As a terminal shows it
 
-On `main` as it is, and with the mend below ([before](https://github.com/LSUDOKO/nine-lives/blob/e3454fda1bc6cb9488496ce4f69841f5c5c90c7d/evidence/found/opaque-layer-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/e3454fda1bc6cb9488496ce4f69841f5c5c90c7d/evidence/found/opaque-layer-after.txt), as text).
+On `main` as it is, and with the mend below ([before](https://github.com/LSUDOKO/nine-lives/blob/8f2caecf97f456526c38cc7f3df25b5b1368a6a4/evidence/found/opaque-layer-before.txt), [after](https://github.com/LSUDOKO/nine-lives/blob/8f2caecf97f456526c38cc7f3df25b5b1368a6a4/evidence/found/opaque-layer-after.txt), as text).
 
-<img src="https://raw.githubusercontent.com/LSUDOKO/nine-lives/e3454fda1bc6cb9488496ce4f69841f5c5c90c7d/docs/media/found/found-opaque-layer.png" width="100%" alt="a Dockerfile that removes and makes /app again, the opaque whiteout in its layer, and the disk virtax makes: on main it has old.conf and sub/older.conf too; with the mend only new.conf">
+<img src="https://raw.githubusercontent.com/LSUDOKO/nine-lives/8f2caecf97f456526c38cc7f3df25b5b1368a6a4/docs/media/found/found-opaque-layer.png" width="100%" alt="a Dockerfile that removes and makes /app again, the opaque whiteout in its layer, and the disk virtax makes: on main it has old.conf and sub/older.conf too; with the mend only new.conf">
 
 With the mend, 75 of the 79 tests of `virtax-images` that ran pass. The other four are in `reach_tests` and fail here without it too, as this container has no IPv6.
 
 ### A mend that works here
 
-[The patch, with the test](https://github.com/LSUDOKO/nine-lives/blob/e3454fda1bc6cb9488496ce4f69841f5c5c90c7d/upstream/0029-A-directory-an-image-s-layer-empties-holds-nothing-o.patch), as `git am` takes it. It merges the layers in a file of its own, `worker/images/merged.go`, as `mutate.Extract` does, and keeps to opaque whiteouts. For 3,000 made-up images with whiteouts of single files and none that is opaque, its tar was the same as `mutate.Extract`'s, byte for byte. What it leaves: a disk that was made before keeps the files that came back.
+[The patch, with the test](https://github.com/LSUDOKO/nine-lives/blob/8f2caecf97f456526c38cc7f3df25b5b1368a6a4/upstream/0029-A-directory-an-image-s-layer-empties-holds-nothing-o.patch), as `git am` takes it. It merges the layers in a file of its own, `worker/images/merged.go`, as `mutate.Extract` does, and keeps to opaque whiteouts. For 3,000 made-up images with whiteouts of single files and none that is opaque, its tar was the same as `mutate.Extract`'s, byte for byte. What it leaves: a disk that was made before keeps the files that came back.
