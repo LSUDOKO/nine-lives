@@ -29,7 +29,11 @@ class RecordedTransfers(unittest.TestCase):
         self.assertEqual(report["result"]["balances"], [10000 - total, total])
 
     def test_first_touch(self):
-        report = json.loads((RUN / "first-touch.json").read_text())
+        for name in ("first-touch.json", "first-touch-repeat.json"):
+            with self.subTest(name=name):
+                self.check_sweeps(json.loads((RUN / name).read_text()))
+
+    def check_sweeps(self, report):
         rows = report["rows"]
         self.assertEqual(len(rows), 40)
         self.assertEqual(report["pairs"], 20)
@@ -50,7 +54,11 @@ class RecordedTransfers(unittest.TestCase):
         self.assertEqual(re.findall(r"in life (\d+)", text), ["2", "3", "4"])
 
     def test_renewal(self):
-        report = json.loads((RUN / "renew.json").read_text())
+        for name in ("renew.json", "upgrade.json"):
+            with self.subTest(name=name):
+                self.check_batch(json.loads((RUN / name).read_text()))
+
+    def check_batch(self, report):
         self.assertEqual(report["machines"], 6)
         self.assertEqual(len(report["standstill_ms"]), 6)
         self.assertGreaterEqual(len(report["checks"]), 7)
