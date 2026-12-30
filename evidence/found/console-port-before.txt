@@ -1,0 +1,14 @@
+# virtax main at 14030a01, as it is, with the new test
+
+$ cargo test -q -p virtax-install --bin virtax-install a_single_node_s_console_and_api_listen_apart
+running 1 test
+one_host_tests::a_single_node_s_console_and_api_listen_apart_from_the_ports_the_ingress_node_takes --- FAILED
+failures:
+---- one_host_tests::a_single_node_s_console_and_api_listen_apart_from_the_ports_the_ingress_node_takes stdout ----
+thread 'one_host_tests::a_single_node_s_console_and_api_listen_apart_from_the_ports_the_ingress_node_takes' (20887) panicked at installer/src/one_host_tests.rs:571:5:
+let through, though the ingress node takes it: ["the console's port 443", "the console's port 80", "the console's port 53", "the API's port 443"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    one_host_tests::a_single_node_s_console_and_api_listen_apart_from_the_ports_the_ingress_node_takes
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 454 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p virtax-install --bin virtax-install`

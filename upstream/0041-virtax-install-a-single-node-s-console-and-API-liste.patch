@@ -1,0 +1,117 @@
+From faec04b9803b7513982fcec1f7ef484737975d5c Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:30:57 +0000
+Subject: [PATCH] virtax-install: a single node's console and API listen apart
+ from the ingress node's ports
+
+---
+ installer/src/one_host.rs       | 18 ++++++++++
+ installer/src/one_host_tests.rs | 63 +++++++++++++++++++++++++++++++++
+ 2 files changed, 81 insertions(+)
+
+diff --git a/installer/src/one_host.rs b/installer/src/one_host.rs
+index bd00effa..ec680e69 100644
+--- a/installer/src/one_host.rs
++++ b/installer/src/one_host.rs
+@@ -526,6 +526,24 @@ pub(crate) fn place(spec: &mut ClusterSpec, one: OneHost) -> Result<()> {
+             }
+         }
+     }
++    if let Some(control) = spec.control.first() {
++        for (what, at) in [
++            ("the API's", control.api_listen),
++            ("the console's", control.console_listen),
++        ] {
++            let Some(at) = at.filter(|at| at.ip() == one.host || at.ip().is_unspecified()) else {
++                continue;
++            };
++            if let Some((port, _, held)) = ingress_own_ports(spec, one.host)
++                .into_iter()
++                .find(|(port, protocol, _)| *protocol == "tcp" && *port == at.port())
++            {
++                bail!(
++                    "the ingress node takes port {port} of the host's address for {held}, which holds {what} port {port} ({at}): what arrives there would never reach it; give it another port"
++                );
++            }
++        }
++    }
+     for node in &mut spec.control {
+         node.at = one.control().to_string();
+         node.listen = Some(one.control().into());
+diff --git a/installer/src/one_host_tests.rs b/installer/src/one_host_tests.rs
+index e3a26d77..bedf1cb6 100644
+--- a/installer/src/one_host_tests.rs
++++ b/installer/src/one_host_tests.rs
+@@ -511,6 +511,69 @@ fn spans_that_take_a_port_the_host_listens_on_are_named_with_its_program() {
+     );
+ }
+ 
++/// The console and the API cannot listen on the host's address at a port the ingress node takes of it: what arrives
++/// there is handed to the ingress node before the host's own socket is asked.
++#[test]
++fn a_single_node_s_console_and_api_listen_apart_from_the_ports_the_ingress_node_takes() {
++    let host = Ipv4Addr::new(192, 0, 2, 10);
++    let one = OneHost {
++        host,
++        range: range("10.255.255.248/29"),
++    };
++    let placed = |text: &str| {
++        let mut spec = ClusterSpec::parse(text).expect("the file alone is valid");
++        place(&mut spec, one).map_err(|error| format!("{error:#}"))
++    };
++    let with = |listen: &str| {
++        SINGLE_NODE.replace("name = \"ctl-0\"", &format!("name = \"ctl-0\"\n{listen}"))
++    };
++    // The next run refuses the host over the console the first one put there.
++    let spec = ClusterSpec::parse(&with("console_listen = \"192.0.2.10:443\"")).expect("valid");
++    let own = crate::one_host::ingress_own_ports(&spec, host);
++    let console = [(
++        "192.0.2.10".to_owned(),
++        443,
++        "tcp",
++        "virtax-console".to_owned(),
++    )];
++    assert_eq!(
++        crate::one_host::taken_own_ports(&console, &own, host),
++        ["virtax-console on 192.0.2.10:443/tcp"]
++    );
++    for apart in [
++        "console_listen = \"192.0.2.10:7480\"",
++        "console_listen = \"127.0.0.1:443\"",
++    ] {
++        assert_eq!(placed(&with(apart)), Ok(()), "{apart}");
++    }
++    let dns = with("console_listen = \"192.0.2.10:53\"").replace("# dns = {", "dns = {");
++    let mut taken = Vec::new();
++    for (listen, text) in [
++        (
++            "the console's port 443",
++            with("console_listen = \"192.0.2.10:443\""),
++        ),
++        (
++            "the console's port 80",
++            with("console_listen = \"0.0.0.0:80\""),
++        ),
++        ("the console's port 53", dns),
++        (
++            "the API's port 443",
++            with("api_listen = \"192.0.2.10:443\""),
++        ),
++    ] {
++        match placed(&text) {
++            Ok(()) => taken.push(listen),
++            Err(refused) => assert!(refused.contains(listen), "{listen}: {refused}"),
++        }
++    }
++    assert!(
++        taken.is_empty(),
++        "let through, though the ingress node takes it: {taken:?}"
++    );
++}
++
+ #[test]
+ fn a_single_node_s_range_for_ports_names_its_ports_and_none_of_the_api_s_or_the_console_s() {
+     let one = OneHost {
+-- 
+2.43.0
+
