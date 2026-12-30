@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-39 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk) and [two more](#two-more-of-the-command-line) that came from reading its code.
+41 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line) and [two more](#two-more-of-the-installer) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -184,3 +184,12 @@ In virtax 0.1.24 to 0.1.27, and on `main` at e03ca435; the tests ran on `main`, 
 |---|---|---|---|
 | `vx machine call`, `logs`, `tunnel`, `fs read` and `fs list` do nothing on Ctrl-C until their answer begins | [before](../evidence/found/interrupted-early-before.txt), [after](../evidence/found/interrupted-early-after.txt), [picture](media/found/found-interrupted-early.png) | [0036](../upstream/0036-An-interrupt-ends-vx-also-before-the-answer-to-its-c.patch) | [#3097](https://github.com/boxd-sh/virtax/issues/3097) |
 | `vx machine tunnel --listen` ends a local connection cleanly when its tunnel breaks, so half a download looks whole | [before](../evidence/found/tunnel-broken-before.txt), [after](../evidence/found/tunnel-broken-after.txt), [picture](media/found/found-tunnel-broken.png) | [0037](../upstream/0037-A-tunnel-that-breaks-resets-the-connection-vx-carrie.patch) | [#3098](https://github.com/boxd-sh/virtax/issues/3098) |
+
+## Two more of the installer
+
+In virtax 0.1.24 to 0.1.27, and on `main` at 4598eeee; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No real host was installed.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| `virtax-install` judges each file pool alone, so two that together take the room a worker keeps free get no warning | [before](../evidence/found/pools-together-before.txt), [after](../evidence/found/pools-together-after.txt), [picture](media/found/found-pools-together.png) | [0038](../upstream/0038-virtax-install-the-file-pools-on-the-layers-file-sys.patch) | [#3114](https://github.com/boxd-sh/virtax/issues/3114) |
+| `virtax-install` says "Broken pipe" in place of ssh's own reason when a host cannot be reached at the install step | [before](../evidence/found/ssh-says-why-before.txt), [after](../evidence/found/ssh-says-why-after.txt), [picture](media/found/found-ssh-says-why.png) | [0039](../upstream/0039-virtax-install-a-host-that-cannot-be-reached-is-said.patch) | [#3115](https://github.com/boxd-sh/virtax/issues/3115) |

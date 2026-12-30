@@ -4,7 +4,7 @@
 
 ### What happens
 
-A host passes the preflight and cannot be reached any more when its turn to be installed comes: it restarts, its network goes, or its sshd refuses the connection. The run ends with
+A host passes the preflight and cannot be reached any more when its turn to be installed comes: it restarts, its network goes, or its sshd refuses the connection. The reason given is then (here with the address of my test)
 
 ```
 failed to stream stdin over ssh to ssh://127.0.0.1:1: Broken pipe (os error 32)
@@ -24,7 +24,7 @@ In `installer/src/ssh.rs`, `run_stdin` writes the whole script to ssh and gives 
 
 An ssh that cannot connect ends without reading its input. A short script fits in the pipe (64 KiB on Linux), so the write succeeds and the reason is said. `install-node.sh` is 125,864 bytes and does not fit. `run_node_installer` (`installer/src/up.rs`, line 3419) sends it this way for every node it installs or updates.
 
-The preflight's scripts are far smaller, so a host that is down from the start is said rightly.
+The preflight's scripts fit in the pipe, so a host that is down from the start is said rightly.
 
 ### What I ran, and what not
 
