@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-35 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged) and [two more](#two-more-name-servers-and-long-names) that came from reading its code.
+37 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names) and [two more](#two-more-in-the-typescript-sdk) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -166,3 +166,12 @@ In virtax 0.1.24 to 0.1.26, and on `main` at 8b14ca6b. Each has a test that fail
 | --- | --- | --- | --- |
 | A name server that answers SERVFAIL or REFUSED ends a machine's lookup: the next one of name_servers is never asked | [before](../evidence/found/next-name-server-before.txt), [after](../evidence/found/next-name-server-after.txt), [picture](media/found/found-next-name-server.png) | [0032](../upstream/0032-A-name-server-that-says-it-cannot-answer-is-passed-o.patch) | [#3063](https://github.com/boxd-sh/virtax/issues/3063) |
 | A file whose name is near the longest cannot be saved by vx machine fs read --output, nor told to a machine: File name too long | [before](../evidence/found/long-names-before.txt), [after](../evidence/found/long-names-after.txt), [picture](media/found/found-long-names.png) | [0033](../upstream/0033-A-file-of-the-longest-name-is-read-into-a-file-and-t.patch) | [#3064](https://github.com/boxd-sh/virtax/issues/3064) |
+
+## Two more, in the TypeScript SDK
+
+In virtax 0.1.24 to 0.1.26, and on `main` at 8b14ca6b. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container against the SDK's own fake server. No real cluster was asked, and each report says what was not tried.
+
+| The fault | The runs | The mend | The report |
+| --- | --- | --- | --- |
+| TypeScript SDK: a signal aborted just after the call is made is not seen: followed logs and an exec never end, and a move is sent all the same | [before](../evidence/found/aborted-as-it-opens-before.txt), [after](../evidence/found/aborted-as-it-opens-after.txt), [picture](media/found/found-aborted-as-it-opens.png) | [0034](../upstream/0034-A-call-given-up-before-it-is-sent-is-not-sent-and-wh.patch) | [#3084](https://github.com/boxd-sh/virtax/issues/3084) |
+| TypeScript SDK: a device given no name takes one that another device was given, so the machine is refused: name-twice | [before](../evidence/found/device-names-before.txt), [after](../evidence/found/device-names-after.txt), [picture](media/found/found-device-names.png) | [0035](../upstream/0035-A-device-given-no-name-at-a-machine-s-making-takes-n.patch) | [#3085](https://github.com/boxd-sh/virtax/issues/3085) |
