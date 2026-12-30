@@ -1,0 +1,56 @@
+diff --git a/cluster/src/apply/room/segment_tests.rs b/cluster/src/apply/room/segment_tests.rs
+index 6551c7c4..5ef5dd65 100644
+--- a/cluster/src/apply/room/segment_tests.rs
++++ b/cluster/src/apply/room/segment_tests.rs
+@@ -97,3 +97,20 @@ fn a_worker_s_pool_record_says_its_segment_size_however_it_was_made() {
+     told(&mut state, "w1", 0);
+     assert_eq!(segment_of(&state, "w1"), SEGMENT, "nothing told keeps it");
+ }
++
++/// Two pool volumes the workers say are one size, and each worker's first piece.
++#[test]
++fn shown_pieces_of_two_volumes() {
++    let mut state = State::default();
++    for name in ["fast", "large"] {
++        let Ok(_) = state.put::<PoolSizes>(PoolSize::new(String::from(name), 1 << 40));
++    }
++    for worker in ["worker-0", "worker-1"] {
++        join(&mut state, worker);
++        want(&mut state, worker);
++        let pool = state.table::<Pools>().get(&String::from(worker)).expect("its pool").pool().clone();
++        for piece in pool.stretches {
++            println!("{worker} is handed {} from {} to {} GiB", piece.pool, piece.from >> 30, piece.to >> 30);
++        }
++    }
++}
+diff --git a/worker/storage/src/pools.rs b/worker/storage/src/pools.rs
+index a85766a7..7e8c7d23 100644
+--- a/worker/storage/src/pools.rs
++++ b/worker/storage/src/pools.rs
+@@ -219,4 +219,26 @@ mod tests {
+             "two pool volumes are waited for at once: {took:?}"
+         );
+     }
++
++    /// Two pool volumes of one file, opened as the server opens them.
++    #[test]
++    fn shown_two_volumes_of_one_file() {
++        let dir = tempfile::tempdir().expect("a directory");
++        let file = dir.path().join("pool.img");
++        let text = format!(
++            "node = \"w\"\nlocal = \"/l\"\n[pools.fast]\nfile = \"{0}\"\nsize = 1048576\n[pools.large]\nfile = \"{0}\"\nsize = 1048576\n",
++            file.display()
++        );
++        let path = dir.path().join("storage.toml");
++        std::fs::write(&path, text).expect("written");
++        let config = crate::config::Config::load(&path).expect("the storage server takes it");
++        let awake = Awake::at(dir.path().join("cpu_dma_latency"));
++        let pools = open(&config.pools, &awake).expect("both open").pools;
++        let (fast, large) = (&pools[&PoolName::from("fast")], &pools[&PoolName::from("large")]);
++        fast.write(0, &[b'f'; 4096]).expect("written");
++        large.write(0, &[b'l'; 4096]).expect("written");
++        let mut read = vec![0; 4096];
++        fast.read(0, &mut read).expect("read");
++        println!("written to fast at 0: 'f'; written to large at 0: 'l'; read from fast at 0: {:?}", char::from(read[0]));
++    }
+ }
