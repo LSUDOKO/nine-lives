@@ -1,0 +1,114 @@
+From ba9c08bec86eb44c0e7522cc63211dafe150ce15 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 08:32:37 +0000
+Subject: [PATCH] virtax-install: the file pools on the layers' file system are
+ counted together
+
+---
+ installer/src/disk.rs       | 44 ++++++++++++++++++++++++-------------
+ installer/src/disk_tests.rs | 25 +++++++++++++++++++++
+ 2 files changed, 54 insertions(+), 15 deletions(-)
+
+diff --git a/installer/src/disk.rs b/installer/src/disk.rs
+index 28a64928..452214b0 100644
+--- a/installer/src/disk.rs
++++ b/installer/src/disk.rs
+@@ -123,8 +123,8 @@ pub(crate) fn disk_look(said: &str) -> Option<DiskLook> {
+ /// What a worker's host is told of its room: a refusal when this run installs
+ /// the worker (`installs`) and it has less free than a worker keeps; when the
+ /// worker runs already, words that its machines' writes wait now, and the run
+-/// goes on; and when a file pool on the same file system may grow past it,
+-/// words that once it has, the writes wait.
++/// goes on; and when the file pools on the same file system may together grow
++/// past it, words that once they have, the writes wait.
+ pub(crate) fn disk_judged(
+     worker: &str,
+     layers: &str,
+@@ -152,21 +152,35 @@ pub(crate) fn disk_judged(
+             ),
+         };
+     }
+-    let said = look
++    let growing: Vec<&PoolLook> = look
+         .pools
+         .iter()
+-        .filter(|pool| pool.same && look.free.saturating_sub(pool.grows) < kept)
+-        .map(|pool| {
+-            format!(
+-                "worker '{worker}''s pool file {}, on the same file system as its layers, may still grow by {}, which would leave {} of the {} the worker keeps free: once it has grown, its machines' writes wait for room",
+-                pool.file,
+-                shown(pool.grows),
+-                shown_under(look.free.saturating_sub(pool.grows), kept),
+-                shown(kept)
+-            )
+-        })
+-        .collect::<Vec<_>>();
+-    let mut said = said;
++        .filter(|pool| pool.same && pool.grows > 0)
++        .collect();
++    let grows = growing
++        .iter()
++        .fold(0u64, |sum, pool| sum.saturating_add(pool.grows));
++    let left = look.free.saturating_sub(grows);
++    let mut said = Vec::new();
++    if left < kept {
++        let (files, together, once) = match growing.as_slice() {
++            [pool] => (format!("file {}", pool.file), "", "it has"),
++            pools => {
++                let files: Vec<&str> = pools.iter().map(|pool| pool.file.as_str()).collect();
++                (
++                    format!("files {}", files.join(" and ")),
++                    " together",
++                    "they have",
++                )
++            }
++        };
++        said.push(format!(
++            "worker '{worker}''s pool {files}, on the same file system as its layers, may still grow by {}{together}, which would leave {} of the {} the worker keeps free: once {once} grown, its machines' writes wait for room",
++            shown(grows),
++            shown_under(left, kept),
++            shown(kept)
++        ));
++    }
+     said.extend(away_said(worker, look, kept));
+     (None, said)
+ }
+diff --git a/installer/src/disk_tests.rs b/installer/src/disk_tests.rs
+index 0035d14d..463357ed 100644
+--- a/installer/src/disk_tests.rs
++++ b/installer/src/disk_tests.rs
+@@ -320,6 +320,31 @@ fn a_put_away_file_with_room_enough_or_elsewhere_is_not_warned_of() {
+     }
+ }
+ 
++#[test]
++fn two_file_pools_on_the_layers_file_system_are_counted_together() {
++    let look = |free: u64| {
++        disk_look(&format!(
++            "disk {} {}\npool 1 {} /var/lib/virtax/a.img\npool 1 {} /var/lib/virtax/b.img\n",
++            free * GIB,
++            200 * GIB,
++            16 * GIB,
++            16 * GIB
++        ))
++        .expect("said")
++    };
++    let (_, said) = disk_judged("worker-0", "/var/lib/virtax/storage", &look(60), true);
++    assert!(said.is_empty(), "room for both: {said:?}");
++    let (refused, said) = disk_judged("worker-0", "/var/lib/virtax/storage", &look(40), true);
++    assert!(refused.is_none());
++    assert!(
++        said.len() == 1
++            && said[0].contains("/var/lib/virtax/a.img")
++            && said[0].contains("/var/lib/virtax/b.img")
++            && said[0].contains("would leave 8 GiB of the 20 GiB"),
++        "40 GiB free, less 16 and 16, is 8 GiB, under the 20 GiB kept: {said:?}"
++    );
++}
++
+ #[test]
+ fn a_pool_file_and_a_put_away_file_are_counted_together() {
+     let look = disk_look(&format!(
+-- 
+2.43.0
+

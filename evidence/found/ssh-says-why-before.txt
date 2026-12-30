@@ -1,0 +1,14 @@
+# virtax main at 4598eeee, as it is, with the new test
+
+$ cargo test -q -p virtax-install --bin virtax-install a_host_that_cannot_be_reached
+running 1 test
+ssh::tests::a_host_that_cannot_be_reached_is_said_in_ssh_s_words_whatever_was_to_be_sent --- FAILED
+failures:
+---- ssh::tests::a_host_that_cannot_be_reached_is_said_in_ssh_s_words_whatever_was_to_be_sent stdout ----
+thread 'ssh::tests::a_host_that_cannot_be_reached_is_said_in_ssh_s_words_whatever_was_to_be_sent' (11247) panicked at installer/src/ssh.rs:591:13:
+125864 bytes to send: failed to stream stdin over ssh to ssh://127.0.0.1:1: Broken pipe (os error 32)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    ssh::tests::a_host_that_cannot_be_reached_is_said_in_ssh_s_words_whatever_was_to_be_sent
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 448 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p virtax-install --bin virtax-install`
