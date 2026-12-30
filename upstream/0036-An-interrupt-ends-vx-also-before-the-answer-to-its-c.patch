@@ -1,0 +1,303 @@
+From 2f33d45b992eaa50512fa27d7ebf5f1277326dc3 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:25:51 +0000
+Subject: [PATCH] An interrupt ends vx also before the answer to its call has
+ begun
+
+---
+ cli/src/files.rs               |  14 +++-
+ cli/src/inside.rs              |  73 +++++++++++++------
+ cli/src/system.rs              |   8 +++
+ cli/tests/interrupted_early.rs | 125 +++++++++++++++++++++++++++++++++
+ 4 files changed, 195 insertions(+), 25 deletions(-)
+ create mode 100644 cli/tests/interrupted_early.rs
+
+diff --git a/cli/src/files.rs b/cli/src/files.rs
+index 5a6a902d..5a2bbff1 100644
+--- a/cli/src/files.rs
++++ b/cli/src/files.rs
+@@ -270,7 +270,12 @@ impl Read {
+             user: None,
+         };
+         let mut interrupt = Interrupt::listen()?;
+-        let mut answers = cx.control().await?.fs.read(request).await?.into_inner();
++        let opened =
++            async { Ok::<_, Failure>(cx.control().await?.fs.read(request).await?.into_inner()) };
++        let Some(opened) = interrupt.or(opened).await else {
++            return Ok(INTERRUPTED);
++        };
++        let mut answers = opened?;
+         let output = self.output.clone().unwrap_or(Here::Standard);
+         let mut received = Received::default();
+         let mut saving: Option<Saving> = None;
+@@ -810,7 +815,12 @@ impl List {
+             user: None,
+         };
+         let mut interrupt = Interrupt::listen()?;
+-        let mut listed = cx.control().await?.fs.list(request).await?.into_inner();
++        let opened =
++            async { Ok::<_, Failure>(cx.control().await?.fs.list(request).await?.into_inner()) };
++        let Some(opened) = interrupt.or(opened).await else {
++            return Ok(INTERRUPTED);
++        };
++        let mut listed = opened?;
+         let mut entries = Vec::new();
+         loop {
+             tokio::select! {
+diff --git a/cli/src/inside.rs b/cli/src/inside.rs
+index 195eab8d..611b5c3e 100644
+--- a/cli/src/inside.rs
++++ b/cli/src/inside.rs
+@@ -359,21 +359,34 @@ impl Logs {
+             tail: self.tail,
+         };
+         let mut interrupt = Interrupt::listen()?;
+-        let mut lines = cx
+-            .control()
+-            .await?
+-            .inside
+-            .logs(request.clone())
+-            .await?
+-            .into_inner();
++        let opened = async {
++            Ok::<_, Failure>(
++                cx.control()
++                    .await?
++                    .inside
++                    .logs(request.clone())
++                    .await?
++                    .into_inner(),
++            )
++        };
++        let Some(opened) = interrupt.or(opened).await else {
++            return Ok(INTERRUPTED);
++        };
++        let mut lines = opened?;
+         loop {
+             tokio::select! {
+                 line = lines.message() => match line {
+                     Ok(None) | Err(_) if self.follow => {
+                         // A followed log goes on from now: what was written while it was away is not repeated.
+-                        tokio::time::sleep(crate::cluster::FOLLOW_AGAIN_AFTER).await;
+                         request.tail = Some(0);
+-                        lines = cx.control().await?.inside.logs(request.clone()).await?.into_inner();
++                        let again = async {
++                            tokio::time::sleep(crate::cluster::FOLLOW_AGAIN_AFTER).await;
++                            Ok::<_, Failure>(cx.control().await?.inside.logs(request.clone()).await?.into_inner())
++                        };
++                        let Some(again) = interrupt.or(again).await else {
++                            return Ok(INTERRUPTED);
++                        };
++                        lines = again?;
+                     }
+                     Err(status) => return Err(status.into()),
+                     Ok(Some(line)) if cx.out.json => cx.out.item(json::of(&line, "virtax.control.inside.Line"), View::Nothing),
+@@ -532,13 +545,20 @@ impl Tunnel {
+             .await
+             .map_err(|_| lost())?;
+         let mut interrupt = Interrupt::listen()?;
+-        let mut answers = cx
+-            .control()
+-            .await?
+-            .inside
+-            .tunnel(ReceiverStream::new(receiver))
+-            .await?
+-            .into_inner();
++        let opened = async {
++            Ok::<_, Failure>(
++                cx.control()
++                    .await?
++                    .inside
++                    .tunnel(ReceiverStream::new(receiver))
++                    .await?
++                    .into_inner(),
++            )
++        };
++        let Some(opened) = interrupt.or(opened).await else {
++            return Ok(INTERRUPTED);
++        };
++        let mut answers = opened?;
+         let mut sender = Some(sender);
+         let mut keys = stdin();
+         let mut output = Passed::to(Side::Stdout, Terminal::Kept);
+@@ -702,13 +722,20 @@ impl Call {
+         sender.send(start).await.map_err(|_| lost())?;
+         sender.send(said(message)).await.map_err(|_| lost())?;
+         drop(sender);
+-        let mut answers = cx
+-            .control()
+-            .await?
+-            .inside
+-            .call(ReceiverStream::new(receiver))
+-            .await?
+-            .into_inner();
++        let opened = async {
++            Ok::<_, Failure>(
++                cx.control()
++                    .await?
++                    .inside
++                    .call(ReceiverStream::new(receiver))
++                    .await?
++                    .into_inner(),
++            )
++        };
++        let Some(opened) = interrupt.or(opened).await else {
++            return Ok(INTERRUPTED);
++        };
++        let mut answers = opened?;
+         let mut output = Passed::to(Side::Stdout, Terminal::Kept);
+         loop {
+             tokio::select! {
+diff --git a/cli/src/system.rs b/cli/src/system.rs
+index f23d1183..fb7dc345 100644
+--- a/cli/src/system.rs
++++ b/cli/src/system.rs
+@@ -225,6 +225,14 @@ impl Interrupt {
+     pub async fn recv(&mut self) -> Option<()> {
+         self.signal.recv().await
+     }
++
++    /// What `work` gives, or None when an interrupt comes first.
++    pub async fn or<T>(&mut self, work: impl Future<Output = T>) -> Option<T> {
++        tokio::select! {
++            done = work => Some(done),
++            _ = self.recv() => None,
++        }
++    }
+ }
+ 
+ /// Every signal of [`Signal`], for a command with a terminal or a stream it passes on.
+diff --git a/cli/tests/interrupted_early.rs b/cli/tests/interrupted_early.rs
+new file mode 100644
+index 00000000..06a67375
+--- /dev/null
++++ b/cli/tests/interrupted_early.rs
+@@ -0,0 +1,125 @@
++#![cfg(unix)]
++
++use std::net::{Ipv4Addr, SocketAddr};
++use std::process::Stdio;
++use std::time::Duration;
++
++use tokio::net::TcpListener;
++use tokio::sync::Notify;
++use tokio_stream::wrappers::TcpListenerStream;
++use tonic::codegen::BoxStream;
++use tonic::{Request, Response, Status, Streaming, async_trait};
++use virtax_control_api::{fs as f, inside as i};
++
++/// Told each time the fake was asked something.
++static ASKED: Notify = Notify::const_new();
++
++/// A control node whose every answer is still to begin, as the answer of a
++/// guest service's operation that is still at work.
++#[derive(Clone)]
++struct AtWork;
++
++async fn at_work<T>() -> Result<Response<T>, Status> {
++    ASKED.notify_one();
++    std::future::pending().await
++}
++
++#[async_trait]
++impl i::inside_server::Inside for AtWork {
++    async fn call(
++        &self,
++        _: Request<Streaming<i::CallRequest>>,
++    ) -> Result<Response<BoxStream<i::Chunk>>, Status> {
++        at_work().await
++    }
++
++    async fn logs(
++        &self,
++        _: Request<i::LogsRequest>,
++    ) -> Result<Response<BoxStream<i::Line>>, Status> {
++        at_work().await
++    }
++
++    async fn tunnel(
++        &self,
++        _: Request<Streaming<i::TunnelRequest>>,
++    ) -> Result<Response<BoxStream<i::Chunk>>, Status> {
++        at_work().await
++    }
++}
++
++#[async_trait]
++impl f::fs_server::Fs for AtWork {
++    async fn read(
++        &self,
++        _: Request<f::ReadRequest>,
++    ) -> Result<Response<BoxStream<f::Read>>, Status> {
++        at_work().await
++    }
++
++    async fn list(
++        &self,
++        _: Request<f::ListRequest>,
++    ) -> Result<Response<BoxStream<f::Entry>>, Status> {
++        at_work().await
++    }
++}
++
++const API: Ipv4Addr = Ipv4Addr::new(127, 87, 0, 1);
++
++/// How vx, run with `args`, ends when it is interrupted once the control node
++/// has its call and has not begun to answer.
++async fn interrupted(args: &[&str]) -> String {
++    let home = std::env::temp_dir().join("vx-interrupted-early");
++    let mut vx = tokio::process::Command::new(env!("CARGO_BIN_EXE_vx"))
++        .arg("machine")
++        .args(args)
++        .env("VIRTAX_API", API.to_string())
++        .env("VIRTAX_API_KEY", "secret")
++        .env("HOME", &home)
++        .stdin(Stdio::null())
++        .stdout(Stdio::null())
++        .stderr(Stdio::null())
++        .kill_on_drop(true)
++        .spawn()
++        .expect("vx runs");
++    tokio::time::timeout(Duration::from_secs(20), ASKED.notified())
++        .await
++        .expect("vx asks");
++    let pid = nix::unistd::Pid::from_raw(i32::try_from(vx.id().expect("a pid")).expect("a pid"));
++    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGINT).expect("the signal is sent");
++    match tokio::time::timeout(Duration::from_secs(5), vx.wait()).await {
++        Ok(ended) => format!("exit code {:?}", ended.expect("vx's end").code()),
++        Err(_) => "still running 5 s after".to_owned(),
++    }
++}
++
++/// An interrupt ends vx also before the answer has begun, as while an
++/// operation of a guest service is still at work.
++#[tokio::test(flavor = "multi_thread")]
++async fn an_interrupt_ends_vx_before_the_answer_begins() {
++    let listener = TcpListener::bind(SocketAddr::from((API, 7400)))
++        .await
++        .expect("a loopback address to listen on");
++    tokio::spawn(
++        tonic::transport::Server::builder()
++            .add_service(i::inside_server::InsideServer::new(AtWork))
++            .add_service(f::fs_server::FsServer::new(AtWork))
++            .serve_with_incoming(TcpListenerStream::new(listener)),
++    );
++    let mut wrong = Vec::new();
++    for args in [
++        &["call", "m-1", "backup", "/backup.Backup/Run"][..],
++        &["logs", "m-1"],
++        &["tunnel", "m-1", "80"],
++        &["fs", "read", "m-1", "/srv/dump.sql"],
++        &["fs", "list", "m-1", "/srv"],
++    ] {
++        let ended = interrupted(args).await;
++        println!("vx machine {}, interrupted: {ended}", args.join(" "));
++        if ended != "exit code Some(130)" {
++            wrong.push(args.join(" "));
++        }
++    }
++    assert!(wrong.is_empty(), "not ended by an interrupt: {wrong:?}");
++}
+-- 
+2.43.0
+

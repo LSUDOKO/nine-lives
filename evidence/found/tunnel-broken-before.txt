@@ -1,0 +1,15 @@
+# virtax main at e03ca435, as it is, with the new test
+
+$ cargo test -q -p virtax-cli --test tunnel_broken -- --nocapture
+running 1 test
+the service ends: read "half", then a clean end, vx says nothing
+the tunnel breaks: read "half", then a clean end, vx says nothing
+thread 'a_tunnel_that_breaks_resets_the_connection_it_carries_and_never_ends_it' (14411) panicked at cli/tests/tunnel_broken.rs:128:5:
+assertion `left == right` failed: a broken tunnel is no end
+  left: "a clean end"
+ right: "ConnectionReset"
+a_tunnel_that_breaks_resets_the_connection_it_carries_and_never_ends_it --- FAILED
+failures:
+failures:
+    a_tunnel_that_breaks_resets_the_connection_it_carries_and_never_ends_it
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.43s
