@@ -1,0 +1,11 @@
+# virtax main at 9e51d3f8, with the mend (upstream/0044-A-link-s-failed-check-ends-with-the-session-it-faile.patch)
+
+$ cargo test -q -p virtax-fabric --lib a_switch_whose_bfd
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 209 filtered out; finished in 0.00s
+
+$ cargo test -q -p virtax-fabric --lib
+link::tests::a_check_is_heard_only_when_it_came_over_this_link --- FAILED
+link::tests::bfd_sends_from_the_first_free_port_of_its_range_from_the_link_s_own --- FAILED
+test result: FAILED. 205 passed; 2 failed; 3 ignored; 0 measured; 0 filtered out; finished in 1.23s

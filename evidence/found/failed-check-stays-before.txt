@@ -1,0 +1,14 @@
+# virtax main at 9e51d3f8, as it is, with the new test
+
+$ cargo test -q -p virtax-fabric --lib a_switch_whose_bfd
+running 1 test
+speaker::tests::a_switch_whose_bfd_is_gone_is_spoken_to_on_its_session_alone_once_it_is_up_again --- FAILED
+failures:
+---- speaker::tests::a_switch_whose_bfd_is_gone_is_spoken_to_on_its_session_alone_once_it_is_up_again stdout ----
+thread 'speaker::tests::a_switch_whose_bfd_is_gone_is_spoken_to_on_its_session_alone_once_it_is_up_again' (19379) panicked at fabric/src/speaker_tests.rs:541:5:
+the link's session is up and told a way to 10.255.0.1/32, and the host has no route to it
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    speaker::tests::a_switch_whose_bfd_is_gone_is_spoken_to_on_its_session_alone_once_it_is_up_again
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 209 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p virtax-fabric --lib`

@@ -1,0 +1,108 @@
+From e3c5a0c566f5fa6757f57241596dad9ae07b6647 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:24:14 +0000
+Subject: [PATCH] A link's failed check ends with the session it failed: a
+ switch back without BFD is spoken to on its session alone
+
+---
+ fabric/src/rib.rs           |  3 ++
+ fabric/src/speaker_tests.rs | 69 +++++++++++++++++++++++++++++++++++++
+ 2 files changed, 72 insertions(+)
+
+diff --git a/fabric/src/rib.rs b/fabric/src/rib.rs
+index 880bf9c9..83f5edce 100644
+--- a/fabric/src/rib.rs
++++ b/fabric/src/rib.rs
+@@ -122,6 +122,9 @@ impl Rib {
+         match session {
+             LinkSession::Up => {
+                 heard.alive.session = true;
++                // Passed until BFD says otherwise of this session, as at the start: a
++                // switch that came back without BFD would never say it passed again.
++                heard.alive.checked = true;
+             }
+             LinkSession::Down => {
+                 heard.alive.session = false;
+diff --git a/fabric/src/speaker_tests.rs b/fabric/src/speaker_tests.rs
+index a5098372..87668c88 100644
+--- a/fabric/src/speaker_tests.rs
++++ b/fabric/src/speaker_tests.rs
+@@ -475,6 +475,75 @@ async fn the_switchs_admin_down_leaves_the_link_and_a_failed_check_takes_it_out(
+     );
+ }
+ 
++#[tokio::test]
++async fn a_switch_whose_bfd_is_gone_is_spoken_to_on_its_session_alone_once_it_is_up_again() {
++    use crate::bfd::{Bfd, Change, Packet, State, Why};
++    let table = Fake::default();
++    let mut bench = table_bench(Gate::Open, &table);
++    let up1 = Link::new("up1");
++    let far = far();
++    let tell = |bench: &mut Bench| {
++        heard(
++            bench,
++            "up1",
++            crate::wire::Heard::Changes(vec![crate::wire::Change::Endpoint {
++                block: far,
++                way: Some(crate::wire::Way {
++                    next_hop: "fe80::9".parse().expect("an address"),
++                    path_length: 1,
++                }),
++            }]),
++        );
++    };
++    let now = Instant::now();
++    let mut bfd = Bfd::new(NonZeroU32::new(1).expect("not zero"));
++    let mut from_the_switch = Bfd::new(NonZeroU32::new(2).expect("not zero"));
++    let mut said = |bfd: &mut Bfd, state: State, at: Instant| {
++        let packet = Packet {
++            state,
++            yours: 1,
++            ..from_the_switch.packet()
++        };
++        bfd.received(&packet, at)
++    };
++
++    up(&mut bench);
++    tell(&mut bench);
++    assert_eq!(
++        said(&mut bfd, State::Init, now),
++        Some(Change::Up),
++        "the switch runs BFD"
++    );
++    bench.core.link(&up1, LinkEvent::Checked(Change::Up));
++    assert!(table.held.borrow().contains_key(&far), "the way is kept");
++
++    let later = now + bfd.detection();
++    let failed = bfd.expired(later).expect("the switch falls silent");
++    assert_eq!(failed, Change::Down(Why::DetectionTimeExpired));
++    bench.core.link(&up1, LinkEvent::Checked(failed));
++    bench
++        .core
++        .link(&up1, LinkEvent::Down(crate::session::Ended::Closed));
++    assert!(!table.held.borrow().contains_key(&far), "taken out");
++
++    // The switch is back, and no longer runs BFD: its session comes up, it tells its
++    // routes, and nothing more is heard of the check, not even an admin down.
++    assert_eq!(said(&mut bfd, State::AdminDown, later), None);
++    up(&mut bench);
++    tell(&mut bench);
++    let link = bench
++        .core
++        .seen()
++        .links
++        .into_iter()
++        .find(|one| one.link == up1);
++    assert!(link.is_some_and(|link| link.up), "said to be up");
++    assert!(
++        table.held.borrow().contains_key(&far),
++        "the link's session is up and told a way to {far}, and the host has no route to it"
++    );
++}
++
+ #[tokio::test]
+ async fn a_route_the_kernel_dropped_is_put_back_after_a_link_event() {
+     let table = Fake::default();
+-- 
+2.43.0
+
