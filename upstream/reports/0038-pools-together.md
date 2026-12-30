@@ -1,6 +1,6 @@
 # virtax-install judges each file pool alone, so two that together take a worker's kept room get no warning
 
-**virtax 0.1.27**, and `main` at 4598eeee, the newest as I write, where I ran the tests. The lines are of `main`. 0.1.24, 0.1.25 and 0.1.26 have the same check, by reading.
+**virtax 0.1.27**, and `main` at 4598eeee, where I ran the tests; the installer is the same at 6d0c7cd9, the newest as I write. The lines are of `main`. 0.1.24, 0.1.25 and 0.1.26 have the same check, by reading.
 
 ### What happens
 
@@ -32,7 +32,7 @@ In `installer/src/disk.rs`, `disk_judged` looks at each pool as if it were the o
 
 Here each pool leaves 24 GiB, which is enough, so neither is said.
 
-The put_away file is judged otherwise: `away_said`, below it, first takes off what all the pools on that file system may still take. The test `a_pool_file_and_a_put_away_file_are_counted_together` holds it to that. A worker with a put_away file on that file system is therefore warned, in the put_away file's name. One without is not.
+The put_away file is judged otherwise, since 0.1.26: `away_said`, below it, first takes off what all the pools on that file system may still take. The test `a_pool_file_and_a_put_away_file_are_counted_together` holds it to that. A worker with a put_away file on that file system is therefore warned, in the put_away file's name. One without is not.
 
 ### What I ran, and what not
 
@@ -48,7 +48,7 @@ On `main` as it is, and with the mend below ([before](https://github.com/LSUDOKO
 
 <img src="https://raw.githubusercontent.com/LSUDOKO/nine-lives/3c7f83c0d3994dbdb5a9cf0565386eaa2b9c20ea/docs/media/found/found-pools-together.png" width="100%" alt="two pools of 16 GiB on a file system with 40 GiB free, of which 20 are kept: on main the list of warnings is empty and the test fails; with the mend it passes">
 
-With the mend, all 443 tests of the installer that run without root pass; 20 are left out, as on `main`.
+With the mend, all 443 tests of the installer that run here pass. 20 more are marked `ignore`, as on `main`, and were not run: most need root.
 
 ### A mend that works here
 

@@ -1,6 +1,6 @@
 # virtax-install says "Broken pipe" in place of ssh's reason when a host cannot be reached at the install step
 
-**virtax 0.1.27**, and `main` at 4598eeee, the newest as I write, where I ran the tests. The lines are of `main`. 0.1.24, 0.1.25 and 0.1.26 have the same code, by reading.
+**virtax 0.1.27**, and `main` at 4598eeee, where I ran the tests; the installer is the same at 6d0c7cd9, the newest as I write. The lines are of `main`. 0.1.24, 0.1.25 and 0.1.26 have the same code, by reading.
 
 ### What happens
 
@@ -39,7 +39,7 @@ On `main` as it is, and with the mend below ([before](https://github.com/LSUDOKO
 
 <img src="https://raw.githubusercontent.com/LSUDOKO/nine-lives/3c7f83c0d3994dbdb5a9cf0565386eaa2b9c20ea/docs/media/found/found-ssh-says-why.png" width="100%" alt="install-node.sh sent by ssh to a port where nothing listens: on main the error is Broken pipe and the test fails; with the mend it is ssh's Connection refused and the test passes">
 
-With the mend, all 443 tests of the installer that run without root pass; 20 are left out, as on `main`.
+With the mend, all 443 tests of the installer that run here pass. 20 more are marked `ignore`, as on `main`, and were not run: most need root.
 
 ### A mend that works here
 
