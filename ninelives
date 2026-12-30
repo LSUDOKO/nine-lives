@@ -13,6 +13,7 @@
         --limit N                renew at most N machines this time
         --max-pause-ms N         stop after a pause longer than N milliseconds
         --max-ready-ms N         stop if handoff through guest verification exceeds N ms
+        --canary ID@LIFE         recheck a previously renewed guest throughout this batch
         --guest-check PATH       require a guest health check and unchanged boot ID
     ninelives undo                puts virtax's own virtax-vmm back
 
@@ -272,6 +273,28 @@ def guest_check(one, path, stage):
     return boot
 
 
+def check_canary(expected, build, path, boot):
+    """Bracket the guest probe with fresh host observations."""
+    name = expected["machine"]
+    for phase in ("before", "after"):
+        current = machine(name)
+        if (any(current[k] != expected[k] for k in ("machine", "life", "keeper", "monitor"))
+                or not current["alive"] or not current["kept"] or current["outdated"]):
+            raise Refused(f"canary {name} changed or lost protection")
+        try:
+            exe = os.stat(f"/proc/{current['monitor']}/exe")
+            if not os.path.samestat(build, exe) or not os.path.samestat(build, MONITOR.stat()):
+                raise Refused(f"canary {name} is not on the selected build")
+        except OSError as error:
+            raise Refused(f"cannot verify canary {name}: {error}") from error
+        if phase == "before":
+            observed = guest_check(current, path, "after")
+            if boot is not None and observed != boot:
+                raise Refused(f"canary {name} changed boot ID")
+    print(f"canary {name} life {expected['life']} verified", flush=True)
+    return observed
+
+
 def renew(words, as_json=False):
     parser = argparse.ArgumentParser(prog="ninelives renew", allow_abbrev=False)
     parser.add_argument("--dry-run", action="store_true", help="preview without sending signals")
@@ -279,6 +302,7 @@ def renew(words, as_json=False):
     parser.add_argument("--max-pause-ms", type=positive, help="stop after a longer standstill")
     parser.add_argument("--max-ready-ms", type=positive, help="limit handoff through guest verification")
     parser.add_argument("--guest-check", metavar="PATH", help="run a guest executable before and after each handoff")
+    parser.add_argument("--canary", metavar="ID@LIFE", help="guard rollout with a previously renewed guest")
     parser.add_argument("machines", nargs="*", help="default: all outdated monitors")
     args = parser.parse_intermixed_args(words)
     if args.max_ready_ms and not args.guest_check:
@@ -295,6 +319,16 @@ def renew(words, as_json=False):
     for one in batch:
         if not one["alive"] or not one["kept"]:
             raise Refused(f"{one['machine']} needs a live monitor and keeper before renewal")
+    canary = None
+    if args.canary is not None:
+        name, _, life = args.canary.partition("@")
+        if not args.guest_check or not name or not re.fullmatch("[0-9]{1,20}", life):
+            raise Refused("--canary requires ID@LIFE and --guest-check")
+        canary = machine(name)
+        if canary["machine"] != name or canary["life"] != int(life):
+            raise Refused("canary needs its full machine ID and expected life")
+        if any(one["machine"] == name for one in batch):
+            raise Refused("canary cannot be part of the renewal batch")
     if args.dry_run:
         if as_json:
             print(json.dumps([one["machine"] for one in batch]))
@@ -307,9 +341,12 @@ def renew(words, as_json=False):
         print("No outdated monitors found.")
         return 0
     build = MONITOR.stat()
+    canary_boot = None
     for one in batch:
         if args.guest_check:
             boot = guest_check(one, args.guest_check, "before")
+        if canary:
+            canary_boot = check_canary(canary, build, args.guest_check, canary_boot)
         if not os.path.samestat(build, MONITOR.stat()):
             raise Refused("installed monitor changed during rollout")
         start = time.monotonic_ns()
@@ -338,6 +375,8 @@ def renew(words, as_json=False):
                               "Remaining machines left alone")
         if args.max_pause_ms and pause > args.max_pause_ms * 1000:
             raise Refused(f"{one['machine']} exceeded {args.max_pause_ms} ms. Remaining machines left alone")
+    if canary:
+        check_canary(canary, build, args.guest_check, canary_boot)
     return 0
 
 
