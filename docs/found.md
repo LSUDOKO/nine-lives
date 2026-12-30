@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-41 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line) and [two more](#two-more-of-the-installer) that came from reading its code.
+43 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line), [two](#two-more-of-the-installer) and [two more](#two-more-of-a-single-node) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -193,3 +193,12 @@ In virtax 0.1.24 to 0.1.27, and on `main` at 4598eeee; the tests ran on `main`, 
 |---|---|---|---|
 | `virtax-install` judges each file pool alone, so two that together take the room a worker keeps free get no warning | [before](../evidence/found/pools-together-before.txt), [after](../evidence/found/pools-together-after.txt), [picture](media/found/found-pools-together.png) | [0038](../upstream/0038-virtax-install-the-file-pools-on-the-layers-file-sys.patch) | [#3114](https://github.com/boxd-sh/virtax/issues/3114) |
 | `virtax-install` says "Broken pipe" in place of ssh's own reason when a host cannot be reached at the install step | [before](../evidence/found/ssh-says-why-before.txt), [after](../evidence/found/ssh-says-why-after.txt), [picture](media/found/found-ssh-says-why.png) | [0039](../upstream/0039-virtax-install-a-host-that-cannot-be-reached-is-said.patch) | [#3115](https://github.com/boxd-sh/virtax/issues/3115) |
+
+## Two more of a single node
+
+In virtax 0.1.24 to 0.1.27, and on `main` at 14030a01; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No real host was installed, and no real firewall was on.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| On a single node, the firewall lines `virtax-install` gives leave out the console's port, and the API's when it is not 7400 | [before](../evidence/found/firewall-lines-before.txt), [after](../evidence/found/firewall-lines-after.txt), [picture](media/found/found-firewall-lines.png) | [0040](../upstream/0040-virtax-install-a-single-node-s-firewall-lines-let-in.patch) | [#3123](https://github.com/boxd-sh/virtax/issues/3123) |
+| `virtax-install` takes a single node whose console or API listens on a port the ingress node takes, where it is never reached from outside | [before](../evidence/found/console-port-before.txt), [after](../evidence/found/console-port-after.txt), [picture](media/found/found-console-port.png) | [0041](../upstream/0041-virtax-install-a-single-node-s-console-and-API-liste.patch) | [#3124](https://github.com/boxd-sh/virtax/issues/3124) |

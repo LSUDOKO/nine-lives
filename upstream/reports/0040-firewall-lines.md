@@ -33,7 +33,7 @@ For several hosts, `needs` in `installer/src/firewall.rs` takes them from the fi
 
 ### What I ran, and what not
 
-- A test that runs the installer's own look at the host (`one_host::look`) with the file above, once with ufw on and once with firewalld. Its ssh is a stand-in that answers for the host. On `main` the warning has neither 7480 nor 8400.
+- A test that runs the installer's own look at the host (`one_host::look`) with the file above, once with ufw on and once with firewalld. Its ssh is a stand-in that answers for the host. On `main` ufw's lines have neither 7480 nor 8400, and the test ends there: that firewalld's lack them too is by reading. With the mend both are right.
 - The whole test suite of the installer.
 
 No real host was installed and no real firewall was on: that ufw and firewalld drop what no line lets in is their default, and what the warning itself says.
