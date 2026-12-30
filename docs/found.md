@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-37 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names) and [two more](#two-more-in-the-typescript-sdk) that came from reading its code.
+39 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk) and [two more](#two-more-of-the-command-line) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -175,3 +175,12 @@ In virtax 0.1.24 to 0.1.26, and on `main` at 8b14ca6b. Each has a test that fail
 | --- | --- | --- | --- |
 | TypeScript SDK: a signal aborted just after the call is made is not seen: followed logs and an exec never end, and a move is sent all the same | [before](../evidence/found/aborted-as-it-opens-before.txt), [after](../evidence/found/aborted-as-it-opens-after.txt), [picture](media/found/found-aborted-as-it-opens.png) | [0034](../upstream/0034-A-call-given-up-before-it-is-sent-is-not-sent-and-wh.patch) | [#3084](https://github.com/boxd-sh/virtax/issues/3084) |
 | TypeScript SDK: a device given no name takes one that another device was given, so the machine is refused: name-twice | [before](../evidence/found/device-names-before.txt), [after](../evidence/found/device-names-after.txt), [picture](media/found/found-device-names.png) | [0035](../upstream/0035-A-device-given-no-name-at-a-machine-s-making-takes-n.patch) | [#3085](https://github.com/boxd-sh/virtax/issues/3085) |
+
+## Two more of the command line
+
+In virtax 0.1.24 to 0.1.27, and on `main` at e03ca435; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container against a stand-in for the control node. No real cluster was asked.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| `vx machine call`, `logs`, `tunnel`, `fs read` and `fs list` do nothing on Ctrl-C until their answer begins | [before](../evidence/found/interrupted-early-before.txt), [after](../evidence/found/interrupted-early-after.txt), [picture](media/found/found-interrupted-early.png) | [0036](../upstream/0036-An-interrupt-ends-vx-also-before-the-answer-to-its-c.patch) | [#3097](https://github.com/boxd-sh/virtax/issues/3097) |
+| `vx machine tunnel --listen` ends a local connection cleanly when its tunnel breaks, so half a download looks whole | [before](../evidence/found/tunnel-broken-before.txt), [after](../evidence/found/tunnel-broken-after.txt), [picture](media/found/found-tunnel-broken.png) | [0037](../upstream/0037-A-tunnel-that-breaks-resets-the-connection-vx-carrie.patch) | [#3098](https://github.com/boxd-sh/virtax/issues/3098) |
