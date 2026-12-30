@@ -1,0 +1,95 @@
+From 288361887405dc180de78730babd7af58530dd59 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:23:17 +0000
+Subject: [PATCH] A device given no name at a machine's making takes no name
+ another was given
+
+---
+ sdk/typescript/src/internal/machines.ts  | 17 ++++++++---
+ sdk/typescript/test/device-names.test.ts | 39 ++++++++++++++++++++++++
+ 2 files changed, 51 insertions(+), 5 deletions(-)
+ create mode 100644 sdk/typescript/test/device-names.test.ts
+
+diff --git a/sdk/typescript/src/internal/machines.ts b/sdk/typescript/src/internal/machines.ts
+index ea5e9c6b..b90d66b2 100644
+--- a/sdk/typescript/src/internal/machines.ts
++++ b/sdk/typescript/src/internal/machines.ts
+@@ -391,7 +391,7 @@ export class Machines$ implements Machines {
+     const from = given["from"] as W;
+     const request: W = {
+       ...describing(options as Described),
+-      devices: (options.devices ?? []).map((device, index) => deviceIn(named(device, index, options.devices ?? []))),
++      devices: named(options.devices ?? []).map(deviceIn),
+     };
+     if (given["on"] !== undefined) request["on"] = given["on"];
+     if ("point" in from) {
+@@ -905,10 +905,17 @@ export class Machines$ implements Machines {
+   }
+ }
+ 
+-function named(device: Device, index: number, all: readonly Device[]): Device {
+-  if (device.name !== "") return device;
+-  const sameKind = all.slice(0, index).filter((other) => other.kind === device.kind).length;
+-  return { ...device, name: `${device.kind}${sameKind}` };
++/** DEVICES, each given no name under the next free name of its kind: one no other of them was given, before it or after it. */
++function named(devices: readonly Device[]): Device[] {
++  const taken = new Set(devices.map((device) => device.name));
++  return devices.map((device, index) => {
++    if (device.name !== "") return device;
++    let next = devices.slice(0, index).filter((other) => other.kind === device.kind).length;
++    while (taken.has(`${device.kind}${next}`)) next += 1;
++    const name = `${device.kind}${next}`;
++    taken.add(name);
++    return { ...device, name };
++  });
+ }
+ 
+ export function failing<T>(error: Error): AsyncIterable<T> {
+diff --git a/sdk/typescript/test/device-names.test.ts b/sdk/typescript/test/device-names.test.ts
+new file mode 100644
+index 00000000..0b8b5d9e
+--- /dev/null
++++ b/sdk/typescript/test/device-names.test.ts
+@@ -0,0 +1,39 @@
++import { afterEach, expect, test } from "bun:test";
++import { connect, type Client, type Device, type DiskId, type NetworkId } from "virtax";
++import { fake, type Fake } from "../src/testing/fake.js";
++
++let server: Fake | undefined;
++let client: Client | undefined;
++
++afterEach(async () => {
++  await client?.close();
++  await server?.close();
++  client = undefined;
++  server = undefined;
++});
++
++/** A device given no name at a machine's making gets one of its kind and a number: never a name that another device was given, before it or after it, for the cluster refuses two of one name (name-twice). */
++test("a device given no name at a machine's making never takes a name another was given", async () => {
++  server = await fake({ "Machine.Create": () => ({ id: "mch_m1" }) });
++  client = await connect({ endpoint: "api.virtax.example" });
++  const { net, block } = client.machine.device;
++  const network: NetworkId = "net_n1";
++  const disk: DiskId = "dsk_d1";
++  const cases: [Device[], string[]][] = [
++    [[net({ network }), net({ network }), block({ disk })], ["net0", "net1", "block0"]],
++    [[net({ network, name: "office" }), net({ network })], ["office", "net1"]],
++    [[net({ network, name: "net1" }), net({ network })], ["net1", "net2"]],
++    [[net({ network }), net({ network, name: "net0" })], ["net1", "net0"]],
++    [[block({ disk, name: "block1" }), block({ disk })], ["block1", "block2"]],
++    [[net({ network, name: "net2" }), net({ network }), net({ network })], ["net2", "net1", "net3"]],
++  ];
++  const wrong: string[] = [];
++  for (const [devices, names] of cases) {
++    await client.machine.create({ from: { kind: "efi", disk }, devices }).catch(() => {});
++    const { request } = server.calls.filter((call) => call.method === "Machine.Create").at(-1)!;
++    const sent = (request as { devices: { net?: { name: string }; block?: { name: string } }[] }).devices.map((device) => (device.net ?? device.block)!.name);
++    const given = devices.map((device) => device.name || `a ${device.kind} with no name`);
++    if (sent.join() !== names.join()) wrong.push(`given ${given.join(", ")}: sent ${sent.join(", ")}, not ${names.join(", ")}`);
++  }
++  expect(wrong).toEqual([]);
++});
+-- 
+2.43.0
+

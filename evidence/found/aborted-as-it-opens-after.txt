@@ -1,0 +1,14 @@
+# virtax main at 8b14ca6b, with the mend (upstream/0034)
+
+$ bun test --timeout 120000 test/aborted-as-it-opens.test.ts
+ 1 pass
+ 0 fail
+ 1 expect() calls
+
+$ bun test --timeout 120000
+ 309 pass
+ 0 fail
+
+$ bun run check
+$ tsc
+exit 0

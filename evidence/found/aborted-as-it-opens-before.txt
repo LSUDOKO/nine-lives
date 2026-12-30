@@ -1,0 +1,28 @@
+# virtax main at 8b14ca6b, as it is, with the new test (sdk/typescript)
+
+$ bun test --timeout 120000 test/aborted-as-it-opens.test.ts
+test/aborted-as-it-opens.test.ts:
+51 |     stop.abort(new Error("enough"));
+52 |     const got = await Promise.race([ending, new Promise((resolve) => setTimeout(() => resolve("still going after 1 s"), 1_000))]);
+53 |     const asked = server.calls.slice(before).map((one) => one.method);
+54 |     if (got !== wanted || asked.some((method) => !may.includes(method))) wrong.push(`${what}: ${got}, not ${wanted}; sent: ${asked.join(", ") || "nothing"}`);
+55 |   }
+56 |   expect(wrong).toEqual([]);
+                     ^
+error: expect(received).toEqual(expected)
+- []
++ [
++   "move: answered, not failed: enough; sent: Machine.Move",
++   "logs, followed: still going after 1 s, not ended; sent: Inside.Logs",
++   "the leader, followed: still going after 1 s, not ended; sent: Cluster.Leadership",
++   "exec: still going after 1 s, not failed: enough; sent: Inside.Exec",
++   "a tunnel, read: still going after 1 s, not ended; sent: Inside.Tunnel",
++   "a guest's service: still going after 1 s, not failed: enough; sent: Inside.Call",
++ ]
+- Expected  - 1
++ Received  + 8
+      at <anonymous> (/home/user/boxd-sh/virtax/sdk/typescript/test/aborted-as-it-opens.test.ts:56:17)
+(fail) a call whose signal is aborted before it is sent is over at once, and is not sent [5048.83ms]
+ 0 pass
+ 1 fail
+ 1 expect() calls
