@@ -1,0 +1,66 @@
+From ed44d5dea138c18498768ac73c5d5eb11c190669 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:52:04 +0000
+Subject: [PATCH] An empty OpenTelemetry variable is as one not set
+
+---
+ program/src/telemetry/config.rs |  2 ++
+ program/src/telemetry/mod.rs    | 29 +++++++++++++++++++++++++++++
+ 2 files changed, 31 insertions(+)
+
+diff --git a/program/src/telemetry/config.rs b/program/src/telemetry/config.rs
+index 33806990..6d16ae77 100644
+--- a/program/src/telemetry/config.rs
++++ b/program/src/telemetry/config.rs
+@@ -206,6 +206,8 @@ pub fn resolve_with(
+     config: Option<&TelemetryConfig>,
+     env: impl Fn(&str) -> Option<String>,
+ ) -> Result<Resolved, ConfigError> {
++    // OpenTelemetry has an empty variable be the same as one not set.
++    let env = |name: &str| env(name).filter(|value| !value.is_empty());
+     if let Some(config) = config {
+         validate_config(config)?;
+     }
+diff --git a/program/src/telemetry/mod.rs b/program/src/telemetry/mod.rs
+index 6027ca26..bf2a299d 100644
+--- a/program/src/telemetry/mod.rs
++++ b/program/src/telemetry/mod.rs
+@@ -170,6 +170,35 @@ mod tests {
+         ));
+     }
+ 
++    #[test]
++    fn an_empty_variable_is_as_one_not_set() {
++        let config = sample_config();
++        let mut otherwise = Vec::new();
++        for (said, config) in [("no", None), ("a", Some(&config))] {
++            let unset = resolve_with(config, |_| None).expect("resolved");
++            for variable in [
++                "OTEL_SDK_DISABLED",
++                "OTEL_EXPORTER_OTLP_ENDPOINT",
++                "OTEL_EXPORTER_OTLP_PROTOCOL",
++                "OTEL_EXPORTER_OTLP_HEADERS",
++                "OTEL_TRACES_EXPORTER",
++                "OTEL_METRICS_EXPORTER",
++                "OTEL_LOGS_EXPORTER",
++                "OTEL_TRACES_SAMPLER",
++                "OTEL_TRACES_SAMPLER_ARG",
++                "OTEL_METRIC_EXPORT_INTERVAL",
++                "OTEL_RESOURCE_ATTRIBUTES",
++            ] {
++                match resolve_with(config, |k| (k == variable).then(String::new)) {
++                    Ok(resolved) if resolved == unset => {}
++                    Ok(_) => otherwise.push(format!("{said} config, {variable}: other settings")),
++                    Err(error) => otherwise.push(format!("{said} config, {variable}: {error}")),
++                }
++            }
++        }
++        assert!(otherwise.is_empty(), "{}", otherwise.join("\n"));
++    }
++
+     #[test]
+     fn header_problems_never_show_the_value() {
+         let secret = "s3cret-t0ken";
+-- 
+2.43.0
+

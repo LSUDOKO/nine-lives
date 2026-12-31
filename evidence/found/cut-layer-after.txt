@@ -1,0 +1,16 @@
+# virtax main at 31cb8ea8, with the mend (upstream/0047-A-layer-whose-download-is-cut-is-asked-for-again-as-.patch)
+# run in a network namespace whose one address is private (10.77.0.2): the tests' registry is http, which is tried at a private address only
+
+$ cargo test -q -p virtax-images cut
+running 3 tests
+test tests::a_url_whose_body_is_cut_short_of_its_length_is_busy ... ok
+test served_tests::a_layer_whose_download_is_cut_is_busy_not_no_such_image ... ok
+test tests::made::a_disk_from_an_image_whose_layer_is_cut_twice_as_it_comes_is_made_and_said_why_it_waited ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 92 filtered out; finished in 3.29s
+
+$ cargo test -q -p virtax-images
+test reach_tests::a_known_registry_never_reaches_such_an_address_embedded_in_an_ipv6_form ... FAILED
+test reach_tests::a_known_registry_never_reaches_loopback_link_local_unspecified_or_multicast ... FAILED
+test reach_tests::a_url_to_any_address_that_is_not_public_fails_before_it_is_dialed ... FAILED
+test reach_tests::an_address_with_a_zone_is_judged_as_the_address ... FAILED
+test result: FAILED. 81 passed; 4 failed; 10 ignored; 0 measured; 0 filtered out; finished in 14.88s
