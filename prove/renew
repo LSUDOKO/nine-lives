@@ -8,7 +8,7 @@ Then a build that cannot take a machine on is installed: the first machine is to
 on under the build that it had, and the others are to be left alone. With --back they
 run under OLD, which may be of another release of virtax, before NEW, and again after.
 """
-import argparse, json, os, re, subprocess, sys, tempfile, time
+import argparse, fcntl, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 from lab import address, all_of, here, lives, made, pair, vx, working
@@ -83,7 +83,14 @@ def main():
         staged = prepare(state["monitor"] for state, _ in before.values())
         print("Asset preparation", staged, flush=True)
     installed = put(given.new)
-    plan = tool("renew", "--dry-run", "--json", *machines)
+    # Emulate a different operator holding the maintenance window.
+    with open("/run/ninelives.lock", "a", opener=lambda path, flags: os.open(path, flags, 0o600)) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        plan = tool("renew", "--dry-run", "--json", *machines)
+        competing = tool("renew", first)
+        if competing.returncode != 1 or "operation is in progress" not in competing.stdout:
+            sys.exit("concurrent renewal was not refused")
+        unchanged = all(lives(one)["life"] == state["life"] for one, (state, _) in before.items())
     order = json.loads(plan.stdout)
     canary = tool("renew", "--limit", "1", *guards, *machines)
     changed = {one for one in machines if lives(one)["life"] != before[one][0]["life"]}
@@ -129,6 +136,7 @@ def main():
 
     still = sorted(said["deaths"][-1]["standstill_us"] / 1000 for said, _ in after.values())
     checks = {
+        "competing renewal refused before any handoff": unchanged,
         "only the first planned machine changed before continuing": plan.returncode == canary.returncode == 0
         and order == list(machines) and changed == {order[0]},
         "all guests passed synced disk and readiness checks in order": list(ready) == order

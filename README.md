@@ -262,6 +262,8 @@ sudo ./ninelives status
 
 Check the first machine’s application and `sudo ./ninelives history MACHINE`. **Only if healthy**, run `sudo ./ninelives renew --max-pause-ms 100` to continue with outdated monitors. Naming machines explicitly forces renewal in the given order, even for current builds.
 
+**Concurrent operators.** A host-wide advisory lock at `/run/ninelives.lock` covers each install, undo, kill or renewal command, including guest checks. A competing change exits immediately. Status, history and dry runs remain available and may show an intermediate state. Leave the file in place. Linux releases the lock when the process exits. After an interrupted rollout inspect status and history before retrying, since a handoff may still be completing. Separate commands have separate locks. Other tools, older clients and hosts with independent /run mounts do not participate.
+
 The CLI checks the batch for live monitors and keepers and rechecks identity before signaling. A pause over budget, an unexpected recovery or a fallback stops the rollout with a nonzero exit. The budget measures monitor standstill after the fact. Client waits can be longer. Completed renewals stay in place. To revert them, install the prior compatible patched binary and renew the affected machines.
 
 #### Stop when the application fails
