@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-46 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line), [two](#two-more-of-the-installer), [two](#two-more-of-a-single-node), [two](#two-more-of-the-storage-pools) and [one more](#one-more-of-the-network-fabric) that came from reading its code.
+48 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line), [two](#two-more-of-the-installer), [two](#two-more-of-a-single-node), [two](#two-more-of-the-storage-pools), [one](#one-more-of-the-network-fabric) and [two more](#two-more-of-the-certificates) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -219,3 +219,12 @@ In virtax 0.1.24 to 0.1.28, and on `main` at 9e51d3f8; the tests ran on `main`, 
 | The fault | The runs | The mend | The report |
 |---|---|---|---|
 | A fabric link whose BFD check failed once carries nothing ever after when the switch comes back without BFD, and is said to be up | [before](../evidence/found/failed-check-stays-before.txt), [after](../evidence/found/failed-check-stays-after.txt), [picture](media/found/found-failed-check-stays.png) | [0044](../upstream/0044-A-link-s-failed-check-ends-with-the-session-it-faile.patch) | [#3139](https://github.com/boxd-sh/virtax/issues/3139) |
+
+## Two more of the certificates
+
+In virtax 0.1.24 to 0.1.28, and on `main` at 13e7bffd; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No cluster was installed and no real ACME authority was asked.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| Python 3.13 and later refuse every certificate of the cluster's own CA: "Missing Authority Key Identifier" | [before](../evidence/found/signed-by-whom-before.txt), [after](../evidence/found/signed-by-whom-after.txt), [the SDK's check](../evidence/found/signed-by-whom-sdk.txt), [picture](media/found/found-signed-by-whom.png) | [0045](../upstream/0045-A-certificate-of-the-cluster-s-own-CA-says-which-key.patch) | [#3154](https://github.com/boxd-sh/virtax/issues/3154) |
+| An ACME authority that is only busy makes the cluster throw its order away, and order the certificate again | [before](../evidence/found/busy-authority-before.txt), [after](../evidence/found/busy-authority-after.txt), [picture](media/found/found-busy-authority.png) | [0046](../upstream/0046-An-ACME-order-is-kept-while-its-authority-is-only-bu.patch) | [#3155](https://github.com/boxd-sh/virtax/issues/3155) |
