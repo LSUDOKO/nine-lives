@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-54 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line), [two](#two-more-of-the-installer), [two](#two-more-of-a-single-node), [two](#two-more-of-the-storage-pools), [one](#one-more-of-the-network-fabric), [two](#two-more-of-the-certificates), [two](#two-more-of-the-worker), [two](#two-more-of-the-telemetry-and-the-guest) and [two more](#two-more-an-images-layers-and-the-command-line) that came from reading its code.
+56 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line), [two](#two-more-of-the-installer), [two](#two-more-of-a-single-node), [two](#two-more-of-the-storage-pools), [one](#one-more-of-the-network-fabric), [two](#two-more-of-the-certificates), [two](#two-more-of-the-worker), [two](#two-more-of-the-telemetry-and-the-guest), [two](#two-more-an-images-layers-and-the-command-line) and [two more](#two-more-the-installers-input-and-a-full-tunnel) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -255,3 +255,12 @@ In virtax 0.1.24 to 0.1.29, and on `main` at 3fc9a517; the tests ran on `main`, 
 |---|---|---|---|
 | A directory an image's layer removes comes back with its old files when a later layer makes it again: `RUN rm -rf /app`, then `COPY . /app` | [before](../evidence/found/removed-again-before.txt), [after](../evidence/found/removed-again-after.txt), [picture](media/found/found-removed-again.png) | [0051](../upstream/0051-What-a-layer-removes-stays-removed-when-a-layer-abov.patch) | [#3221](https://github.com/boxd-sh/virtax/issues/3221) |
 | In bash, `vx` completes nothing after a `:` or a `=`: `--label env=`, `--block data=` and `--to MACHINE:` get no answer | [before](../evidence/found/bash-words-before.txt), [after](../evidence/found/bash-words-after.txt), [picture](media/found/found-bash-words.png) | [0052](../upstream/0052-vx-completes-the-parts-of-a-word-in-bash.patch) | [#3222](https://github.com/boxd-sh/virtax/issues/3222) |
+
+## Two more: the installer's input and a full tunnel
+
+In virtax 0.1.24 to 0.1.29, and on `main` at 9cb41d2f; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No cluster was installed and no machine was started.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| `virtax-install up` hands its own standard input to ssh: in a `while read` loop over cluster files, only the first cluster is installed | [before](../evidence/found/installer-input-before.txt), [after](../evidence/found/installer-input-after.txt), [picture](media/found/found-installer-input.png) | [0053](../upstream/0053-The-installer-hands-ssh-an-empty-input-never-its-own.patch) | [#3244](https://github.com/boxd-sh/virtax/issues/3244) |
+| `vx machine tunnel --listen` out of open files writes some 290,000 warnings a second and takes a whole processor | [before](../evidence/found/tunnel-full-before.txt), [after](../evidence/found/tunnel-full-after.txt), [picture](media/found/found-tunnel-full.png) | [0054](../upstream/0054-vx-waits-a-moment-before-it-tries-again-to-take-a-co.patch) | [#3245](https://github.com/boxd-sh/virtax/issues/3245) |
