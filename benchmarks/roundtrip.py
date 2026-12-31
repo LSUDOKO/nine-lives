@@ -30,6 +30,8 @@ def plan(heavy=False, hints=False):
         modes = ("balanced", "overlap", "hinted")
     if hints == "schedule":
         modes = ("duo", "early", "hinted")
+    if hints == "stage":
+        modes = ("hinted", "stage2", "stage4")
     rng = random.Random(52)
     return [(action, mode) for _ in range(10) for action in rng.sample(["renew", "kill"], 2)
             for mode in rng.sample(modes, 3)]
@@ -69,8 +71,12 @@ def verify(report):
         if (type(count) is not int or count % 4096 or not 0 <= count <= 256 << 20
                 or (count == 0) != (mode == "demand")):
             raise ValueError(f"invalid coverage {i}")
-        if mode in ("hinted", "early", "duo") and count != 128 << 20:
+        if mode in ("hinted", "early", "duo", "stage2", "stage4") and count != 128 << 20:
             raise ValueError("incomplete hinted mapping")
+        if hints == "stage":
+            if not fixed:
+                raise ValueError("staging requires fixed arrivals")
+            check_stage(row)
         samples = row["samples"]
         seq += len(samples)
         confirm = row["confirmed_ns"]
@@ -99,6 +105,13 @@ def verify(report):
         result.setdefault(action + "/" + mode, []).append(max(t for _, t in samples) / 1e6)
     return {key: dict(median_peak_ms=statistics.median(values), worst_ms=max(values),
                       windows_over_100_ms=sum(v > 100 for v in values), **traffic.get(key, {})) for key, values in result.items()}
+
+
+def check_stage(row):
+    counts = row["host_populated"], row["host_failed"]
+    if (any(type(n) is not int or n < 0 or n % 4096 for n in counts)
+            or sum(counts) != (0 if row["mode"] == "hinted" else 128 << 20)):
+        raise ValueError("invalid host mapping coverage")
 
 
 def scheduled(row):
@@ -181,7 +194,7 @@ def live(heavy=False, hints=False, fixed=False):
                 if action == "renew":
                     build ^= 1
                     subprocess.run([tool, "install", files[build]], check=True, timeout=30)
-                if mode in ("hinted", "early", "duo"):
+                if mode in ("hinted", "early", "duo", "stage2", "stage4"):
                     marker = base_marker.with_suffix("." + mode)
                     with marker.open("xb") as dst:
                         dst.write(bitmap)
@@ -194,7 +207,7 @@ def live(heavy=False, hints=False, fixed=False):
                     if ("period_ns" in sample) != fixed:
                         raise RuntimeError("observer used the wrong arrival mode")
                 finally:
-                    if mode in ("hinted", "early", "duo"):
+                    if mode in ("hinted", "early", "duo", "stage2", "stage4"):
                         marker.unlink()
                     elif mode != "demand":
                         policy(Path(RUN), server, "off")
@@ -205,6 +218,8 @@ def live(heavy=False, hints=False, fixed=False):
                         or death["failed"] or death["refused"] or death["renewed"] != (action == "renew")
                         or not exe.samefile("/usr/local/bin/virtax-vmm")):
                     raise RuntimeError(f"unexpected handoff at {i}")
+                if hints == "stage":
+                    sample.update(host_populated=after["host_populated"], host_failed=after["host_failed"])
                 if heavy:
                     sample["progress"] = progress()
                 rows.append(dict(sample, action=action, mode=mode, build=build, life=after["life"],
@@ -228,5 +243,12 @@ if __name__ == "__main__":
     parser.add_argument("--hints", action="store_true")
     parser.add_argument("--schedule", action="store_true")
     parser.add_argument("--fixed-rate", action="store_true")
+    parser.add_argument("--stage", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(verify(live(args.heavy, "schedule" if args.schedule else args.hints, args.fixed_rate) if args.live else json.loads(args.verify.read_text())), indent=2))
+    if args.stage and (not args.live or not args.heavy or not args.fixed_rate or args.hints or args.schedule):
+        parser.error("--stage requires --live --heavy --fixed-rate without other hint policies")
+    hints = "stage" if args.stage else "schedule" if args.schedule else args.hints
+    data = live(args.heavy, hints, args.fixed_rate) if args.live else json.loads(args.verify.read_text())
+    print(json.dumps(verify(data), indent=2))
+    if data.get("hints") == "stage" and any(row["host_failed"] for row in data["rows"]):
+        raise SystemExit("host advice failed on some ranges, inspect fallback counters")
