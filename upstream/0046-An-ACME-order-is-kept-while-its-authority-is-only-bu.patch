@@ -1,0 +1,155 @@
+From 1ef467e68c9acb8fbe39bc004be6df1ce6c0c177 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:39:17 +0000
+Subject: [PATCH] An ACME order is kept while its authority is only busy
+
+---
+ control/bin/src/acme.rs             | 14 ++++-
+ control/bin/src/acme/order_tests.rs | 84 +++++++++++++++++++++++++++++
+ 2 files changed, 97 insertions(+), 1 deletion(-)
+
+diff --git a/control/bin/src/acme.rs b/control/bin/src/acme.rs
+index 0e0e64a1..c385b98e 100644
+--- a/control/bin/src/acme.rs
++++ b/control/bin/src/acme.rs
+@@ -77,6 +77,18 @@ fn said(problem: &Problem) -> String {
+     words
+ }
+ 
++/// Whether `problem` says only that the authority does not answer now, and
++/// nothing of what was asked about.
++fn passing(problem: &Problem) -> bool {
++    let kind = problem.r#type.as_deref().unwrap_or_default();
++    matches!(
++        kind.rsplit(':').next(),
++        Some("rateLimited" | "serverInternal" | "badNonce")
++    ) || problem
++        .status
++        .is_some_and(|status| status == 429 || status >= 500)
++}
++
+ fn words(error: Error) -> String {
+     match error {
+         Error::Api(problem) => said(&problem),
+@@ -490,7 +502,7 @@ async fn seen_through<K: Keeper>(
+                 );
+                 (order, ordered)
+             }
+-            Err(Error::Api(problem)) => {
++            Err(Error::Api(problem)) if !passing(&problem) => {
+                 keeper.order(certificate, None).await?;
+                 return Err(format!(
+                     "the authority no longer has the order made earlier: {}",
+diff --git a/control/bin/src/acme/order_tests.rs b/control/bin/src/acme/order_tests.rs
+index ab56389d..01af2c66 100644
+--- a/control/bin/src/acme/order_tests.rs
++++ b/control/bin/src/acme/order_tests.rs
+@@ -58,6 +58,9 @@ struct Authority {
+     finalized: usize,
+     processing: Duration,
+     fate: Option<Fate>,
++    /// Whether it turns away each ask about an order, as Let's Encrypt does
++    /// under load.
++    busy: bool,
+ }
+ 
+ /// An ACME authority in this process, as ZeroSSL behaves: it wants an
+@@ -203,7 +206,25 @@ impl Fake {
+                     json(self.order_json(n)),
+                 )
+             }
++            ["order", _] if self.authority().busy => (
++                503,
++                None,
++                json(serde_json::json!({
++                    "type": "urn:ietf:params:acme:error:rateLimited",
++                    "detail": "Service busy; retry later.",
++                    "status": 503
++                })),
++            ),
+             ["order", n] => (200, None, json(self.order_json(n.parse().unwrap()))),
++            ["gone", _] => (
++                404,
++                None,
++                json(serde_json::json!({
++                    "type": "urn:ietf:params:acme:error:malformed",
++                    "detail": "No order for ID 7",
++                    "status": 404
++                })),
++            ),
+             ["authz", n, i] => {
+                 let (n, i): (usize, usize) = (n.parse().unwrap(), i.parse().unwrap());
+                 let authority = self.authority();
+@@ -554,6 +575,69 @@ async fn an_order_not_answered_within_half_an_hour_is_kept_and_seen_through_at_t
+     for_its_key(&got);
+ }
+ 
++/// An authority that is only busy has said nothing of the order kept: it is
++/// kept, and the try after issues it. No second order is made.
++#[tokio::test(start_paused = true)]
++async fn an_order_a_busy_authority_does_not_answer_for_is_kept_and_seen_through() {
++    let fake = Fake::new(Duration::from_secs(45 * 60));
++    let (account, _) = bound(&fake, &mac()).await.unwrap();
++    let kept = Kept::default();
++    let (directory, names) = (directory(), names());
++    let attempt = || {
++        see_through(
++            &kept,
++            &account,
++            &directory,
++            "own-app",
++            &names,
++            Challenge::Dns01,
++        )
++    };
++    let why = attempt().await.err().expect("not within half an hour");
++    assert!(why.contains("half an hour"), "{why}");
++    tokio::time::sleep(Duration::from_secs(3600)).await;
++
++    fake.authority().busy = true;
++    let why = attempt().await.err().expect("the authority is busy");
++    fake.authority().busy = false;
++    let still = kept.ordered("own-app").is_some();
++    tokio::time::sleep(Duration::from_secs(3600)).await;
++    let _ = attempt().await;
++    let orders = fake.authority().orders.len();
++    assert!(
++        still && orders == 1,
++        "the authority issued the order, and was busy once: the order is kept: {still}, orders made: {orders}, said: {why:?}"
++    );
++    assert!(!why.contains("no longer has"), "{why}");
++}
++
++/// An order the authority says it does not have is forgotten.
++#[tokio::test(start_paused = true)]
++async fn an_order_the_authority_does_not_have_is_forgotten() {
++    let fake = Fake::new(Duration::ZERO);
++    let (account, _) = bound(&fake, &mac()).await.unwrap();
++    let kept = Kept::default();
++    let ordered = Ordered {
++        url: format!("{AT}/gone/7"),
++        key: Vec::new(),
++        at: 0,
++    };
++    kept.order("own-app", Some(ordered)).await.unwrap();
++    let why = see_through(
++        &kept,
++        &account,
++        &directory(),
++        "own-app",
++        &names(),
++        Challenge::Dns01,
++    )
++    .await
++    .err()
++    .expect("there is no such order");
++    assert!(why.contains("no longer has"), "{why}");
++    assert!(kept.ordered("own-app").is_none(), "forgotten");
++}
++
+ /// An order kept of another issuer (the issuer changed since it was made) is
+ /// dropped without being asked of anyone: one order is made of this issuer,
+ /// and the certificate is issued.
+-- 
+2.43.0
+

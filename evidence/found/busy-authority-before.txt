@@ -1,0 +1,15 @@
+# virtax main at 13e7bffd, as it is, with the new test
+
+$ cargo test -q -p virtax-control --bins acme::order_tests
+running 9 tests
+........ 8/9
+acme::order_tests::an_order_a_busy_authority_does_not_answer_for_is_kept_and_seen_through --- FAILED
+failures:
+---- acme::order_tests::an_order_a_busy_authority_does_not_answer_for_is_kept_and_seen_through stdout ----
+thread 'acme::order_tests::an_order_a_busy_authority_does_not_answer_for_is_kept_and_seen_through' (7552) panicked at control/bin/src/acme/order_tests.rs:607:5:
+the authority issued the order, and was busy once: the order is kept: false, orders made: 2, said: "the authority no longer has the order made earlier: Service busy; retry later."
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    acme::order_tests::an_order_a_busy_authority_does_not_answer_for_is_kept_and_seen_through
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 315 filtered out; finished in 0.11s
+error: test failed, to rerun pass `-p virtax-control --bin virtax-control`

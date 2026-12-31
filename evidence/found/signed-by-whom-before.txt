@@ -1,0 +1,26 @@
+# virtax main at 13e7bffd, as it is, with the new test
+
+$ cargo test -q -p virtax-control --bins which_key_signed_it
+running 1 test
+issue::order_tests::a_certificate_of_the_clusters_own_ca_says_which_key_signed_it --- FAILED
+failures:
+---- issue::order_tests::a_certificate_of_the_clusters_own_ca_says_which_key_signed_it stdout ----
+thread 'issue::order_tests::a_certificate_of_the_clusters_own_ca_says_which_key_signed_it' (5757) panicked at control/bin/src/issue/order_tests.rs:57:5:
+assertion `left == right` failed: the certificate has no authority key identifier
+  left: None
+ right: Some(KeyIdentifier([189, 118, 246, 186, 246, 102, 40, 52, 75, 107, 100, 147, 132, 250, 12, 61, 113, 199, 47, 208]))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    issue::order_tests::a_certificate_of_the_clusters_own_ca_says_which_key_signed_it
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 322 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p virtax-control --bin virtax-control`
+
+# that certificate served by a local HTTPS server, to a client that trusts the CA
+$ python3.12 shake.py
+Python 3.12: 200
+$ python3.13 shake.py
+Python 3.13: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Missing Authority Key Identifier (_ssl.c:1035)>
+$ openssl verify -x509_strict -CAfile ca.pem chain.pem
+CN = rcgen self signed cert
+error 85 at 0 depth lookup: Missing Authority Key Identifier
+error chain.pem: verification failed

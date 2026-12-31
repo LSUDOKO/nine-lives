@@ -1,0 +1,10 @@
+# virtax main at 13e7bffd, with the mend (upstream/0046-An-ACME-order-is-kept-while-its-authority-is-only-bu.patch)
+
+$ cargo test -q -p virtax-control --bins acme::order_tests
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 315 filtered out; finished in 0.06s
+
+$ cargo test -q -p virtax-control --bins
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 323 filtered out; finished in 0.00s
+test result: ok. 324 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 38.82s
