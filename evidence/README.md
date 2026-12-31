@@ -1,4 +1,6 @@
 # What the runs showed
+[Fixed-rate request backlog during kills and renewals](2026-12-31-arrivals)
+
 
 [Heavy CPU, memory and disk traffic](2026-12-29-load)
 
