@@ -1,0 +1,28 @@
+# virtax main at 9cb41d2f, as it is, with the new test
+
+$ cargo test -q -p virtax-cli --test tunnel_full -- --nocapture
+running 1 test
+in 3 seconds, with 80 connections and 64 files: 865590 warnings, 301 clock ticks of processor time
+thread 'a_connection_that_cannot_be_taken_is_tried_again_after_a_moment' (32289) panicked at cli/tests/tunnel_full.rs:128:5:
+865590 warnings in 3 seconds
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+a_connection_that_cannot_be_taken_is_tried_again_after_a_moment --- FAILED
+failures:
+failures:
+    a_connection_that_cannot_be_taken_is_tried_again_after_a_moment
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.54s
+error: test failed, to rerun pass `-p virtax-cli --test tunnel_full`
+
+# the same with 1024 files, the usual limit of a Linux shell, and 1100 connections
+$ cargo test -q -p virtax-cli --test tunnel_full -- --nocapture
+running 1 test
+in 3 seconds, with 1100 connections and 1024 files: 897067 warnings, 300 clock ticks of processor time
+thread 'a_connection_that_cannot_be_taken_is_tried_again_after_a_moment' (32367) panicked at cli/tests/tunnel_full.rs:128:5:
+897067 warnings in 3 seconds
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+a_connection_that_cannot_be_taken_is_tried_again_after_a_moment --- FAILED
+failures:
+failures:
+    a_connection_that_cannot_be_taken_is_tried_again_after_a_moment
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.76s
+error: test failed, to rerun pass `-p virtax-cli --test tunnel_full`
