@@ -1,6 +1,6 @@
 import unittest
 
-from benchmarks.roundtrip import check_stage, plan
+from benchmarks.roundtrip import check_stage, check_order, plan
 
 
 class Stage(unittest.TestCase):
@@ -22,3 +22,17 @@ class Stage(unittest.TestCase):
                                     ("stage4", total-1, 1), ("stage2", -4096, total+4096)]:
             with self.assertRaises(ValueError):
                 check(mode, good, failed)
+
+    def test_order_must_cover_exactly_the_same_pages(self):
+        import struct
+        bitmap = bytes([1, 0]) * 32768
+        order = struct.pack("<32768H", *reversed(range(0, 65536, 2)))
+        check_order(order, bitmap)
+        for wrong in (order[2:], bytes(len(order)), b"\x01\x00" + order[2:]):
+            with self.assertRaises(ValueError):
+                check_order(wrong, bitmap)
+        cases = plan(True, "order")
+        self.assertEqual(len(cases), 60)
+        for mode in ("stage2", "ordered", "duo"):
+            self.assertEqual(cases.count(("renew", mode)), 10)
+            self.assertEqual(cases.count(("kill", mode)), 10)
