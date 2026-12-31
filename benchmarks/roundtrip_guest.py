@@ -3,9 +3,27 @@ import json
 import os
 import secrets
 import socket
+import struct
 import sys
 import time
 from pathlib import Path
+
+
+def service_mode(conn, mode, workers):
+    """Configure the lab service between windows, before any timed requests."""
+    if mode not in ("default", "nodelay", "isolated"):
+        raise ValueError("bad service mode")
+    if len(workers) != 3:
+        raise RuntimeError("expected two CPU workers and one disk worker")
+    for tid in workers:
+        os.sched_setaffinity(tid, {1, 2, 3} if mode == "isolated" else {0, 1, 2, 3})
+    os.sched_setaffinity(0, {0} if mode == "isolated" else {0, 1, 2, 3})
+    conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, int(mode != "default"))
+
+
+def retransmits(conn):
+    # Linux tcp_info.tcpi_total_retrans is a u32 at byte 100.
+    return struct.unpack_from("=I", conn.getsockopt(socket.IPPROTO_TCP, socket.TCP_INFO, 104), 100)[0]
 
 
 def serve(listener, mib=128):
@@ -18,10 +36,27 @@ def serve(listener, mib=128):
     token = secrets.token_hex(16)
     conn, _ = listener.accept()
     with conn, conn.makefile("rb") as requests:
-        for seq, line in enumerate(requests, 1):
+        seq = 0
+        mode = None
+        for line in requests:
+            if globals().get("SERVICE_PROFILE") and line.startswith(b"mode "):
+                if "workers" not in globals():
+                    raise RuntimeError("service control requires the load generator")
+                mode = line.decode().strip().split()[1]
+                service_mode(conn, mode, workers)
+                conn.sendall(json.dumps([mode, retransmits(conn)]).encode() + b"\n")
+                continue
+            seq += 1
+            if mode:
+                start = time.monotonic_ns()
+                cpu = time.thread_time_ns()
             if int(line) != seq or area[::4096] != expected:
                 raise RuntimeError("out-of-order request or memory mismatch")
-            conn.sendall(json.dumps([seq, token, boot, len(expected)]).encode() + b"\n")
+            reply = [seq, token, boot, len(expected)]
+            if mode:
+                used = time.thread_time_ns() - cpu
+                reply.append([time.monotonic_ns()-start, used, retransmits(conn)])
+            conn.sendall(json.dumps(reply).encode() + b"\n")
 
 
 def sample(conn, replies, seq, identity):
@@ -35,7 +70,7 @@ def sample(conn, replies, seq, identity):
     return elapsed
 
 
-def fixed_window(conn, replies, identity, seq, flag, period_ns=20_000_000, ready=None):
+def fixed_window(conn, replies, identity, seq, flag, period_ns=20_000_000, ready=None, profile=None):
     """Schedule arrivals independently of replies, then drain every request."""
     from concurrent.futures import ThreadPoolExecutor
 
@@ -43,6 +78,8 @@ def fixed_window(conn, replies, identity, seq, flag, period_ns=20_000_000, ready
         data = replies.readline()
         received = time.monotonic_ns()
         number, *who = json.loads(data)
+        if profile is not None:
+            profile.append(who.pop())
         if number != expected or who != identity:
             raise RuntimeError("unexpected reply or identity")
         return received - start
@@ -80,7 +117,7 @@ def fixed_window(conn, replies, identity, seq, flag, period_ns=20_000_000, ready
                 end_ns=time.monotonic_ns()-start, period_ns=period_ns)
 
 
-def observe(host, count, fixed=False):
+def observe(host, count, fixed=False, modes=None):
     with socket.create_connection((host, 7501), 20) as conn, conn.makefile("rb") as replies:
         conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         conn.sendall(b"1\n")
@@ -98,7 +135,18 @@ def observe(host, count, fixed=False):
                 print(json.dumps(["ready", index]), flush=True)
 
             if fixed:
-                row = fixed_window(conn, replies, identity, seq, flag, ready=ready)
+                trace = None
+                if modes:
+                    conn.sendall(f"mode {modes[index]}\n".encode())
+                    mode, tx = json.loads(replies.readline())
+                    if mode != modes[index]:
+                        raise RuntimeError("server mode mismatch")
+                    rx = retransmits(conn)
+                    trace = []
+                row = fixed_window(conn, replies, identity, seq, flag, ready=ready, profile=trace)
+                if trace is not None:
+                    row.update(service=trace, server_retrans_start=tx,
+                               client_retrans=retransmits(conn)-rx)
                 seq = row["last"]
                 print(json.dumps(dict(row, index=index, identity=identity)), flush=True)
                 continue
@@ -127,4 +175,5 @@ if __name__ == "__main__":
             serve(listener)
         time.sleep(600)
     else:
-        observe(sys.argv[1], int(sys.argv[2]), sys.argv[3:] == ["fixed"])
+        observe(sys.argv[1], int(sys.argv[2]), sys.argv[3:4] == ["fixed"],
+                json.loads(sys.argv[4]) if len(sys.argv) == 5 else None)

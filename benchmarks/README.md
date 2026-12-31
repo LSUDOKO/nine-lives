@@ -105,3 +105,26 @@ time from send and still waits 10 ms after each reply.
 These clients run in separate guests on one host. A paused observer can
 dispatch overdue requests in a burst. TCP ordering can delay later replies.
 Neither observation isolates monitor pause or represents a fleet percentile.
+
+### Separate queued replies from guest scan time
+
+The service delay workflow uses two independent disposable Virtax 0.1.26 runners.
+Each maintains a single connection under the same two hash workers, synced
+disk load, 128 MiB scan and two KVM prefetch workers. Before each window the
+client requests the original settings, TCP_NODELAY on the server, or TCP_NODELAY
+plus guest thread affinity. The last mode reserves guest CPU 0 for the service
+among these four threads. It cannot reserve the underlying host core.
+
+Run `python3 benchmarks/service_delay.py roundtrip.json` on the downloaded trace.
+Each service row holds elapsed scan time, thread CPU time and the server TCP
+retransmission counter sampled before sending the reply. The first two are
+durations in guest nanoseconds. Counter deltas exclude retransmissions after
+the final sample. A guest clock may pause during recovery. Never subtract
+the monitor pause from the scan time or add them to estimate a request delay.
+
+The client measures scheduled delay including dispatch lag. Match the slowest
+sequence to its own service sample. A quick scan can still follow a long queue.
+The TCP_NODELAY setting targets delayed small writes on a stream with
+unacknowledged data ([tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html)).
+[Affinity](https://man7.org/linux/man-pages/man2/sched_setaffinity.2.html)
+tests whether competing guest threads contribute. Both are opt-in lab settings.
