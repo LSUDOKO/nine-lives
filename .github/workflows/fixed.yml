@@ -1,0 +1,41 @@
+name: fixed arrivals
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['benchmarks/pressure.py', 'benchmarks/roundtrip*.py', 'benchmarks/balanced.patch', '.github/workflows/fixed.yml']
+permissions:
+  contents: read
+jobs:
+  two-guests:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            .build/target
+            .build/zig
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: crossover-${{ hashFiles('benchmarks/prefault.patch') }}
+          restore-keys: build-${{ hashFiles('tools/release') }}-
+      - run: |
+          test -c /dev/kvm
+          sudo apt-get update -qq
+          sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
+          cp benchmarks/prefault.patch patches/0011-prefault.patch
+          cp benchmarks/overlap.patch patches/0012-overlap.patch
+          cp benchmarks/balanced.patch patches/0013-balanced.patch
+          tools/build test
+      - run: tools/one-server
+      - run: |
+          strip -o out/virtax-vmm.new out/virtax-vmm
+          sudo ./ninelives install out/virtax-vmm
+          sleep 3
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 benchmarks/roundtrip.py --live --heavy --fixed-rate
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: fixed, path: roundtrip.json }

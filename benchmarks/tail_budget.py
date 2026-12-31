@@ -28,6 +28,10 @@ def check(data, mode, limit_ms=100):
             first = row["last"] - len(row["samples"]) + 1
             for number, (offset, elapsed) in enumerate(row["samples"], first):
                 requests += 1
+                if "period_ns" in row:
+                    due = (number - first) * row["period_ns"]
+                    elapsed += offset - due
+                    offset = due
                 sample = dict(window=row["index"], sequence=number, offset_ns=offset,
                               rtt_ns=elapsed, pause_us=row["pause_us"])
                 if elapsed >= limit:
@@ -36,7 +40,7 @@ def check(data, mode, limit_ms=100):
                     worst = sample
         groups[action] = dict(requests=requests, worst=worst, misses=len(slow),
                               affected_windows=len({r["window"] for r in slow}), violations=slow)
-    return dict(mode=mode, strict_limit_ms=limit_ms, actions=groups,
+    return dict(clock="scheduled" if "period_ns" in data["rows"][0] else "sent", mode=mode, strict_limit_ms=limit_ms, actions=groups,
                 passed=all(not g["misses"] for g in groups.values()))
 
 

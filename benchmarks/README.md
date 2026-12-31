@@ -82,3 +82,26 @@ The progress counter is asynchronous. A reading of zero can mean the workers hav
 [The harness](overlap.py) runs a separate guest per action. Each of 20 randomized blocks contains demand paging, synchronous prefault and background prefault with the same binary and guest shape. A kill sends SIGKILL. A renewal reopens the same installed build through the planned replacement path. The [two-VM ledger trial](../docs/transactions.md) covers changing executables. Each guest holds a 128 MiB working set.
 
 Standstill ends at the existing ownership transfer boundary. Total time includes the CLI command through a verified reply containing two page sweeps. It does not wait for background work to finish. The monitor may perform work after a reply. The harness records progress when it inspects the life, rejects zero progress in either treatment and retains partial coverage. Each timing array gives median and maximum in milliseconds. The paired savings fields use the unit in the key. Positive means overlap was faster than synchronous prefault. Always compare both pause and total response time. This test cannot establish fleet-wide throughput or typical database latency.
+
+### Measure queued requests across a handoff
+
+The **fixed arrivals** workflow runs the loaded two-guest experiment with
+`python3 benchmarks/roundtrip.py --live --heavy --fixed-rate` on disposable
+KVM. The observer schedules one request every 20 ms within each window
+even when earlier replies have yet to arrive. It drains outstanding replies
+before moving to the next window. Connection loss, an invalid sequence or
+identity, or a full 256-request backlog fails the trial. Earlier complete
+windows stay in the artifact. A partial run cannot pass replay.
+
+Replay with `python3 benchmarks/roundtrip.py --verify roundtrip.json`.
+For sample i starting at zero, the recorded pair is send offset and time
+to read the reply in nanoseconds. Subtract i times period_ns from their
+sum for the planned-arrival latency. This includes observer scheduling
+delay. The summary reports maximum dispatch lag, peak outstanding requests,
+and the count of replies taking at least 100 ms. The older window count
+uses strictly greater than 100 ms. The original sequential mode measures
+time from send and still waits 10 ms after each reply.
+
+These clients run in separate guests on one host. A paused observer can
+dispatch overdue requests in a burst. TCP ordering can delay later replies.
+Neither observation isolates monitor pause or represents a fleet percentile.
