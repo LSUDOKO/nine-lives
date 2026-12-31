@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-48 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line), [two](#two-more-of-the-installer), [two](#two-more-of-a-single-node), [two](#two-more-of-the-storage-pools), [one](#one-more-of-the-network-fabric) and [two more](#two-more-of-the-certificates) that came from reading its code.
+50 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line), [two](#two-more-of-the-installer), [two](#two-more-of-a-single-node), [two](#two-more-of-the-storage-pools), [one](#one-more-of-the-network-fabric), [two](#two-more-of-the-certificates) and [two more](#two-more-of-the-worker) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -228,3 +228,12 @@ In virtax 0.1.24 to 0.1.28, and on `main` at 13e7bffd; the tests ran on `main`, 
 |---|---|---|---|
 | Python 3.13 and later refuse every certificate of the cluster's own CA: "Missing Authority Key Identifier" | [before](../evidence/found/signed-by-whom-before.txt), [after](../evidence/found/signed-by-whom-after.txt), [the SDK's check](../evidence/found/signed-by-whom-sdk.txt), [picture](media/found/found-signed-by-whom.png) | [0045](../upstream/0045-A-certificate-of-the-cluster-s-own-CA-says-which-key.patch) | [#3154](https://github.com/boxd-sh/virtax/issues/3154) |
 | An ACME authority that is only busy makes the cluster throw its order away, and order the certificate again | [before](../evidence/found/busy-authority-before.txt), [after](../evidence/found/busy-authority-after.txt), [picture](media/found/found-busy-authority.png) | [0046](../upstream/0046-An-ACME-order-is-kept-while-its-authority-is-only-bu.patch) | [#3155](https://github.com/boxd-sh/virtax/issues/3155) |
+
+## Two more of the worker
+
+In virtax 0.1.24 to 0.1.28, and on `main` at 31cb8ea8; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No cluster was installed and no real registry was asked.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| A layer download that is cut fails the disk for good as "no such image", where the same cut of a URL is asked again | [before](../evidence/found/cut-layer-before.txt), [after](../evidence/found/cut-layer-after.txt), [picture](media/found/found-cut-layer.png) | [0047](../upstream/0047-A-layer-whose-download-is-cut-is-asked-for-again-as-.patch) | [#3161](https://github.com/boxd-sh/virtax/issues/3161) |
+| An OpenTelemetry variable that is set and empty stops the worker from starting, telemetry configured or not | [before](../evidence/found/empty-variable-before.txt), [after](../evidence/found/empty-variable-after.txt), [picture](media/found/found-empty-variable.png) | [0048](../upstream/0048-An-empty-OpenTelemetry-variable-is-as-one-not-set.patch) | [#3162](https://github.com/boxd-sh/virtax/issues/3162) |
