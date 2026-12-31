@@ -36,6 +36,8 @@ def put(file):
 # completions for a long time on a saturated worker.
 PROBE = r"""#!/usr/bin/env python3
 import json, os, socket, tempfile
+if os.path.exists("/tmp/hold-canary"):
+    raise SystemExit(34)
 with socket.create_connection(("GUEST_ADDRESS", 7000), 5) as client:
     client.sendall(b"all\n")
     value = json.loads(client.makefile().readline())
@@ -98,7 +100,23 @@ def main():
         print("Canary state at refusal:", all_of(asks, at), flush=True)
         sys.exit("canary failed, refusing to continue")
     rest = order[1:]
-    renewed = tool("renew", *guards, *rest) if rest else subprocess.CompletedProcess([], 0, "")
+    verified = 0
+    if rest:
+        life = lives(first)["life"]
+        guarded = ["renew", *guards, "--canary", f"{first}@{life}", *rest]
+        # Fail only the already renewed guest. The target's precheck still passes.
+        vx("machine", "exec", first, "--", "touch", "/tmp/hold-canary")
+        try:
+            blocked = tool(*guarded)
+            if (blocked.returncode != 1 or f"{first}: after guest check failed" not in blocked.stdout
+                    or any(lives(one)["life"] != before[one][0]["life"] for one in rest)):
+                sys.exit("unhealthy canary failed to protect the remaining fleet")
+        finally:
+            vx("machine", "exec", first, "--", "rm", "-f", "/tmp/hold-canary")
+        renewed = tool(*guarded)
+        verified = renewed.stdout.splitlines().count(f"canary {first} life {life} verified")
+    else:
+        renewed = subprocess.CompletedProcess([], 0, "")
     ready = {}
     for line in (canary.stdout + "\n" + renewed.stdout).splitlines():
         match = re.fullmatch(r"(\S+): guest check passed on the same boot, ready_ns=(\d+)", line)
@@ -153,7 +171,9 @@ def main():
         checks["every machine went back to the build before, and on to the new one again"] = went_back.returncode == 0 and all(
             back[one][0]["life"] == before[one][0]["life"] + 2 and settled[one]["life"] == before[one][0]["life"] + 3
             and back[one][1]["boot"] == before[one][1]["boot"] for one in machines)
-    given.out.write_text(json.dumps(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), machines=len(machines), standstill_ms=still, ready_ns=ready, staged=staged, checks=checks)))
+    if rest:
+        checks["unhealthy canary blocked the fleet and recovered canary stayed ready"] = verified == len(rest) + 1
+    given.out.write_text(json.dumps(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), machines=len(machines), standstill_ms=still, ready_ns=ready, staged=staged, canary_checks=verified, checks=checks)))
     for what, so in checks.items():
         print(" ok " if so else "FAIL", what)
     sys.exit(not all(checks.values()))
