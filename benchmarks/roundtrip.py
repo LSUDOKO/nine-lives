@@ -28,6 +28,8 @@ def plan(heavy=False, hints=False):
     modes = ("demand", "balanced", "overlap") if heavy else MODES
     if hints:
         modes = ("balanced", "overlap", "hinted")
+    if hints == "schedule":
+        modes = ("duo", "early", "hinted")
     rng = random.Random(52)
     return [(action, mode) for _ in range(10) for action in rng.sample(["renew", "kill"], 2)
             for mode in rng.sample(modes, 3)]
@@ -65,7 +67,7 @@ def verify(report):
         if (type(count) is not int or count % 4096 or not 0 <= count <= 256 << 20
                 or (count == 0) != (mode == "demand")):
             raise ValueError(f"invalid coverage {i}")
-        if mode == "hinted" and count != 128 << 20:
+        if mode in ("hinted", "early", "duo") and count != 128 << 20:
             raise ValueError("incomplete hinted mapping")
         samples = row["samples"]
         seq += len(samples)
@@ -118,11 +120,11 @@ def live(heavy=False, hints=False):
     if heavy:
         report.update(heavy=True, start=progress())
     if hints:
-        report["hints"] = True
+        report["hints"] = hints
         bitmap = bytes.fromhex(vx("machine", "exec", server, "--", "cat", "/tmp/checked-pages"))
         if len(bitmap) != 65536 or max(bitmap) > 1 or sum(bitmap) != 32768:
             raise ValueError("invalid guest hint")
-        marker = hint_path(server)
+        base_marker = hint_path(server)
     output = Path("roundtrip.json")
     tool = ROOT / "ninelives"
     build = 0
@@ -139,7 +141,8 @@ def live(heavy=False, hints=False):
                 if action == "renew":
                     build ^= 1
                     subprocess.run([tool, "install", files[build]], check=True, timeout=30)
-                if mode == "hinted":
+                if mode in ("hinted", "early", "duo"):
+                    marker = base_marker.with_suffix("." + mode)
                     with marker.open("xb") as dst:
                         dst.write(bitmap)
                 elif mode != "demand":
@@ -149,7 +152,7 @@ def live(heavy=False, hints=False):
                     vx("machine", "exec", observer, "--", "touch", f"/tmp/recovered-{i}")
                     sample = json.loads(client.stdout.readline())
                 finally:
-                    if mode == "hinted":
+                    if mode in ("hinted", "early", "duo"):
                         marker.unlink()
                     elif mode != "demand":
                         policy(Path(RUN), server, "off")
@@ -181,5 +184,6 @@ if __name__ == "__main__":
     group.add_argument("--verify", type=Path)
     parser.add_argument("--heavy", action="store_true")
     parser.add_argument("--hints", action="store_true")
+    parser.add_argument("--schedule", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(verify(live(args.heavy, args.hints) if args.live else json.loads(args.verify.read_text())), indent=2))
+    print(json.dumps(verify(live(args.heavy, "schedule" if args.schedule else args.hints) if args.live else json.loads(args.verify.read_text())), indent=2))
