@@ -1,0 +1,26 @@
+# virtax main at ec50929e, as it is, with the three new tests
+
+$ cargo test -q -p virtax-init --lib -- by_the_next_library
+running 6 tests
+running 1 test
+.
+running 1 test
+..
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 347 filtered out; finished in 0.56s
+running 1 test
+.. 4/6
+services::tests::a_config_changed_and_not_given_yet_is_given_by_the_next_library --- FAILED
+services::tests::a_service_not_configured_yet_is_configured_by_the_next_library --- FAILED
+failures:
+---- services::tests::a_config_changed_and_not_given_yet_is_given_by_the_next_library stdout ----
+thread 'services::tests::a_config_changed_and_not_given_yet_is_given_by_the_next_library' (5448) panicked at guest/init/src/services.rs:1001:13:
+fake said Ok("mac-1 WHY_STARTED {\"a\":1}"), not "mac-1 WHY_STARTED {\"a\":1}\nmac-1 WHY_CONFIG_CHANGED {\"a\":2}"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+---- services::tests::a_service_not_configured_yet_is_configured_by_the_next_library stdout ----
+thread 'services::tests::a_service_not_configured_yet_is_configured_by_the_next_library' (5487) panicked at guest/init/src/services.rs:1001:13:
+late said Ok(""), not "mac-1 WHY_STARTED {\"a\":1}"
+failures:
+    services::tests::a_config_changed_and_not_given_yet_is_given_by_the_next_library
+    services::tests::a_service_not_configured_yet_is_configured_by_the_next_library
+test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 342 filtered out; finished in 20.32s
+error: test failed, to rerun pass `-p virtax-init --lib`

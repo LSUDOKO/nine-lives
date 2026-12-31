@@ -1,0 +1,17 @@
+# virtax main at ec50929e, with the mend (upstream/0049-Durations-told-in-seconds-are-counted-in-buckets-for.patch)
+
+$ cargo test -q -p virtax-program --all-features --test seconds -- --nocapture
+running 1 test
+rpc.server.duration: every one took 0.002 s, its p95 is 0.002 s
+rpc.server.duration: every one took 2.000 s, its p95 is 2.425 s
+http.server.request.duration: every one took 0.002 s, its p95 is 0.002 s
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+$ cargo test -q -p virtax-program --all-features
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.30s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

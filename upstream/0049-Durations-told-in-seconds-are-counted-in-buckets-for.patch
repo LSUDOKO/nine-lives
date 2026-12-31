@@ -1,0 +1,216 @@
+From b69d1014d934fec65b4db8181a5edd14fcaee8ed Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:21:03 +0000
+Subject: [PATCH] Durations told in seconds are counted in buckets for seconds
+
+---
+ Cargo.lock                     |   1 +
+ program/Cargo.toml             |   1 +
+ program/src/telemetry/setup.rs |  29 ++++++++-
+ program/tests/seconds.rs       | 114 +++++++++++++++++++++++++++++++++
+ 4 files changed, 143 insertions(+), 2 deletions(-)
+ create mode 100644 program/tests/seconds.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 17313561..537c9e9b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -6086,6 +6086,7 @@ dependencies = [
+  "reqwest",
+  "rustls",
+  "serde",
++ "serde_json",
+  "socket2",
+  "thiserror",
+  "tokio",
+diff --git a/program/Cargo.toml b/program/Cargo.toml
+index 38dbee4d..5fb77977 100644
+--- a/program/Cargo.toml
++++ b/program/Cargo.toml
+@@ -63,6 +63,7 @@ otel = [
+ 
+ [dev-dependencies]
+ h2 = "0.4.20"
++serde_json.workspace = true
+ 
+ [lints]
+ workspace = true
+diff --git a/program/src/telemetry/setup.rs b/program/src/telemetry/setup.rs
+index 4e0bbf1d..48d60a3d 100644
+--- a/program/src/telemetry/setup.rs
++++ b/program/src/telemetry/setup.rs
+@@ -18,10 +18,12 @@ use opentelemetry_sdk::logs::SdkLoggerProvider;
+ #[cfg(feature = "otel")]
+ use opentelemetry_sdk::logs::log_processor_with_async_runtime::BatchLogProcessor;
+ #[cfg(feature = "otel")]
+-use opentelemetry_sdk::metrics::SdkMeterProvider;
+-#[cfg(feature = "otel")]
+ use opentelemetry_sdk::metrics::periodic_reader_with_async_runtime::PeriodicReader;
+ #[cfg(feature = "otel")]
++use opentelemetry_sdk::metrics::{
++    Aggregation, Instrument, InstrumentKind, SdkMeterProvider, Stream,
++};
++#[cfg(feature = "otel")]
+ use opentelemetry_sdk::runtime::Tokio;
+ #[cfg(feature = "otel")]
+ use opentelemetry_sdk::trace::span_processor_with_async_runtime::BatchSpanProcessor;
+@@ -324,6 +326,28 @@ impl Telemetry {
+     }
+ }
+ 
++/// The buckets of what is told in seconds: the SDK's own are for
++/// milliseconds, and count all that takes less than 5 s in one.
++#[cfg(feature = "otel")]
++const SECONDS: [f64; 18] = [
++    0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0,
++    120.0, 300.0, 600.0,
++];
++
++#[cfg(feature = "otel")]
++fn in_seconds(instrument: &Instrument) -> Option<Stream> {
++    if instrument.kind() != InstrumentKind::Histogram || instrument.unit() != "s" {
++        return None;
++    }
++    Stream::builder()
++        .with_aggregation(Aggregation::ExplicitBucketHistogram {
++            boundaries: SECONDS.to_vec(),
++            record_min_max: true,
++        })
++        .build()
++        .ok()
++}
++
+ #[cfg(feature = "otel")]
+ fn to_sdk_sampler(choice: SamplerChoice) -> Sampler {
+     match choice {
+@@ -428,6 +452,7 @@ pub fn init(
+             .build();
+         let provider = SdkMeterProvider::builder()
+             .with_resource(resource.clone())
++            .with_view(in_seconds)
+             .with_reader(reader)
+             .build();
+         global::set_meter_provider(provider.clone());
+diff --git a/program/tests/seconds.rs b/program/tests/seconds.rs
+new file mode 100644
+index 00000000..90a88003
+--- /dev/null
++++ b/program/tests/seconds.rs
+@@ -0,0 +1,114 @@
++//! What the programs tell of how long things took, as a collector reads it.
++#![cfg(feature = "otel")]
++
++use std::io::{BufRead, BufReader, Read, Write};
++use std::net::TcpListener;
++use std::sync::mpsc;
++
++use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
++use opentelemetry_proto::tonic::metrics::v1::{HistogramDataPoint, metric::Data};
++use prost::Message;
++use virtax_program::telemetry::grpc::{Rpc, record_server_metrics};
++use virtax_program::telemetry::http::record_http_server_metrics;
++use virtax_program::telemetry::{self, Service, TelemetryConfig};
++
++/// A collector on loopback: each request's body, as it comes.
++fn collector() -> (String, mpsc::Receiver<Vec<u8>>) {
++    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
++    let at = format!("http://{}", listener.local_addr().expect("its address"));
++    let (told, bodies) = mpsc::channel();
++    std::thread::spawn(move || {
++        for stream in listener.incoming() {
++            let mut stream = BufReader::new(stream.expect("a connection"));
++            let mut length = 0;
++            loop {
++                let mut line = String::new();
++                stream.read_line(&mut line).expect("a header");
++                let line = line.trim().to_ascii_lowercase();
++                if line.is_empty() {
++                    break;
++                }
++                if let Some(value) = line.strip_prefix("content-length:") {
++                    length = value.trim().parse().expect("a length");
++                }
++            }
++            let mut body = vec![0; length];
++            stream.read_exact(&mut body).expect("the body");
++            stream
++                .get_mut()
++                .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/x-protobuf\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
++                .expect("answered");
++            if told.send(body).is_err() {
++                return;
++            }
++        }
++    });
++    (at, bodies)
++}
++
++/// Prometheus's `histogram_quantile` of `point`.
++fn quantile(q: f64, point: &HistogramDataPoint) -> f64 {
++    let rank = q * point.count as f64;
++    let (mut below, mut from) = (0.0, 0.0);
++    for (counted, to) in point.bucket_counts.iter().zip(&point.explicit_bounds) {
++        let counted = *counted as f64;
++        if below + counted >= rank && counted > 0.0 {
++            return from + (to - from) * (rank - below) / counted;
++        }
++        below += counted;
++        from = *to;
++    }
++    from
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn how_long_a_call_took_is_told_in_buckets_that_tell_it() {
++    let (endpoint, bodies) = collector();
++    let config: TelemetryConfig = serde_json::from_value(serde_json::json!({
++        "endpoint": endpoint, "protocol": "http", "traces": false, "logs": false
++    }))
++    .expect("a configuration");
++    let telemetry =
++        telemetry::init(Service::Control, Some("ctl-0"), Some(&config)).expect("telemetry");
++    const METHODS: virtax_program::telemetry::grpc::Methods =
++        &[("quick", &["Call"]), ("slow", &["Call"])];
++    for _ in 0..100 {
++        record_server_metrics(Rpc::recognise(METHODS, "/quick/Call"), 0, 0.002);
++        record_server_metrics(Rpc::recognise(METHODS, "/slow/Call"), 0, 2.0);
++        record_http_server_metrics("GET", "/", 200, 0.002);
++    }
++    tokio::task::spawn_blocking(move || telemetry.shutdown())
++        .await
++        .expect("flushed");
++
++    let mut wrong = Vec::new();
++    let mut seen = 0;
++    while let Ok(body) = bodies.try_recv() {
++        let told = ExportMetricsServiceRequest::decode(body.as_slice()).expect("metrics");
++        for metric in told
++            .resource_metrics
++            .into_iter()
++            .flat_map(|of| of.scope_metrics)
++            .flat_map(|of| of.metrics)
++        {
++            let Some(Data::Histogram(histogram)) = metric.data else {
++                continue;
++            };
++            for point in histogram.data_points {
++                seen += 1;
++                let took = point.sum.expect("a sum") / point.count as f64;
++                let p95 = quantile(0.95, &point);
++                let said = format!(
++                    "{}: every one took {took:.3} {}, its p95 is {p95:.3} {}",
++                    metric.name, metric.unit, metric.unit
++                );
++                println!("{said}");
++                if p95 > took * 2.0 || p95 < took / 2.0 {
++                    wrong.push(said);
++                }
++            }
++        }
++    }
++    assert_eq!(seen, 3, "three histograms are told");
++    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
++}
+-- 
+2.43.0
+

@@ -1,0 +1,19 @@
+# virtax main at ec50929e, as it is, with the new test
+
+$ cargo test -q -p virtax-program --all-features --test seconds
+running 1 test
+how_long_a_call_took_is_told_in_buckets_that_tell_it --- FAILED
+failures:
+---- how_long_a_call_took_is_told_in_buckets_that_tell_it stdout ----
+rpc.server.duration: every one took 2.000 s, its p95 is 4.750 s
+rpc.server.duration: every one took 0.002 s, its p95 is 4.750 s
+http.server.request.duration: every one took 0.002 s, its p95 is 4.750 s
+thread 'how_long_a_call_took_is_told_in_buckets_that_tell_it' (30670) panicked at program/tests/seconds.rs:113:5:
+rpc.server.duration: every one took 2.000 s, its p95 is 4.750 s
+rpc.server.duration: every one took 0.002 s, its p95 is 4.750 s
+http.server.request.duration: every one took 0.002 s, its p95 is 4.750 s
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    how_long_a_call_took_is_told_in_buckets_that_tell_it
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+error: test failed, to rerun pass `-p virtax-program --test seconds`

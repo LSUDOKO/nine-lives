@@ -1,0 +1,208 @@
+From c28b7164f270f8397709073042b70e9750ee9a46 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:33:46 +0000
+Subject: [PATCH] A guest service not configured yet is configured by the next
+ library
+
+---
+ guest/init/src/handoff.rs        |  18 +++++
+ guest/init/src/machine/handed.rs |   1 +
+ guest/init/src/services.rs       | 117 ++++++++++++++++++++++++++++---
+ 3 files changed, 126 insertions(+), 10 deletions(-)
+
+diff --git a/guest/init/src/handoff.rs b/guest/init/src/handoff.rs
+index d0db87c3..b554a203 100644
+--- a/guest/init/src/handoff.rs
++++ b/guest/init/src/handoff.rs
+@@ -145,6 +145,20 @@ pub struct Service {
+     pub pid: Option<i32>,
+     #[prost(int32, optional, tag = "4")]
+     pub ended: Option<i32>,
++    /// What it was last configured with: none from a library before this
++    /// was handed, whose services are taken as configured.
++    #[prost(message, optional, tag = "5")]
++    pub configured: Option<Configured>,
++}
++
++/// What a guest service that runs was last configured with: nothing when it
++/// has not been yet.
++#[derive(Clone, PartialEq, prost::Message)]
++pub struct Configured {
++    #[prost(string, optional, tag = "1")]
++    pub machine: Option<String>,
++    #[prost(string, optional, tag = "2")]
++    pub config: Option<String>,
+ }
+ 
+ #[derive(Clone, PartialEq, prost::Message)]
+@@ -204,6 +218,10 @@ mod tests {
+                 config: "{}".into(),
+                 pid: Some(43),
+                 ended: None,
++                configured: Some(Configured {
++                    machine: Some("m".into()),
++                    config: Some("{}".into()),
++                }),
+             }],
+             unanswered: Some(127 << 8),
+             marks: vec![Mark {
+diff --git a/guest/init/src/machine/handed.rs b/guest/init/src/machine/handed.rs
+index d1ca393f..2250dfdb 100644
+--- a/guest/init/src/machine/handed.rs
++++ b/guest/init/src/machine/handed.rs
+@@ -429,6 +429,7 @@ fn a_guest_service_never_ends() {
+                 config: "null".into(),
+                 pid: Some(service),
+                 ended: None,
++                configured: None,
+             }],
+             ..Handoff::default()
+         });
+diff --git a/guest/init/src/services.rs b/guest/init/src/services.rs
+index 34ffd95f..0dec0bb6 100644
+--- a/guest/init/src/services.rs
++++ b/guest/init/src/services.rs
+@@ -185,16 +185,18 @@ impl Services {
+             .filter_map(|service| {
+                 let pid = service.pid?;
+                 self.children.adopt(pid, service.ended);
+-                Some((
+-                    service.name.clone(),
+-                    Running {
+-                        pid,
+-                        configured: Some(Given {
+-                            machine: machine.to_owned(),
+-                            config: service.config.clone(),
+-                        }),
+-                    },
+-                ))
++                let configured = match &service.configured {
++                    Some(last) => last
++                        .machine
++                        .clone()
++                        .zip(last.config.clone())
++                        .map(|(machine, config)| Given { machine, config }),
++                    None => Some(Given {
++                        machine: machine.to_owned(),
++                        config: service.config.clone(),
++                    }),
++                };
++                Some((service.name.clone(), Running { pid, configured }))
+             })
+             .collect();
+         self.keep_from(&wanted, machine, &running);
+@@ -323,11 +325,19 @@ impl Services {
+                     .filter(|leaving| leaving.name == *name && !leaving.keeper.is_finished())
+                     .find_map(|leaving| *leaving.pid.borrow());
+                 let pid = service.pid.borrow().or(still);
++                let configured = service.configured.borrow().clone();
++                let (machine, given) = configured
++                    .map(|given| (given.machine, given.config))
++                    .unzip();
+                 Some(handoff::Service {
+                     name: name.clone(),
+                     config,
+                     pid,
+                     ended: pid.and_then(&ended),
++                    configured: Some(handoff::Configured {
++                        machine,
++                        config: given,
++                    }),
+                 })
+             })
+             .collect()
+@@ -1479,4 +1489,91 @@ mod tests {
+             "the stop was answered while the one ending still ran"
+         );
+     }
++
++    /// What the next library does with `handed`: the keepers of the one
++    /// before end with its runtime.
++    fn next_library(before: &Services, files: &Path, sockets: &Path) -> Services {
++        let handed = before.hand_off(|_| None);
++        for kept in before.kept().values() {
++            kept.keeper.abort();
++        }
++        let next = Services::new(files, sockets, Children::start([]));
++        next.resume(&handed, "mac-1");
++        next
++    }
++
++    /// A service that runs but does not listen yet when the library is
++    /// replaced has not had its config: the next library gives it.
++    #[tokio::test]
++    async fn a_service_not_configured_yet_is_configured_by_the_next_library() {
++        let place = tempfile::tempdir().unwrap();
++        let files = place.path().join("services");
++        let sockets = place.path().join("sockets");
++        let program = files.join("late").join("bin/late");
++        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
++        std::fs::write(
++            &program,
++            format!(
++                "#!/bin/sh\nsleep 1\nexec {:?} --exact services::tests::a_fake_guest_service --ignored --quiet \"$@\"\n",
++                std::env::current_exe().unwrap()
++            ),
++        )
++        .unwrap();
++        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
++        std::fs::write(
++            files.join("late.json"),
++            serde_json::json!({ "command": ["bin/late"] }).to_string(),
++        )
++        .unwrap();
++        let before = Services::new(&files, &sockets, Children::start([]));
++        before.keep(&[uses("late", Some(r#"{"a":1}"#))], "mac-1");
++        let mut pid = before.kept()["late"].pid.clone();
++        pid.wait_for(Option::is_some).await.unwrap();
++        let next = next_library(&before, &files, &sockets);
++        until(&next, "late", r#"mac-1 WHY_STARTED {"a":1}"#).await;
++        next.stop().await;
++    }
++
++    /// A config changed just before the library is replaced, and not given
++    /// yet, is given by the next library.
++    #[tokio::test]
++    async fn a_config_changed_and_not_given_yet_is_given_by_the_next_library() {
++        let place = tempfile::tempdir().unwrap();
++        let files = place.path().join("services");
++        let sockets = place.path().join("sockets");
++        give(&files, "fake", &[]);
++        let before = Services::new(&files, &sockets, Children::start([]));
++        before.keep(&[uses("fake", Some(r#"{"a":1}"#))], "mac-1");
++        until(&before, "fake", r#"mac-1 WHY_STARTED {"a":1}"#).await;
++        before.keep(&[uses("fake", Some(r#"{"a":2}"#))], "mac-1");
++        let next = next_library(&before, &files, &sockets);
++        until(
++            &next,
++            "fake",
++            "mac-1 WHY_STARTED {\"a\":1}\nmac-1 WHY_CONFIG_CHANGED {\"a\":2}",
++        )
++        .await;
++        next.stop().await;
++    }
++
++    /// A service that has its config is not given it again by the next
++    /// library.
++    #[tokio::test]
++    async fn a_service_configured_is_not_configured_again_by_the_next_library() {
++        let place = tempfile::tempdir().unwrap();
++        let files = place.path().join("services");
++        let sockets = place.path().join("sockets");
++        give(&files, "fake", &[]);
++        let before = Services::new(&files, &sockets, Children::start([]));
++        before.keep(&[uses("fake", Some(r#"{"a":1}"#))], "mac-1");
++        let mut configured = before.kept()["fake"].configured.clone();
++        configured.wait_for(Option::is_some).await.unwrap();
++        let next = next_library(&before, &files, &sockets);
++        tokio::time::sleep(Duration::from_millis(500)).await;
++        assert_eq!(
++            call(&next, "fake").await.unwrap(),
++            r#"mac-1 WHY_STARTED {"a":1}"#
++        );
++        next.stop().await;
++    }
+ }
+-- 
+2.43.0
+
