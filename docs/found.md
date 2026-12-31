@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-52 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line), [two](#two-more-of-the-installer), [two](#two-more-of-a-single-node), [two](#two-more-of-the-storage-pools), [one](#one-more-of-the-network-fabric), [two](#two-more-of-the-certificates), [two](#two-more-of-the-worker) and [two more](#two-more-of-the-telemetry-and-the-guest) that came from reading its code.
+54 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line), [two](#two-more-of-the-installer), [two](#two-more-of-a-single-node), [two](#two-more-of-the-storage-pools), [one](#one-more-of-the-network-fabric), [two](#two-more-of-the-certificates), [two](#two-more-of-the-worker), [two](#two-more-of-the-telemetry-and-the-guest) and [two more](#two-more-an-images-layers-and-the-command-line) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -246,3 +246,12 @@ In virtax 0.1.24 to 0.1.29, and on `main` at ec50929e; the tests ran on `main`, 
 |---|---|---|---|
 | Every duration is counted in buckets made for milliseconds: the dashboards show a p95 of 4.75 s for calls that take 2 ms | [before](../evidence/found/second-buckets-before.txt), [after](../evidence/found/second-buckets-after.txt), [picture](media/found/found-second-buckets.png) | [0049](../upstream/0049-Durations-told-in-seconds-are-counted-in-buckets-for.patch) | [#3181](https://github.com/boxd-sh/virtax/issues/3181) |
 | A guest service that has not had its config yet when init's library is replaced never gets it | [before](../evidence/found/owed-config-before.txt), [after](../evidence/found/owed-config-after.txt), [picture](media/found/found-owed-config.png) | [0050](../upstream/0050-A-guest-service-not-configured-yet-is-configured-by-.patch) | [#3182](https://github.com/boxd-sh/virtax/issues/3182) |
+
+## Two more: an image's layers and the command line
+
+In virtax 0.1.24 to 0.1.29, and on `main` at 3fc9a517; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No cluster was installed and no machine was started.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| A directory an image's layer removes comes back with its old files when a later layer makes it again: `RUN rm -rf /app`, then `COPY . /app` | [before](../evidence/found/removed-again-before.txt), [after](../evidence/found/removed-again-after.txt), [picture](media/found/found-removed-again.png) | [0051](../upstream/0051-What-a-layer-removes-stays-removed-when-a-layer-abov.patch) | [#3221](https://github.com/boxd-sh/virtax/issues/3221) |
+| In bash, `vx` completes nothing after a `:` or a `=`: `--label env=`, `--block data=` and `--to MACHINE:` get no answer | [before](../evidence/found/bash-words-before.txt), [after](../evidence/found/bash-words-after.txt), [picture](media/found/found-bash-words.png) | [0052](../upstream/0052-vx-completes-the-parts-of-a-word-in-bash.patch) | [#3222](https://github.com/boxd-sh/virtax/issues/3222) |
