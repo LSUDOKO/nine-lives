@@ -1,0 +1,31 @@
+# virtax main at 068ff2b7, with the mend (upstream/0056-A-tunnel-to-a-socket-whose-queue-is-full-is-answered.patch); init's own log lines are left out
+
+$ cargo build -q -p virtax-init
+$ cargo test -q -p virtax-init --test tunnel full -- --nocapture --test-threads 1
+running 2 tests
+a port:               Unavailable after 10 s: no answer from 127.0.0.1:46295 within 10 seconds
+a socket:             Unavailable after 10 s: no answer from the socket within 10 seconds
+a socket, as a user:  Unavailable after 10 s: no answer from the socket within 10 seconds
+the other socket, after 520 tunnels given up: answered after 9 s
+.
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 20.90s
+
+# all of the package's tests; the same six fail without the mend and with it, in this container (no IPv6, among others)
+$ cargo test -q -p virtax-init --no-fail-fast
+a_tunnel_with_no_address_reaches_what_listens_on_the_ipv6_loopback_alone --- FAILED
+machine::writing::a_file_whose_way_runs_through_a_link_someone_else_put_there_is_not_written --- FAILED
+nets::tests::the_loopback_comes_up_in_a_namespace_of_its_own --- FAILED
+nets::tests::what_the_machine_makes_over_its_nets_is_left_as_it_is_in_a_namespace_of_its_own --- FAILED
+tunnel::no_ipv6::with_no_ipv6_a_port_nothing_listens_on_is_nothing_listens_in_a_namespace_of_its_own --- FAILED
+way::tests::a_link_on_the_way_in_a_directory_someone_other_than_root_can_change_is_not_followed --- FAILED
+test result: FAILED. 288 passed; 5 failed; 89 ignored; 0 measured; 0 filtered out; finished in 41.20s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.43s
+test result: ok. 17 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 9.30s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.90s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.48s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.32s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 63.12s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: FAILED. 24 passed; 1 failed; 5 ignored; 0 measured; 0 filtered out; finished in 13.06s
