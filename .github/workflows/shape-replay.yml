@@ -1,0 +1,66 @@
+name: replay 0.1.26 device changes
+on:
+  pull_request:
+    paths: ['.github/workflows/shape-replay.yml', 'ports/0.1.26/monitor.diff', 'tests/test_restore_boundary.py']
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Trusted port26 build run ID
+        required: true
+      digest:
+        description: Expected SHA-256 of virtax-vmm from that build log
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  boundary:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          git clone -q --depth 1 --branch v0.1.26 https://github.com/boxd-sh/virtax.git "$RUNNER_TEMP/port-source"
+          test "$(git -C "$RUNNER_TEMP/port-source" rev-parse HEAD)" = e16fa162809ef631bdc10aac1d9501f014ade150
+          git -C "$RUNNER_TEMP/port-source" apply --index "$PWD/ports/0.1.26/monitor.diff"
+          python3 tests/test_restore_boundary.py "$RUNNER_TEMP/port-source/worker/vmm/src/orders.rs"
+  changes:
+    if: github.event_name == 'workflow_dispatch'
+    needs: boundary
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run }}
+          name: virtax-vmm
+          path: out
+      - name: Verify monitor before installation
+        env:
+          EXPECTED: ${{ inputs.digest }}
+        run: |
+          test -c /dev/kvm
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          echo "$EXPECTED  out/virtax-vmm" | sha256sum --check
+          chmod +x out/virtax-vmm
+      - run: tools/one-server 0.1.26
+      - run: sudo ./ninelives install out/virtax-vmm && sleep 3
+      - name: Record the blocking Python call every 60 seconds
+        shell: bash
+        run: |
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" timeout -k 15s 12m python3 -u -c '
+          import faulthandler, runpy, sys
+          faulthandler.dump_traceback_later(60, repeat=True)
+          sys.path.insert(0, "prove")
+          runpy.run_path("prove/shapes", run_name="__main__")
+          ' 2>&1 | tee steps.log
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: device-changes
+          path: |
+            shapes.json
+            steps.log
