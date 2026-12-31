@@ -12,6 +12,8 @@ def serve(listener, mib=128):
     area = bytearray(mib << 20)
     expected = os.urandom(len(area) // 4096)
     area[::4096] = expected
+    if "publish_pages" in globals():
+        publish_pages(area)
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     token = secrets.token_hex(16)
     conn, _ = listener.accept()

@@ -1,0 +1,248 @@
+diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
+index 8ae9e1f..79c7760 100644
+--- a/worker/vmm/src/lives/heir.rs
++++ b/worker/vmm/src/lives/heir.rs
+@@ -446,11 +446,12 @@ fn say(machine: &str) {
+         })
+         .collect();
+     let text = format!(
+-        "{{\"machine\":\"{}\",\"monitor\":{},\"keeper\":{},\"life\":{},\"deaths\":[{}]}}\n",
++        "{{\"machine\":\"{}\",\"monitor\":{},\"keeper\":{},\"life\":{},\"overlap_supported\":true,\"balanced_supported\":true,\"prefault_bytes\":{},\"deaths\":[{}]}}\n",
+         machine.replace(['"', '\\', '\n'], ""),
+         std::process::id(),
+         keeper::now(),
+         keeper::FORGOTTEN.load(Ordering::Relaxed) + deaths.len() as u64 + 1,
++        WARMED.load(Ordering::Relaxed),
+         said.join(",")
+     );
+     let new = path.with_extension("lives.new");
+@@ -459,3 +460,148 @@ fn say(machine: &str) {
+         tracing::debug!(%error, "the machine's lives cannot be said");
+     }
+ }
++
++static WARMED: AtomicU64 = AtomicU64::new(0);
++
++/// Opt-in experiment for small x86 guests. The first 512 MiB of base RAM
++/// is contiguous from GPA zero. Never include growth slots or MMIO.
++#[cfg(target_arch = "x86_64")]
++pub fn warm(cpus: &[kvm_ioctls::VcpuFd], size: u64) {
++    if !taking_on() || size > 512 << 20 || cpus.is_empty()
++        || !SAID_IN.get().is_some_and(|path| path.with_extension("prefault").is_file())
++    {
++        return;
++    }
++    let count = cpus.len().min(4);
++    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
++    std::thread::scope(|scope| {
++        for (i, cpu) in cpus[..count].iter().enumerate() {
++            let fd = cpu.as_raw_fd();
++            let edge = |n: usize| (size / 4096 * n as u64 / count as u64) * 4096;
++            let mut pos = edge(i);
++            let end = edge(i + 1);
++            // Failed spawns and unsupported kernels leave demand paging intact.
++            let _ = std::thread::Builder::new().spawn_scoped(scope, move || {
++                while pos < end && std::time::Instant::now() < deadline {
++                    if !advance(fd, &mut pos, end) {
++                        break;
++                    }
++                }
++            });
++        }
++    });
++}
++
++
++#[cfg(target_arch = "x86_64")]
++fn advance(fd: i32, pos: &mut u64, end: u64) -> bool {
++    let len = (end - *pos).min(2 << 20);
++    // KVM_PRE_FAULT_MEMORY = _IOWR(0xae, 0xd5, 8 x u64).
++    let mut range = [*pos, len, 0, 0, 0, 0, 0, 0];
++    // SAFETY: exclusive buffer and idle vCPU, held by scope or mutex.
++    let rc = unsafe { libc::ioctl(fd, 0xc040_aed5, range.as_mut_ptr()) };
++    if rc != 0 || range[1] >= len || range[0] != *pos + len - range[1] {
++        return false;
++    }
++    WARMED.fetch_add(len - range[1], Ordering::Relaxed);
++    *pos = range[0];
++    true
++}
++
++/// Once all guest CPUs are free to run, use only offline hotplug slots.
++/// The workers never execute guest instructions. Recheck hotplug between
++/// requests, and never wait for an active CPU to leave KVM_RUN.
++#[cfg(target_arch = "x86_64")]
++pub fn overlap(
++    cpus: &[super::Vcpu],
++    gate: &std::sync::Arc<super::Gate>,
++    size: u64,
++) -> Vec<std::thread::JoinHandle<()>> {
++    let mut jobs = Vec::new();
++    if !took_over() || size > 512 << 20 || !SAID_IN.get().is_some_and(|path| {
++        (path.with_extension("overlap").is_file() || path.with_extension("balanced").is_file() || path.with_extension("hinted").is_file()) && !path.with_extension("prefault").exists()
++    }) {
++        return jobs;
++    }
++    let present = gate.present();
++    let idle: Vec<_> = cpus.iter().enumerate()
++        .filter(|(i, _)| present.get(*i) == Some(&false))
++        .take(if SAID_IN.get().is_some_and(|p| p.with_extension("balanced").is_file()) { 2 } else { 4 }).collect();
++    // Guest hints can only select pages in this machine's contiguous base RAM.
++    // An absent or malformed hint falls back to demand paging.
++    let path = SAID_IN.get().unwrap().with_extension("hinted");
++    let spans = if path.is_file() {
++        let Ok(file) = File::open(path) else { return jobs };
++        use std::io::Read;
++        let mut bits = Vec::new();
++        if file.take(size / 4096 + 1).read_to_end(&mut bits).is_err() {
++            return jobs;
++        }
++        hot_ranges(&bits, size)
++    } else {
++        (0..size).step_by(2 << 20).map(|pos| (pos, (pos + (2 << 20)).min(size))).collect()
++    };
++    let spans = std::sync::Arc::new(spans);
++    let next = std::sync::Arc::new(AtomicU64::new(0));
++    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
++    for (id, cell) in idle {
++        let cell = cell.clone();
++        let gate = gate.clone();
++        let next = next.clone();
++        let spans = spans.clone();
++        if let Ok(job) = std::thread::Builder::new().spawn(move || {
++            let mut pos = 0;
++            let mut end = 0;
++            while std::time::Instant::now() < deadline {
++                let Ok(cpu) = cell.try_lock() else { break };
++                if gate.present_now().contains(&id) {
++                    break;
++                }
++                if pos == end {
++                    let index = next.fetch_add(1, Ordering::Relaxed) as usize;
++                    let Some(&range) = spans.get(index) else { break };
++                    (pos, end) = range;
++                }
++                if !advance(cpu.as_raw_fd(), &mut pos, end) {
++                    break;
++                }
++            }
++            if let Some(machine) = lock(&SAID).as_deref() {
++                say(machine);
++            }
++        }) {
++            jobs.push(job);
++        }
++    }
++    jobs
++}
++
++#[cfg(target_arch = "x86_64")]
++fn hot_ranges(bits: &[u8], size: u64) -> Vec<(u64, u64)> {
++    if bits.len() as u64 * 4096 != size || bits.iter().any(|&b| b > 1) {
++        return Vec::new();
++    }
++    let mut spans = Vec::new();
++    let mut i = 0;
++    while i < bits.len() {
++        if bits[i] == 0 {
++            i += 1;
++            continue;
++        }
++        let first = i;
++        while i < bits.len() && i - first < 128 && bits[i] == 1 {
++            i += 1;
++        }
++        spans.push((first as u64 * 4096, i as u64 * 4096));
++    }
++    spans
++}
++
++#[cfg(all(test, target_arch = "x86_64"))]
++#[test]
++fn only_hint_base_pages_with_bounded_spans() {
++    assert_eq!(hot_ranges(&[0,1,1,0,1], 20480), [(4096,12288),(16384,20480)]);
++    assert!(hot_ranges(&[1,2], 8192).is_empty());
++    assert!(hot_ranges(&[1], 8192).is_empty());
++    assert_eq!(hot_ranges(&[1;129], 129 * 4096).len(), 2);
++}
+diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
+index 9bc18c7..0b82810 100644
+--- a/worker/vmm/src/lives/mod.rs
++++ b/worker/vmm/src/lives/mod.rs
+@@ -51,6 +51,8 @@ pub use heir::{
+     Late, comes_late, inherit, none_comes_late, plugs, region, remember, settled, taking_on, taps,
+     took_over, unserved,
+ };
++#[cfg(target_arch = "x86_64")]
++pub use heir::{overlap, warm};
+ pub use keeper::enable;
+ 
+ /// What an exit is marked as once it is served: no reason KVM ever gives.
+diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
+index 6c4af26..bb777df 100644
+--- a/worker/vmm/src/vm/mod.rs
++++ b/worker/vmm/src/vm/mod.rs
+@@ -1577,7 +1577,9 @@ impl Built {
+         if !outlives {
+             gate.set(wanted);
+         }
+-        let processors = Processors::start(gate.clone(), vcpus, buses.clone(), endings)?;
++        #[cfg(target_arch = "x86_64")]
++        crate::lives::warm(&vcpus, size);
++        let mut processors = Processors::start(gate.clone(), vcpus, buses.clone(), endings)?;
+         let mut life = None;
+         if outlives {
+             // The processors stand still until the machine is journaled whole
+@@ -1600,6 +1602,10 @@ impl Built {
+             }
+             gate.set(wanted);
+             crate::lives::point("heir.running");
++            #[cfg(target_arch = "x86_64")]
++            if wanted == Wanted::Run {
++                processors.warming = crate::lives::overlap(processors.vcpus(), &gate, size);
++            }
+         }
+         steps.mark("started");
+         if how == How::Carried {
+diff --git a/worker/vmm/src/vm/vcpu.rs b/worker/vmm/src/vm/vcpu.rs
+index c56e26f..6415cc6 100644
+--- a/worker/vmm/src/vm/vcpu.rs
++++ b/worker/vmm/src/vm/vcpu.rs
+@@ -215,6 +215,7 @@ pub type Vcpu = Arc<Mutex<VcpuFd>>;
+ pub struct Processors {
+     gate: Arc<Gate>,
+     running: Vec<Processor>,
++    pub(super) warming: Vec<JoinHandle<()>>,
+     vcpus: Vec<Vcpu>,
+     share: Arc<std::sync::atomic::AtomicU64>,
+     throttler: Mutex<Option<JoinHandle<()>>>,
+@@ -259,6 +260,7 @@ impl Processors {
+         Ok(Self {
+             gate,
+             running,
++            warming: Vec::new(),
+             vcpus,
+             share: Arc::new(std::sync::atomic::AtomicU64::new(1.0f64.to_bits())),
+             throttler: Mutex::new(None),
+@@ -378,6 +380,9 @@ impl Drop for Processors {
+     fn drop(&mut self) {
+         self.throttle(1.0);
+         end_all(&self.gate, std::mem::take(&mut self.running));
++        for job in self.warming.drain(..) {
++            let _ = job.join();
++        }
+     }
+ }
+ 
+diff --git a/worker/vmm/src/vm/vcpu_pause_tests.rs b/worker/vmm/src/vm/vcpu_pause_tests.rs
+index 3934877..f701521 100644
+--- a/worker/vmm/src/vm/vcpu_pause_tests.rs
++++ b/worker/vmm/src/vm/vcpu_pause_tests.rs
+@@ -25,6 +25,7 @@ fn parking(gate: &Arc<Gate>, id: usize) -> JoinHandle<()> {
+ fn processors(gate: &Arc<Gate>, threads: Vec<JoinHandle<()>>) -> Arc<Processors> {
+     install();
+     Arc::new(Processors {
++        warming: Vec::new(),
+         gate: gate.clone(),
+         running: threads
+             .into_iter()

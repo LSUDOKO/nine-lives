@@ -24,8 +24,10 @@ PROGRAM = Path(__file__).with_name("roundtrip_guest.py")
 MODES = ("demand", "on", "overlap")
 
 
-def plan(heavy=False):
+def plan(heavy=False, hints=False):
     modes = ("demand", "balanced", "overlap") if heavy else MODES
+    if hints:
+        modes = ("balanced", "overlap", "hinted")
     rng = random.Random(52)
     return [(action, mode) for _ in range(10) for action in rng.sample(["renew", "kill"], 2)
             for mode in rng.sample(modes, 3)]
@@ -34,8 +36,11 @@ def plan(heavy=False):
 def verify(report):
     rows = report["rows"]
     heavy = report.get("heavy", False)
+    hints = report.get("hints", False)
+    if hints and not heavy:
+        raise ValueError("hints require load")
     previous = report.get("start")
-    if (len(rows) != len(plan(heavy)) or not report["server"] or not report["observer"]
+    if (len(rows) != len(plan(heavy, hints)) or not report["server"] or not report["observer"]
             or report["server"] == report["observer"] or len(set(report["builds"])) != 2):
         raise ValueError("incomplete run or missing control")
     identity = rows[0]["identity"]
@@ -43,7 +48,7 @@ def verify(report):
         raise ValueError("missing identity or wrong working set")
     seq, build = 1, 0
     result = {}
-    for i, (row, (action, mode)) in enumerate(zip(rows, plan(heavy))):
+    for i, (row, (action, mode)) in enumerate(zip(rows, plan(heavy, hints))):
         build ^= int(action == "renew")
         if (row["index"] != i or row["identity"] != identity or row["life"] != i+2
                 or (row["action"], row["mode"], row["build"]) != (action, mode, build)
@@ -60,6 +65,8 @@ def verify(report):
         if (type(count) is not int or count % 4096 or not 0 <= count <= 256 << 20
                 or (count == 0) != (mode == "demand")):
             raise ValueError(f"invalid coverage {i}")
+        if mode == "hinted" and count != 128 << 20:
+            raise ValueError("incomplete hinted mapping")
         samples = row["samples"]
         seq += len(samples)
         confirm = row["confirmed_ns"]
@@ -78,7 +85,17 @@ def verify(report):
                       windows_over_100_ms=sum(v > 100 for v in values)) for key, values in result.items()}
 
 
-def live(heavy=False):
+def hint_path(server):
+    matches = [p.with_suffix(".hinted") for p in Path(RUN).glob("*.lives")
+               if json.loads(p.read_text())["machine"] == server]
+    if len(matches) != 1:
+        raise RuntimeError("expected one guest journal")
+    return matches[0]
+
+
+def live(heavy=False, hints=False):
+    if hints and not heavy:
+        raise ValueError("hints require load")
     files = [ROOT / "out" / name for name in ("virtax-vmm", "virtax-vmm.new")]
     hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in files]
     if hashes[0] == hashes[1]:
@@ -87,7 +104,8 @@ def live(heavy=False):
         source = PROGRAM
         if heavy:
             source = Path(temp) / "loaded.py"
-            source.write_text(PROGRAM.with_name("pressure.py").read_text() + "\n" + PROGRAM.read_text())
+            prefix = PROGRAM.with_name("hot26.py").read_text() if hints else ""
+            source.write_text(prefix + "\n" + PROGRAM.with_name("pressure.py").read_text() + "\n" + PROGRAM.read_text())
         server, _, observer, address, _ = pair(f"rtt-{os.getpid()}", "--most-cpus", "8",
                                               cpus=4, memory="256M", program=source)
 
@@ -99,30 +117,41 @@ def live(heavy=False):
     report = dict(server=server, observer=observer, builds=hashes, kernel=platform.release(), rows=rows)
     if heavy:
         report.update(heavy=True, start=progress())
+    if hints:
+        report["hints"] = True
+        bitmap = bytes.fromhex(vx("machine", "exec", server, "--", "cat", "/tmp/checked-pages"))
+        if len(bitmap) != 65536 or max(bitmap) > 1 or sum(bitmap) != 32768:
+            raise ValueError("invalid guest hint")
+        marker = hint_path(server)
     output = Path("roundtrip.json")
     tool = ROOT / "ninelives"
     build = 0
     with subprocess.Popen(["vx", "machine", "exec", observer, "--", "python3", "-c",
-                           PROGRAM.read_text(), address, str(len(plan(heavy)))], text=True,
+                           PROGRAM.read_text(), address, str(len(plan(heavy, hints)))], text=True,
                           stdout=subprocess.PIPE) as client:
         timeout = threading.Timer(600, client.kill)
         timeout.start()
         try:
-            for i, (action, mode) in enumerate(plan(heavy)):
+            for i, (action, mode) in enumerate(plan(heavy, hints)):
                 if json.loads(client.stdout.readline()) != ["ready", i]:
                     raise RuntimeError("observer out of order")
                 before = lives(server)
                 if action == "renew":
                     build ^= 1
                     subprocess.run([tool, "install", files[build]], check=True, timeout=30)
-                if mode != "demand":
+                if mode == "hinted":
+                    with marker.open("xb") as dst:
+                        dst.write(bitmap)
+                elif mode != "demand":
                     policy(Path(RUN), server, mode)
                 try:
                     subprocess.run([tool, action, server], check=True, timeout=30)
                     vx("machine", "exec", observer, "--", "touch", f"/tmp/recovered-{i}")
                     sample = json.loads(client.stdout.readline())
                 finally:
-                    if mode != "demand":
+                    if mode == "hinted":
+                        marker.unlink()
+                    elif mode != "demand":
                         policy(Path(RUN), server, "off")
                 after = lives(server)
                 death = after["deaths"][-1]
@@ -151,5 +180,6 @@ if __name__ == "__main__":
     group.add_argument("--live", action="store_true")
     group.add_argument("--verify", type=Path)
     parser.add_argument("--heavy", action="store_true")
+    parser.add_argument("--hints", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(verify(live(args.heavy) if args.live else json.loads(args.verify.read_text())), indent=2))
+    print(json.dumps(verify(live(args.heavy, args.hints) if args.live else json.loads(args.verify.read_text())), indent=2))
