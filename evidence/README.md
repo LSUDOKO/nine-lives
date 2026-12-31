@@ -1,5 +1,6 @@
 # What the runs showed
 [Fixed-rate request backlog during kills and renewals](2026-12-31-arrivals)
+[Virtax 0.1.26 before and after the shutdown correction](2026-12-29-port26)
 
 
 [Heavy CPU, memory and disk traffic](2026-12-29-load)

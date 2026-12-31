@@ -13,8 +13,41 @@ class Tool(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         tool.RUN = Path(self.folder.name)
+        lock = patch.object(tool, "LOCK", tool.RUN / "operator.lock")
+        lock.start()
+        self.addCleanup(lock.stop)
         self.started = []
         self.addCleanup(lambda: [one.kill() or one.wait() for one in self.started])
+
+    def test_competing_process_and_abrupt_exit(self):
+        child = subprocess.Popen([sys.executable, "-c",
+            "import fcntl,sys,time; f=open(sys.argv[1],'a'); fcntl.flock(f,2); "
+            "print('held',flush=True); time.sleep(30)", str(tool.LOCK)], stdout=subprocess.PIPE)
+        try:
+            self.assertEqual(child.stdout.readline(), b"held\n")
+            with patch.object(tool, "dispatch", return_value=0) as dispatch:
+                for command in ("install x", "undo", "renew", "kill a", "renew -- --dry-run"):
+                    with self.assertRaisesRegex(tool.Refused, "in progress"):
+                        tool.main(command.split())
+                dispatch.assert_not_called()
+                for command in ("status", "history a", "renew --dry-run --json"):
+                    self.assertEqual(tool.main(command.split()), 0)
+                self.assertEqual(dispatch.call_count, 3)
+        finally:
+            child.kill()
+            child.wait()
+            child.stdout.close()
+        with patch.object(tool, "dispatch", return_value=0):
+            self.assertEqual(tool.main(["renew"]), 0)
+
+    def test_lock_held_through_dispatch_and_released_on_error(self):
+        def competing_install(*args):
+            tool.main(["install", "other"])
+        with patch.object(tool, "renew", side_effect=competing_install):
+            with self.assertRaisesRegex(tool.Refused, "in progress"):
+                tool.main(["renew"])
+        with patch.object(tool, "renew", return_value=0):
+            self.assertEqual(tool.main(["renew"]), 0)
 
     def started_one(self, name=None):
         code = "import time" + (f"; open('/proc/self/comm', 'w').write('{name}')" if name else "") + "; print(1, flush=True); time.sleep(60)"
