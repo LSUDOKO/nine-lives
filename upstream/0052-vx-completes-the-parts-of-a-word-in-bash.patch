@@ -1,0 +1,206 @@
+From 28c8da2099f4f8c78e54b75975b4c625e84a6b93 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:25:53 +0000
+Subject: [PATCH] vx completes the parts of a word in bash
+
+bash splits a word at each : and = before it asks for its completions, and
+puts the answer in place of what follows the last of them. The script now
+joins the pieces to the word they are, and takes off the answer what stands
+on the line already.
+---
+ cli/src/completion.rs   | 83 ++++++++++++++++++++++++++++++++++++++++-
+ cli/tests/completion.rs | 77 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 158 insertions(+), 2 deletions(-)
+
+diff --git a/cli/src/completion.rs b/cli/src/completion.rs
+index 1e02820e..ff4e34cf 100644
+--- a/cli/src/completion.rs
++++ b/cli/src/completion.rs
+@@ -21,7 +21,86 @@ const PATIENCE: Duration = Duration::from_secs(1);
+ 
+ static STARTED: OnceLock<Instant> = OnceLock::new();
+ 
+-const SHELLS: Shells<'static> = Shells(&[&Bash, &Keeping, &Fish, &Asking]);
++const SHELLS: Shells<'static> = Shells(&[&Joining, &Keeping, &Fish, &Asking]);
++
++/// Bash's completer, given each word whole: bash splits a word at each `:` and `=` ($COMP_WORDBREAKS), and puts what is
++/// answered in place of what follows the last of them alone. clap's own passes the pieces on as words of their own.
++struct Joining;
++
++const BASH_JOINING: [(&str, &str); 3] = [
++    (
++        "    local words=(\"${COMP_WORDS[@]}\")\n",
++        "    local words=(\"${COMP_WORDS[@]}\") head=\"\"\n",
++    ),
++    (
++        r#"        words[COMP_CWORD]="$2"
++"#,
++        r#"        # The pieces with no blank between them on the line are one word again, up to the cursor.
++        local line="$COMP_LINE" piece i
++        words=()
++        for ((i = 0; i <= COMP_CWORD; i++)); do
++            piece="${COMP_WORDS[i]}"
++            if [[ $i -eq 0 || "$line" == [[:space:]]* ]]; then
++                words+=("")
++                line="${line#"${line%%[![:space:]]*}"}"
++            fi
++            line="${line#"$piece"}"
++            head="${words[${#words[@]} - 1]}"
++            words[${#words[@]} - 1]+="$piece"
++        done
++        # The cursor right after a break: what was typed of the word ends with it, and bash replaces nothing.
++        if [[ -z "$2" && -n "$head" ]]; then
++            head+="$piece"
++        fi
++        _CLAP_COMPLETE_INDEX=$((${#words[@]} - 1))
++        words[_CLAP_COMPLETE_INDEX]="$head$2"
++"#,
++    ),
++    (
++        "        compopt -o nospace\n    fi\n}\n",
++        "        compopt -o nospace\n    fi\n    COMPREPLY=(\"${COMPREPLY[@]#\"$head\"}\")\n}\n",
++    ),
++];
++
++impl EnvCompleter for Joining {
++    fn name(&self) -> &'static str {
++        Bash.name()
++    }
++
++    fn is(&self, name: &str) -> bool {
++        Bash.is(name)
++    }
++
++    fn write_registration(
++        &self,
++        var: &str,
++        name: &str,
++        bin: &str,
++        completer: &str,
++        buf: &mut dyn std::io::Write,
++    ) -> std::io::Result<()> {
++        let mut script = Vec::new();
++        Bash.write_registration(var, name, bin, completer, &mut script)?;
++        let mut script = String::from_utf8_lossy(&script).into_owned();
++        for (from, to) in BASH_JOINING {
++            if !script.contains(from) {
++                return Err(std::io::Error::other("clap's bash script has changed"));
++            }
++            script = script.replace(from, to);
++        }
++        buf.write_all(script.as_bytes())
++    }
++
++    fn write_complete(
++        &self,
++        cmd: &mut clap::Command,
++        args: Vec<std::ffi::OsString>,
++        current_dir: Option<&std::path::Path>,
++        buf: &mut dyn std::io::Write,
++    ) -> std::io::Result<()> {
++        Bash.write_complete(cmd, args, current_dir, buf)
++    }
++}
+ 
+ struct Keeping;
+ 
+@@ -223,7 +302,7 @@ enum Shell {
+ impl Shell {
+     fn completer(self) -> &'static dyn EnvCompleter {
+         match self {
+-            Self::Bash => &Bash,
++            Self::Bash => &Joining,
+             Self::Zsh => &Keeping,
+             Self::Fish => &Fish,
+             Self::Powershell => &Asking,
+diff --git a/cli/tests/completion.rs b/cli/tests/completion.rs
+index 3c2a02e4..391ccbfa 100644
+--- a/cli/tests/completion.rs
++++ b/cli/tests/completion.rs
+@@ -607,6 +607,83 @@ fn each_powershell_completes_through_the_script() {
+     }
+ }
+ 
++/// The script bash reads, in an interactive bash at a terminal of its own, a tab typed after each line: bash splits a
++/// word at each `:` and `=` before it asks vx, and puts the answer in place of what follows the last of them. The line is
++/// then run, with a function in vx's place that says the words it was given.
++#[test]
++#[cfg(target_os = "linux")]
++fn bash_completes_through_the_script() {
++    use std::io::Write;
++    let api = fake(10);
++    let Some(at) = api.at else { unreachable!() };
++    let lines = [
++        ("vx completion p", "completion powershell"),
++        ("vx disk get d-9", "disk get d-91bc"),
++        (
++            "vx disk from-image nginx --password s-12ab/t",
++            "disk from-image nginx --password s-12ab/token",
++        ),
++        ("vx disk list --label env=p", "disk list --label env=prod"),
++        ("vx disk list --label=env=p", "disk list --label=env=prod"),
++        (
++            "vx machine create --block data=d-7",
++            "machine create --block data=d-7f3a",
++        ),
++        (
++            "vx port route p-1 --to m-5e21:eth1",
++            "port route p-1 --to m-5e21:eth1:",
++        ),
++        (
++            "vx port route p-1 --to m-5e21:e",
++            "port route p-1 --to m-5e21:eth",
++        ),
++        (
++            "vx port route p-1 --to m-5e21:",
++            "port route p-1 --to m-5e21:eth",
++        ),
++    ];
++    let home = std::env::temp_dir().join("vx-completion-tests");
++    std::fs::create_dir_all(&home).expect("a home");
++    let mut bash = Command::new("script")
++        .args(["-qec", "bash --noprofile --norc -i", "/dev/null"])
++        .env("PATH", path_with_vx())
++        .env("VX_UNDER_TEST", CLI)
++        .env("VIRTAX_API", at.to_string())
++        .env("VIRTAX_API_KEY", "key")
++        .env("TERM", "dumb")
++        .env("PS1", "$ ")
++        .env_remove("XDG_CONFIG_HOME")
++        .env_remove("COMP_WORDBREAKS")
++        .env("HOME", &home)
++        .stdin(std::process::Stdio::piped())
++        .stdout(std::process::Stdio::piped())
++        .spawn()
++        .expect("script(1) runs bash");
++    let mut typed = String::from(
++        "bind 'set enable-bracketed-paste off'\n\
++         source <(\"$VX_UNDER_TEST\" completion bash)\n\
++         vx() { echo \"was given: $*\"; }\n",
++    );
++    for (line, _) in lines {
++        typed.push_str(line);
++        typed.push_str("\t\n");
++    }
++    typed.push_str("exit\n");
++    bash.stdin
++        .take()
++        .expect("bash's input")
++        .write_all(typed.as_bytes())
++        .expect("the lines are typed");
++    let output = bash.wait_with_output().expect("bash ends");
++    let said = String::from_utf8_lossy(&output.stdout);
++    let given: Vec<&str> = said
++        .lines()
++        .filter_map(|line| line.trim_end().strip_prefix("was given: "))
++        .collect();
++    let wanted: Vec<&str> = lines.iter().map(|(_, wanted)| *wanted).collect();
++    assert_eq!(given, wanted, "{said}");
++}
++
+ fn path_with_vx() -> std::ffi::OsString {
+     let here = std::path::Path::new(CLI).parent().expect("vx's directory");
+     let mut paths = vec![here.to_path_buf()];
+-- 
+2.43.0
+

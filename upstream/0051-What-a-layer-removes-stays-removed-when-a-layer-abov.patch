@@ -1,0 +1,143 @@
+From 82d8b780740fbbaa75ecd7c5a17e6ba1e3cb789d Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:25:53 +0000
+Subject: [PATCH] What a layer removes stays removed when a layer above has the
+ name again
+
+A name removed in one layer and made again as a directory in a later one, or
+in the same one, hid nothing of the layers below: the merge had taken the name
+already and passed the whiteout over. What each layer removes, or has as
+anything but a directory, is now kept aside while the layer is read and hides
+the name, and all under it, in the layers below.
+---
+ worker/images/merge.go      | 36 ++++++++++++++++++++++++------------
+ worker/images/merge_test.go | 31 +++++++++++++++++++++++++++++++
+ 2 files changed, 55 insertions(+), 12 deletions(-)
+
+diff --git a/worker/images/merge.go b/worker/images/merge.go
+index f8615b2b..bd6b5793 100644
+--- a/worker/images/merge.go
++++ b/worker/images/merge.go
+@@ -25,13 +25,15 @@ const (
+ 
+ // merged is the files of `img`'s layers as one tar, merged as the image
+ // specification has them. It is mutate.Extract of go-containerregistry
+-// v0.20.2 in all but two things: an opaque directory, which that does not
+-// know, and a whiteout that names no sibling, which that applies to its own
+-// directory or the one above: the same layers read in the same order, from the topmost down, each
+-// entry taken from the first layer that names it, names cleaned, headers
+-// kept as their layer has them (owner, mode, times, links) and written as
+-// PAX, a file that replaces a directory hiding what was below in it, and the
+-// tar ended before a failure to read a layer is told on the stream.
++// v0.20.2 in all but three things: an opaque directory, which that does not
++// know, a whiteout that names no sibling, which that applies to its own
++// directory or the one above, and a name removed that its own layer or one
++// above has again as a directory, whose removal that forgets: the same
++// layers read in the same order, from the topmost down, each entry taken
++// from the first layer that names it, names cleaned, headers kept as their
++// layer has them (owner, mode, times, links) and written as PAX, a file that
++// replaces a directory hiding what was below in it, and the tar ended before
++// a failure to read a layer is told on the stream.
+ func merged(img v1.Image, scratch string) io.ReadCloser {
+ 	r, w := io.Pipe()
+ 	go func() {
+@@ -61,6 +63,10 @@ func merge(img v1.Image, w io.Writer, scratch string) error {
+ 		// What this layer makes opaque hides only the layers below it: kept
+ 		// aside until the whole layer is read.
+ 		opaquedHere := map[string]bool{}
++		// And so for the names this layer removes, or has as anything but a
++		// directory: what the layers below have of them and under them is
++		// hidden, whatever a layer above, or this one, has there again.
++		hiddenBelow := map[string]bool{}
+ 		hidden := &hiddenFiles{byName: map[string]*hiddenFile{}, scratch: scratch}
+ 		// The names this layer took: a second entry of one is no other
+ 		// name's content.
+@@ -104,6 +110,12 @@ func merge(img v1.Image, w io.Writer, scratch string) error {
+ 			if header.Typeflag == tar.TypeDir {
+ 				name = header.Name
+ 			}
++			if removed || header.Typeflag != tar.TypeDir {
++				hiddenBelow[name] = true
++			}
++			if removed {
++				continue
++			}
+ 			_, above := taken[name]
+ 			if above || under(taken, name) || within(opaqued, name) {
+ 				// A file hidden by a layer above may still be this layer's
+@@ -111,18 +123,15 @@ func merge(img v1.Image, w io.Writer, scratch string) error {
+ 				// kept until the layer is read. Not one this layer gave
+ 				// twice: the name keeps its first entry, and a link to it
+ 				// is a link to that.
+-				if !removed && isFile(header) && !takenHere[name] {
++				if isFile(header) && !takenHere[name] {
+ 					if err := hidden.keep(header, files); err != nil {
+ 						return err
+ 					}
+ 				}
+ 				continue
+ 			}
+-			taken[name] = removed || header.Typeflag != tar.TypeDir
++			taken[name] = header.Typeflag != tar.TypeDir
+ 			takenHere[name] = true
+-			if removed {
+-				continue
+-			}
+ 			if header.Typeflag == tar.TypeLink {
+ 				if kept := hidden.of(header.Linkname); kept != nil {
+ 					// The first name of the file that stays takes its
+@@ -151,6 +160,9 @@ func merge(img v1.Image, w io.Writer, scratch string) error {
+ 		for dir := range opaquedHere {
+ 			opaqued[dir] = true
+ 		}
++		for name := range hiddenBelow {
++			taken[name] = true
++		}
+ 	}
+ 	return nil
+ }
+diff --git a/worker/images/merge_test.go b/worker/images/merge_test.go
+index 37a14586..744162fd 100644
+--- a/worker/images/merge_test.go
++++ b/worker/images/merge_test.go
+@@ -145,6 +145,37 @@ func TestAWhiteoutOfOneFileRemovesItAlone(t *testing.T) {
+ 	same(t, files(t, below, above), map[string]string{"app": "/", "app/b": "b"})
+ }
+ 
++// A directory one layer removes and a later one makes again holds only what
++// the later one put in it: `RUN rm -rf /app`, then `COPY . /app`.
++func TestADirectoryRemovedInOneLayerAndMadeAgainInALaterOneHoldsNothingOld(t *testing.T) {
++	below := layerOf(t, entry{name: "app/"}, entry{name: "app/old.conf", text: "old"},
++		entry{name: "app/sub/"}, entry{name: "app/sub/older.conf", text: "older"},
++		entry{name: "etc/kept", text: "kept"})
++	removed := layerOf(t, entry{name: ".wh.app"})
++	again := layerOf(t, entry{name: "app/"}, entry{name: "app/new.conf", text: "new"})
++	same(t, files(t, below, removed, again),
++		map[string]string{"app": "/", "app/new.conf": "new", "etc/kept": "kept"})
++}
++
++// So does one that a layer between them has a file in the place of.
++func TestADirectoryThatWasAFileInBetweenHoldsNothingOld(t *testing.T) {
++	below := layerOf(t, entry{name: "app/"}, entry{name: "app/old.conf", text: "old"})
++	file := layerOf(t, entry{name: "app", text: "a file"})
++	again := layerOf(t, entry{name: "app/"}, entry{name: "app/new.conf", text: "new"})
++	same(t, files(t, below, file, again), map[string]string{"app": "/", "app/new.conf": "new"})
++}
++
++// A whiteout removes what the layers below have alone: what its own layer
++// has under the name stays, before the whiteout or after it.
++func TestAWhiteoutRemovesNothingOfItsOwnLayer(t *testing.T) {
++	below := layerOf(t, entry{name: "app/"}, entry{name: "app/old.conf", text: "old"})
++	want := map[string]string{"app": "/", "app/new.conf": "new"}
++	first := layerOf(t, entry{name: ".wh.app"}, entry{name: "app/"}, entry{name: "app/new.conf", text: "new"})
++	same(t, files(t, below, first), want)
++	last := layerOf(t, entry{name: "app/"}, entry{name: "app/new.conf", text: "new"}, entry{name: ".wh.app"})
++	same(t, files(t, below, last), want)
++}
++
+ // A file that replaces a directory hides all that was in the directory, and
+ // a hard link is kept as its layer has it.
+ func TestAFileReplacingADirectoryHidesItAndAHardLinkStays(t *testing.T) {
+-- 
+2.43.0
+

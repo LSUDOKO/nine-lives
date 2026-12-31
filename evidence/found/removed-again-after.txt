@@ -1,0 +1,55 @@
+# virtax main at 3fc9a517, worker/images, with the mend (upstream/0051-What-a-layer-removes-stays-removed-when-a-layer-abov.patch)
+
+$ go test -count=1 -v -run 'TestADirectoryRemoved|TestADirectoryThatWasAFile|TestAWhiteoutRemovesNothing' .
+=== RUN   TestADirectoryRemovedInOneLayerAndMadeAgainInALaterOneHoldsNothingOld
+--- PASS: TestADirectoryRemovedInOneLayerAndMadeAgainInALaterOneHoldsNothingOld (0.00s)
+=== RUN   TestADirectoryThatWasAFileInBetweenHoldsNothingOld
+--- PASS: TestADirectoryThatWasAFileInBetweenHoldsNothingOld (0.00s)
+=== RUN   TestAWhiteoutRemovesNothingOfItsOwnLayer
+--- PASS: TestAWhiteoutRemovesNothingOfItsOwnLayer (0.00s)
+PASS
+ok  	github.com/boxd-sh/virtax/worker/images	0.013s
+
+$ go test -count=1 -v .
+--- PASS: TestWhatStopsTheCallIsItsAnswer (0.00s)
+--- PASS: TestAPanicsValueIsNotSaid (0.00s)
+--- PASS: TestACallThatEndsIsLeftAsItIs (0.00s)
+--- PASS: TestALayerThatStopsTheGoSideEndsItsStream (0.00s)
+--- PASS: TestAReadPastTheMostGivesOnlyTheBytesWithinIt (0.00s)
+--- PASS: TestALayerCutOnTheWireIsPassingAndOneWholeThatStopsShortIsNot (0.01s)
+--- PASS: TestACredentialIsNeverSentToATokenEndpointOnAnotherHostOverHTTP (0.01s)
+--- PASS: TestAChallengeFromAHostARedirectLedToIsAnsweredWithNoCredential (0.01s)
+--- PASS: TestTheRegistrysOwnTokenEndpointIsGivenTheCredential (0.00s)
+--- PASS: TestATokenEndpointIsOfTheRegistrysDomainByThePublicSuffixList (0.00s)
+--- PASS: TestATokenServiceOnAnotherDomainIsNotSentTheCredentialUnlessAnyIsTaken (0.00s)
+--- PASS: TestOverHTTPTheRefusalSaysWhatTheCredentialWasKeptFrom (0.00s)
+--- PASS: TestABlobsAnswerIsNotedWholeOnlyWhenItsFramingSaysSo (0.00s)
+--- PASS: TestADirectoryMadeOpaqueHoldsNothingTheLayersBelowHadInIt (0.00s)
+--- PASS: TestALayerAboveAnOpaqueDirectoryAddsToIt (0.00s)
+--- PASS: TestAWhiteoutOfOneFileRemovesItAlone (0.00s)
+--- PASS: TestADirectoryRemovedInOneLayerAndMadeAgainInALaterOneHoldsNothingOld (0.00s)
+--- PASS: TestADirectoryThatWasAFileInBetweenHoldsNothingOld (0.00s)
+--- PASS: TestAWhiteoutRemovesNothingOfItsOwnLayer (0.00s)
+--- PASS: TestAFileReplacingADirectoryHidesItAndAHardLinkStays (0.00s)
+--- PASS: TestWithNoOpaqueDirectoryTheTarIsMutateExtractsByteForByte (0.01s)
+--- PASS: TestAWhiteoutThatNamesNoSiblingRemovesNothing (0.00s)
+--- PASS: TestAFileWithTwoNamesKeepsItsContentUnderTheNameThatStays (0.00s)
+--- PASS: TestANameWrittenFromTheRootIsTheSameName (0.00s)
+--- PASS: TestANameThatClimbsStaysWithinTheRoot (0.00s)
+--- PASS: TestAHiddenFilePastTheMemoryBoundKeepsItsContentToo (0.00s)
+--- PASS: TestAConversionThatFailsHalfWayLeavesNothingInTheScratchDirectory (0.00s)
+--- PASS: TestANameGivenTwiceInALayerAndALinkToItAgree (0.00s)
+--- PASS: TestLocalUseNat64AndTeredoAreNeverReached (0.00s)
+--- PASS: TestARetryAfterIsReadAsSecondsOrADateAndKeptWithinAnHour (0.00s)
+--- PASS: TestARefusedCredentialIsSaidInItsOwnWords (0.00s)
+--- PASS: TestAReasonNeverHoldsAURLsUserQueryOrFragmentNorATokenServersAnswer (0.00s)
+--- PASS: TestAURLIsSaidWithoutItsSecretsHoweverItIsWrittenOrQuoted (0.00s)
+--- PASS: TestAURLThatDoesNotParseIsNotRepeated (0.00s)
+--- PASS: TestAnErrorAnswerIsSaidByItsStatusAndCodesAloneNeverByTheServersText (0.00s)
+--- PASS: TestGosOwnWordsHoldNoCredentialNorFragmentNorAWrongHost (0.00s)
+--- PASS: TestACodeIsSaidOnlyWhenItIsOneOfTheKnownCodes (0.00s)
+--- PASS: TestTheImageLibrarysWordsAreSaidByTheirRoleNeverByWhatTheServerSent (0.00s)
+--- PASS: TestADiffIDAndAPlatformAreSaidOnlyInTheirShape (0.00s)
+--- PASS: TestAnImagesNameThatDoesNotParseIsNotRepeated (0.00s)
+--- PASS: TestANetworkErrorIsSaidByItsOperationAndAddressThenWhatItWrapsByRole (0.00s)
+ok  	github.com/boxd-sh/virtax/worker/images	0.068s
