@@ -42,7 +42,9 @@ def verify(report):
     if len(identity) != 3 or not all(identity) or identity[2] != 32768:
         raise ValueError("missing identity or wrong working set")
     seq, build = 1, 0
+    fixed = "period_ns" in rows[0]
     result = {}
+    traffic = {}
     for i, (row, (action, mode)) in enumerate(zip(rows, plan(heavy))):
         build ^= int(action == "renew")
         if (row["index"] != i or row["identity"] != identity or row["life"] != i+2
@@ -66,6 +68,18 @@ def verify(report):
         if (not samples or seq != row["last"] or samples[0][0] >= confirm
                 or samples[-1][0] < confirm or row["end_ns"] < confirm + 10**9):
             raise ValueError(f"missing replies or short window {i}")
+        key = action + "/" + mode
+        if fixed or "period_ns" in row:
+            if not fixed or row.get("period_ns") != 20_000_000 or type(row["period_ns"]) is not int:
+                raise ValueError("mixed or invalid arrival schedule")
+            delays, lag, peak = scheduled(row)
+            result.setdefault(key, []).append(max(delays) / 1e6)
+            totals = traffic.setdefault(key, dict(requests=0, late=0, max_lag_ms=0, max_inflight=0))
+            totals["requests"] += len(delays)
+            totals["late"] += sum(d >= 100_000_000 for d in delays)
+            totals["max_lag_ms"] = max(totals["max_lag_ms"], lag / 1e6)
+            totals["max_inflight"] = max(totals["max_inflight"], peak)
+            continue
         end = 0
         for at, elapsed in samples:
             if type(at) is not int or type(elapsed) is not int or at < end or elapsed <= 0:
@@ -75,10 +89,36 @@ def verify(report):
             raise ValueError("reply beyond window")
         result.setdefault(action + "/" + mode, []).append(max(t for _, t in samples) / 1e6)
     return {key: dict(median_peak_ms=statistics.median(values), worst_ms=max(values),
-                      windows_over_100_ms=sum(v > 100 for v in values)) for key, values in result.items()}
+                      windows_over_100_ms=sum(v > 100 for v in values), **traffic.get(key, {})) for key, values in result.items()}
 
 
-def live(heavy=False):
+def scheduled(row):
+    """Recover planned arrival times without trusting a reported summary."""
+    from collections import deque
+    period = row["period_ns"]
+    confirm, end = row["confirmed_ns"], row["end_ns"]
+    if (type(confirm) is not int or type(end) is not int or confirm <= 0
+            or len(row["samples"]) != (confirm + 10**9 + period - 1) // period):
+        raise ValueError("incomplete fixed-rate window")
+    outstanding = deque()
+    delays = []
+    peak = lag = previous = received = 0
+    for i, (sent, elapsed) in enumerate(row["samples"]):
+        due = i * period
+        if (type(sent) is not int or type(elapsed) is not int or sent < max(due, previous)
+                or elapsed <= 0 or not received <= sent + elapsed <= end):
+            raise ValueError("invalid scheduled reply")
+        previous, received = sent, sent + elapsed
+        while outstanding and outstanding[0] <= sent:
+            outstanding.popleft()
+        outstanding.append(received)
+        peak = max(peak, len(outstanding))
+        lag = max(lag, sent - due)
+        delays.append(received - due)
+    return delays, lag, peak
+
+
+def live(heavy=False, fixed=False):
     files = [ROOT / "out" / name for name in ("virtax-vmm", "virtax-vmm.new")]
     hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in files]
     if hashes[0] == hashes[1]:
@@ -103,7 +143,7 @@ def live(heavy=False):
     tool = ROOT / "ninelives"
     build = 0
     with subprocess.Popen(["vx", "machine", "exec", observer, "--", "python3", "-c",
-                           PROGRAM.read_text(), address, str(len(plan(heavy)))], text=True,
+                           PROGRAM.read_text(), address, str(len(plan(heavy))), *(["fixed"] if fixed else [])], text=True,
                           stdout=subprocess.PIPE) as client:
         timeout = threading.Timer(600, client.kill)
         timeout.start()
@@ -121,6 +161,8 @@ def live(heavy=False):
                     subprocess.run([tool, action, server], check=True, timeout=30)
                     vx("machine", "exec", observer, "--", "touch", f"/tmp/recovered-{i}")
                     sample = json.loads(client.stdout.readline())
+                    if ("period_ns" in sample) != fixed:
+                        raise RuntimeError("observer used the wrong arrival mode")
                 finally:
                     if mode != "demand":
                         policy(Path(RUN), server, "off")
@@ -151,5 +193,6 @@ if __name__ == "__main__":
     group.add_argument("--live", action="store_true")
     group.add_argument("--verify", type=Path)
     parser.add_argument("--heavy", action="store_true")
+    parser.add_argument("--fixed-rate", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(verify(live(args.heavy) if args.live else json.loads(args.verify.read_text())), indent=2))
+    print(json.dumps(verify(live(args.heavy, args.fixed_rate) if args.live else json.loads(args.verify.read_text())), indent=2))
