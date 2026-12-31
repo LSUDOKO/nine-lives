@@ -34,6 +34,8 @@ def plan(heavy=False, hints=False):
         modes = ("hinted", "stage2", "stage4")
     if hints == "order":
         modes = ("duo", "stage2", "ordered")
+    if hints == "service":
+        modes = ("default", "nodelay", "isolated")
     rng = random.Random(52)
     return [(action, mode) for _ in range(10) for action in rng.sample(["renew", "kill"], 2)
             for mode in rng.sample(modes, 3)]
@@ -75,6 +77,10 @@ def verify(report):
             raise ValueError(f"invalid coverage {i}")
         if mode in ("hinted", "early", "duo", "stage2", "stage4", "ordered") and count != 128 << 20:
             raise ValueError("incomplete hinted mapping")
+        if hints == "service":
+            if not fixed or count != 128 << 20:
+                raise ValueError("service trial needs fixed rate and identical coverage")
+            check_service(row)
         if hints in ("stage", "order"):
             if not fixed:
                 raise ValueError("staging requires fixed arrivals")
@@ -107,6 +113,18 @@ def verify(report):
         result.setdefault(action + "/" + mode, []).append(max(t for _, t in samples) / 1e6)
     return {key: dict(median_peak_ms=statistics.median(values), worst_ms=max(values),
                       windows_over_100_ms=sum(v > 100 for v in values), **traffic.get(key, {})) for key, values in result.items()}
+
+
+def check_service(row):
+    start = row["server_retrans_start"]
+    if (len(row["service"]) != len(row["samples"])
+            or any(type(n) is not int or n < 0 for n in (start, row["client_retrans"]))):
+        raise ValueError("missing service counters")
+    for wall, cpu, tx in row["service"]:
+        if (any(type(n) is not int for n in (wall, cpu, tx))
+                or wall <= 0 or cpu < 0 or tx < start):
+            raise ValueError("invalid service counters")
+        start = tx
 
 
 def check_order(order, bitmap):
@@ -168,6 +186,8 @@ def live(heavy=False, hints=False, fixed=False):
         if heavy:
             source = Path(temp) / "loaded.py"
             prefix = PROGRAM.with_name("hot26.py").read_text() if hints else ""
+            if hints == "service":
+                prefix += "\nSERVICE_PROFILE = True\n"
             source.write_text(prefix + "\n" + PROGRAM.with_name("pressure.py").read_text() + "\n" + PROGRAM.read_text())
         server, _, observer, address, _ = pair(f"rtt-{os.getpid()}", "--most-cpus", "8",
                                               cpus=4, memory="256M", program=source)
@@ -192,8 +212,11 @@ def live(heavy=False, hints=False, fixed=False):
     output = Path("roundtrip.json")
     tool = ROOT / "ninelives"
     build = 0
+    options = ["fixed"] if fixed else []
+    if hints == "service":
+        options.append(json.dumps([mode for _, mode in plan(heavy, hints)]))
     with subprocess.Popen(["vx", "machine", "exec", observer, "--", "python3", "-c",
-                           PROGRAM.read_text(), address, str(len(plan(heavy, hints))), *(["fixed"] if fixed else [])], text=True,
+                           PROGRAM.read_text(), address, str(len(plan(heavy, hints))), *options], text=True,
                           stdout=subprocess.PIPE) as client:
         timeout = threading.Timer(600, client.kill)
         timeout.start()
@@ -205,8 +228,9 @@ def live(heavy=False, hints=False, fixed=False):
                 if action == "renew":
                     build ^= 1
                     subprocess.run([tool, "install", files[build]], check=True, timeout=30)
-                if mode in ("hinted", "early", "duo", "stage2", "stage4", "ordered"):
-                    marker = base_marker.with_suffix("." + mode)
+                mapping = "duo" if hints == "service" else mode
+                if mapping in ("hinted", "early", "duo", "stage2", "stage4", "ordered"):
+                    marker = base_marker.with_suffix("." + mapping)
                     with marker.open("xb") as dst:
                         dst.write(order if mode == "ordered" else bitmap)
                 elif mode != "demand":
@@ -218,7 +242,7 @@ def live(heavy=False, hints=False, fixed=False):
                     if ("period_ns" in sample) != fixed:
                         raise RuntimeError("observer used the wrong arrival mode")
                 finally:
-                    if mode in ("hinted", "early", "duo", "stage2", "stage4", "ordered"):
+                    if mapping in ("hinted", "early", "duo", "stage2", "stage4", "ordered"):
                         marker.unlink()
                     elif mode != "demand":
                         policy(Path(RUN), server, "off")
@@ -256,11 +280,14 @@ if __name__ == "__main__":
     parser.add_argument("--fixed-rate", action="store_true")
     parser.add_argument("--stage", action="store_true")
     parser.add_argument("--order", action="store_true")
+    parser.add_argument("--service", action="store_true")
     args = parser.parse_args()
+    if args.service and (not args.live or not args.heavy or not args.fixed_rate or args.stage or args.order or args.hints or args.schedule):
+        parser.error("--service requires --live --heavy --fixed-rate without other policies")
     if (args.stage or args.order) and (args.stage == args.order or not args.live or not args.heavy or not args.fixed_rate or args.hints or args.schedule):
         parser.error("--stage or --order requires --live --heavy --fixed-rate without other hint policies")
     hints = "order" if args.order else "stage" if args.stage else "schedule" if args.schedule else args.hints
-    data = live(args.heavy, hints, args.fixed_rate) if args.live else json.loads(args.verify.read_text())
+    data = live(args.heavy, "service" if args.service else hints, args.fixed_rate) if args.live else json.loads(args.verify.read_text())
     print(json.dumps(verify(data), indent=2))
     if data.get("hints") in ("stage", "order") and any(row["host_failed"] for row in data["rows"]):
         raise SystemExit("host advice failed on some ranges, inspect fallback counters")

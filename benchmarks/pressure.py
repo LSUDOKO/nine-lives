@@ -43,5 +43,8 @@ def guarded(task, *args):
         os._exit(1)
 
 
+workers = []
 for work in [(burn, 0), (burn, 1), (write_read,)]:
-    threading.Thread(target=guarded, args=work, daemon=True).start()
+    worker = threading.Thread(target=guarded, args=work, daemon=True)
+    worker.start()
+    workers.append(worker.native_id)
