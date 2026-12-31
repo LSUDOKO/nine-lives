@@ -35,7 +35,7 @@ def sample(conn, replies, seq, identity):
     return elapsed
 
 
-def fixed_window(conn, replies, identity, seq, flag, period_ns=20_000_000):
+def fixed_window(conn, replies, identity, seq, flag, period_ns=20_000_000, ready=None):
     """Schedule arrivals independently of replies, then drain every request."""
     from concurrent.futures import ThreadPoolExecutor
 
@@ -70,6 +70,9 @@ def fixed_window(conn, replies, identity, seq, flag, period_ns=20_000_000):
             seq += 1
             conn.sendall(f"{seq}\n".encode())
             pending.append((sent, reader.submit(receive, seq)))
+            # The operator may kill the monitor immediately on seeing ready.
+            if due == 0 and ready is not None:
+                ready()
             due += period_ns
         for sent, reply in pending:
             samples.append([sent, reply.result() - sent])
@@ -91,9 +94,11 @@ def observe(host, count, fixed=False):
             if flag.exists():
                 raise RuntimeError("stale flag")
             samples = []
-            print(json.dumps(["ready", index]), flush=True)
+            def ready():
+                print(json.dumps(["ready", index]), flush=True)
+
             if fixed:
-                row = fixed_window(conn, replies, identity, seq, flag)
+                row = fixed_window(conn, replies, identity, seq, flag, ready=ready)
                 seq = row["last"]
                 print(json.dumps(dict(row, index=index, identity=identity)), flush=True)
                 continue
@@ -109,6 +114,8 @@ def observe(host, count, fixed=False):
                     raise TimeoutError("operator did not confirm recovery")
                 seq += 1
                 samples.append([now-start, sample(conn, replies, seq, identity)])
+                if len(samples) == 1:
+                    ready()
                 time.sleep(0.01)
             print(json.dumps(dict(index=index, last=seq, identity=identity, samples=samples,
                                   confirmed_ns=confirmed-start, end_ns=now-start)), flush=True)
