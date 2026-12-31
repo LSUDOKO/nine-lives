@@ -3,6 +3,7 @@ import socket
 import threading
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from benchmarks.roundtrip import scheduled, verify, plan
 from benchmarks.roundtrip_guest import fixed_window
@@ -25,7 +26,13 @@ class Fixed(unittest.TestCase):
             worker = threading.Thread(target=serve, daemon=True)
             worker.start()
             with socket.create_connection(listener.getsockname(), 3) as conn, conn.makefile("rb") as replies:
-                row = fixed_window(conn, replies, identity, 1, Path(__file__))
+                with TemporaryDirectory() as tmp:
+                    flag = Path(tmp) / "confirmed"
+                    def confirm():
+                        # Even an immediate confirmation must follow a send.
+                        flag.touch(exist_ok=False)
+                    row = fixed_window(conn, replies, identity, 1, flag, ready=confirm)
+                    self.assertLess(row["samples"][0][0], row["confirmed_ns"])
             worker.join(2)
             self.assertFalse(worker.is_alive())
             self.assertGreaterEqual(scheduled(row)[2], 4)
