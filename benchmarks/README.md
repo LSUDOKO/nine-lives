@@ -128,3 +128,15 @@ The TCP_NODELAY setting targets delayed small writes on a stream with
 unacknowledged data ([tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html)).
 [Affinity](https://man7.org/linux/man-pages/man2/sched_setaffinity.2.html)
 tests whether competing guest threads contribute. Both are opt-in lab settings.
+
+### Test page preparation in reverse scan order
+
+The scan order workflow (`--live --heavy --fixed-rate --traversal`) keeps
+TCP_NODELAY enabled at both ends. Compare two KVM prefetch workers alone
+(`duo`) with host preparation plus KVM in guest scan order (`forward`)
+or the opposite priority (`reverse`). Both staged policies visit the
+same physical spans. Reversing the priority helps test whether workers
+compete with the advancing guest. It does not reverse the service's reads
+or change the bytes checked. The VMM still coalesces nearby frames.
+The order digests record which lists the harness wrote. They cannot
+attest to actual execution order across concurrent workers.
