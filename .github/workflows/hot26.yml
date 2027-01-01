@@ -1,0 +1,40 @@
+name: hot page client
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['benchmarks/hot26.*', '.github/workflows/hot26.yml']
+permissions:
+  contents: read
+jobs:
+  two-guests:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: |
+            .build/port26/.build/target
+            .build/port26/.build/zig
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: port26-hot-${{ hashFiles('benchmarks/hot26.diff') }}
+          restore-keys: port26-
+      - run: |
+          test -c /dev/kvm
+          sudo apt-get update -qq
+          sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
+          cat benchmarks/hot26.diff >> ports/0.1.26/monitor.diff
+          ports/0.1.26/build
+          cp -r .build/port26/out out
+      - run: tools/one-server 0.1.26
+      - run: |
+          strip -o out/virtax-vmm.new out/virtax-vmm
+          sudo ./ninelives install out/virtax-vmm
+          sleep 3
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 benchmarks/roundtrip.py --live --heavy --schedule
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: schedule, path: roundtrip.json }

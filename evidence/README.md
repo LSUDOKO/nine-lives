@@ -1,6 +1,13 @@
 # What the runs showed
+[Fixed-rate request backlog during kills and renewals](2026-12-31-arrivals)
+[Virtax 0.1.26 before and after the shutdown correction](2026-12-29-port26)
 
-Every file is as `prove/` wrote it on a GitHub runner. Runs that found a fault are kept too.
+
+[Heavy CPU, memory and disk traffic](2026-12-29-load)
+
+[Persistent TCP client and storage restart traces](2026-12-29-client)
+
+The raw traces come from `prove/` and `benchmarks/` on GitHub runners. Runs that found a fault are kept too.
 
 The standstills of every row before `clock` are counted from when the kernel said that the monitor
 was gone. With a vhost that is some milliseconds after the kill, 4 on average, and the machine stood
@@ -9,6 +16,7 @@ time that the other machine waited for its answer (`waited_ms`).
 
 | Folder | Run | What it showed |
 | --- | --- | --- |
+| [2026-12-29-readiness](2026-12-29-readiness) | [52516177864](https://github.com/LSUDOKO/nine-lives/actions/runs/52516177864) | All 12 forward handoffs passed a guest probe. The slowest upgrade took 1.414 s through verification. |
 | `2026-12-27-first` | [52012166574](https://github.com/LSUDOKO/nine-lives/actions/runs/52012166574) | virtax's own monitor killed once: the machine ended. Nine Lives killed 100 times: nothing lost, half of the kills within 45.3 ms. |
 | `2026-12-27-second` | [52013053551](https://github.com/LSUDOKO/nine-lives/actions/runs/52013053551) | 100 monitors, and 100 of monitors, keepers and new monitors: nothing lost. But 38 descriptors were left to each next life, and the assets were hashed while the machine stood still: half within 66.9 ms. |
 | `2026-12-27-third` | [52014449929](https://github.com/LSUDOKO/nine-lives/actions/runs/52014449929) | Both mended: half within 11.3 ms. Three kills of a hundred took five seconds, for the takeover was now fast enough to meet a race in virtax's storage server ([docs/found.md](../docs/found.md)). Seven machines went on under a new build, and under the old one when the new one was broken. |

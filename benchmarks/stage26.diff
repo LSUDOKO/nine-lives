@@ -1,0 +1,159 @@
+diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
+index df1276f..ed9b3e9 100644
+--- a/worker/vmm/src/lives/heir.rs
++++ b/worker/vmm/src/lives/heir.rs
+@@ -446,11 +446,13 @@ fn say(machine: &str) {
+         })
+         .collect();
+     let text = format!(
+-        "{{\"machine\":\"{}\",\"monitor\":{},\"keeper\":{},\"life\":{},\"overlap_supported\":true,\"balanced_supported\":true,\"prefault_bytes\":{},\"deaths\":[{}]}}\n",
++        "{{\"machine\":\"{}\",\"monitor\":{},\"keeper\":{},\"life\":{},\"overlap_supported\":true,\"balanced_supported\":true,\"host_populated\":{},\"host_failed\":{},\"prefault_bytes\":{},\"deaths\":[{}]}}\n",
+         machine.replace(['"', '\\', '\n'], ""),
+         std::process::id(),
+         keeper::now(),
+         keeper::FORGOTTEN.load(Ordering::Relaxed) + deaths.len() as u64 + 1,
++        POPULATED.load(Ordering::Relaxed),
++        FAILED_ADVICE.load(Ordering::Relaxed),
+         WARMED.load(Ordering::Relaxed),
+         said.join(",")
+     );
+@@ -461,6 +463,25 @@ fn say(machine: &str) {
+     }
+ }
+ 
++static POPULATED: AtomicU64 = AtomicU64::new(0);
++static FAILED_ADVICE: AtomicU64 = AtomicU64::new(0);
++
++// The module supplies VM_MIXEDMAP memory. A guest hint selects GPA ranges,
++// never host addresses. Reject holes, offsets and non-base mappings.
++#[cfg(target_arch = "x86_64")]
++fn populate(guest: &vm_memory::GuestMemoryMmap, pos: u64, end: u64) -> bool {
++    use vm_memory::{GuestMemoryBackend, GuestMemoryRegion};
++    let Some(region) = guest.iter().next() else { return false };
++    if region.start_addr().0 != 0 || pos >= end || end > region.len()
++        || pos % 4096 != 0 || end % 4096 != 0 {
++        return false;
++    }
++    let address = region.as_ptr().wrapping_add(pos as usize);
++    // SAFETY: the worker holds a clone of the mapping throughout this
++    // synchronous, read-only request. Both endpoints were checked above.
++    unsafe { libc::madvise(address.cast(), (end - pos) as usize, 22) == 0 }
++}
++
+ static WARMED: AtomicU64 = AtomicU64::new(0);
+ 
+ /// Opt-in experiment for small x86 guests. The first 512 MiB of base RAM
+@@ -541,22 +562,28 @@ fn advance(fd: i32, pos: &mut u64, end: u64) -> bool {
+ pub fn overlap(
+     cpus: &[super::Vcpu],
+     gate: &std::sync::Arc<super::Gate>,
++    guest: &vm_memory::GuestMemoryMmap,
+     size: u64,
+ ) -> Vec<std::thread::JoinHandle<()>> {
+     let mut jobs = Vec::new();
+     if !took_over() || size > 512 << 20 || !SAID_IN.get().is_some_and(|path| {
+-        (path.with_extension("overlap").is_file() || path.with_extension("balanced").is_file() || path.with_extension("hinted").is_file() || path.with_extension("duo").is_file()) && !path.with_extension("prefault").exists()
++        (path.with_extension("overlap").is_file() || path.with_extension("balanced").is_file() || path.with_extension("hinted").is_file() || path.with_extension("duo").is_file() || path.with_extension("stage2").is_file() || path.with_extension("stage4").is_file() || path.with_extension("ordered").is_file()) && !path.with_extension("prefault").exists()
+     }) {
+         return jobs;
+     }
+     let present = gate.present();
+     let idle: Vec<_> = cpus.iter().enumerate()
+         .filter(|(i, _)| present.get(*i) == Some(&false))
+-        .take(if SAID_IN.get().is_some_and(|p| p.with_extension("balanced").is_file() || p.with_extension("duo").is_file()) { 2 } else { 4 }).collect();
++        .take(if SAID_IN.get().is_some_and(|p| p.with_extension("balanced").is_file() || p.with_extension("duo").is_file() || p.with_extension("stage2").is_file() || p.with_extension("ordered").is_file()) { 2 } else { 4 }).collect();
+     // Guest hints can only select pages in this machine's contiguous base RAM.
+     // An absent or malformed hint falls back to demand paging.
+     let base = SAID_IN.get().unwrap();
+-    let path = if base.with_extension("duo").is_file() {
++    let stage = ["stage2", "stage4", "ordered"].into_iter()
++        .map(|ext| base.with_extension(ext)).find(|p| p.is_file());
++    let prepare = stage.is_some();
++    let path = if let Some(path) = stage {
++        path
++    } else if base.with_extension("duo").is_file() {
+         base.with_extension("duo")
+     } else {
+         base.with_extension("hinted")
+@@ -574,6 +601,7 @@ pub fn overlap(
+         let gate = gate.clone();
+         let next = next.clone();
+         let spans = spans.clone();
++        let guest = guest.clone();
+         if let Ok(job) = std::thread::Builder::new().spawn(move || {
+             let mut pos = 0;
+             let mut end = 0;
+@@ -586,6 +614,10 @@ pub fn overlap(
+                     let index = next.fetch_add(1, Ordering::Relaxed) as usize;
+                     let Some(&range) = spans.get(index) else { break };
+                     (pos, end) = range;
++                    if prepare {
++                        let tally = if populate(&guest, pos, end) { &POPULATED } else { &FAILED_ADVICE };
++                        tally.fetch_add(end - pos, Ordering::Relaxed);
++                    }
+                 }
+                 if !advance(cpu.as_raw_fd(), &mut pos, end) {
+                     break;
+@@ -634,10 +666,48 @@ fn only_hint_base_pages_with_bounded_spans() {
+ #[cfg(target_arch = "x86_64")]
+ fn read_hint(path: std::path::PathBuf, size: u64) -> Vec<(u64,u64)> {
+     use std::io::Read;
++    let ordered = path.extension().is_some_and(|ext| ext == "ordered");
+     let Ok(file) = File::open(path) else { return Vec::new() };
+     let mut bits = Vec::new();
+     if file.take(size / 4096 + 1).read_to_end(&mut bits).is_err() {
+         return Vec::new();
+     }
+-    hot_ranges(&bits, size)
++    if ordered { ordered_ranges(&bits, size) } else { hot_ranges(&bits, size) }
++}
++
++// Guest order only prioritizes existing bounded physical spans. Never
++// interpret the guest's frame numbers as host addresses.
++#[cfg(target_arch = "x86_64")]
++fn ordered_ranges(raw: &[u8], size: u64) -> Vec<(u64, u64)> {
++    if size != 256 << 20 || raw.len() != 65536 {
++        return Vec::new();
++    }
++    let mut bits = vec![0; 65536];
++    let mut rank = vec![usize::MAX; 65536];
++    for (i, bytes) in raw.chunks_exact(2).enumerate() {
++        let frame = u16::from_le_bytes([bytes[0], bytes[1]]) as usize;
++        if bits[frame] != 0 {
++            return Vec::new();
++        }
++        bits[frame] = 1;
++        rank[frame] = i;
++    }
++    let mut spans = hot_ranges(&bits, size);
++    spans.sort_by_cached_key(|&(a, b)| {
++        rank[(a/4096) as usize..(b/4096) as usize].iter().copied().min().unwrap_or(usize::MAX)
++    });
++    spans
++}
++
++#[cfg(all(test, target_arch = "x86_64"))]
++#[test]
++fn ordered_spans_keep_exact_coverage() {
++    let mut raw: Vec<_> = (0..32768u16).rev().flat_map(u16::to_le_bytes).collect();
++    let spans = ordered_ranges(&raw, 256 << 20);
++    assert_eq!(spans.len(), 256);
++    assert_eq!(spans[0].1, 128 << 20);
++    assert_eq!(spans.last().unwrap().0, 0);
++    assert!(ordered_ranges(&raw[2..], 256 << 20).is_empty());
++    raw[0..2].fill(0);
++    assert!(ordered_ranges(&raw, 256 << 20).is_empty());
+ }
+diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
+index bb777df..cb3db95 100644
+--- a/worker/vmm/src/vm/mod.rs
++++ b/worker/vmm/src/vm/mod.rs
+@@ -1604,7 +1604,7 @@ impl Built {
+             crate::lives::point("heir.running");
+             #[cfg(target_arch = "x86_64")]
+             if wanted == Wanted::Run {
+-                processors.warming = crate::lives::overlap(processors.vcpus(), &gate, size);
++                processors.warming = crate::lives::overlap(processors.vcpus(), &gate, &guest, size);
+             }
+         }
+         steps.mark("started");

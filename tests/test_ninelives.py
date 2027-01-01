@@ -1,6 +1,7 @@
 """The operator's tool against monitors made up of small processes."""
 import importlib.machinery, importlib.util, json, os, signal, subprocess, sys, tempfile, threading, time, unittest
 from pathlib import Path
+from unittest.mock import patch
 
 loader = importlib.machinery.SourceFileLoader("ninelives", str(Path(__file__).parent.parent / "ninelives"))
 tool = importlib.util.module_from_spec(importlib.util.spec_from_loader("ninelives", loader))
@@ -12,8 +13,41 @@ class Tool(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         tool.RUN = Path(self.folder.name)
+        lock = patch.object(tool, "LOCK", tool.RUN / "operator.lock")
+        lock.start()
+        self.addCleanup(lock.stop)
         self.started = []
         self.addCleanup(lambda: [one.kill() or one.wait() for one in self.started])
+
+    def test_competing_process_and_abrupt_exit(self):
+        child = subprocess.Popen([sys.executable, "-c",
+            "import fcntl,sys,time; f=open(sys.argv[1],'a'); fcntl.flock(f,2); "
+            "print('held',flush=True); time.sleep(30)", str(tool.LOCK)], stdout=subprocess.PIPE)
+        try:
+            self.assertEqual(child.stdout.readline(), b"held\n")
+            with patch.object(tool, "dispatch", return_value=0) as dispatch:
+                for command in ("install x", "undo", "renew", "kill a", "renew -- --dry-run"):
+                    with self.assertRaisesRegex(tool.Refused, "in progress"):
+                        tool.main(command.split())
+                dispatch.assert_not_called()
+                for command in ("status", "history a", "renew --dry-run --json"):
+                    self.assertEqual(tool.main(command.split()), 0)
+                self.assertEqual(dispatch.call_count, 3)
+        finally:
+            child.kill()
+            child.wait()
+            child.stdout.close()
+        with patch.object(tool, "dispatch", return_value=0):
+            self.assertEqual(tool.main(["renew"]), 0)
+
+    def test_lock_held_through_dispatch_and_released_on_error(self):
+        def competing_install(*args):
+            tool.main(["install", "other"])
+        with patch.object(tool, "renew", side_effect=competing_install):
+            with self.assertRaisesRegex(tool.Refused, "in progress"):
+                tool.main(["renew"])
+        with patch.object(tool, "renew", return_value=0):
+            self.assertEqual(tool.main(["renew"]), 0)
 
     def started_one(self, name=None):
         code = "import time" + (f"; open('/proc/self/comm', 'w').write('{name}')" if name else "") + "; print(1, flush=True); time.sleep(60)"
@@ -63,17 +97,55 @@ class Tool(unittest.TestCase):
         self.assertIn("21.4 ms", said)
         self.assertIn("1 of its writes crashed the monitor", said)
 
+    def test_poll_reopens_only_the_selected_journal(self):
+        self.say("mch_a")
+        self.say("mch_b")
+        with patch.object(tool, "keeper", wraps=tool.keeper) as keeper:
+            target = tool.machine("mch_a")
+            keeper.assert_called_once()
+        self.assertNotIn(str(tool.RUN), json.dumps(target))
+        self.say("mch_a", life=2)
+        with patch.object(Path, "glob", side_effect=AssertionError("fleet scan")):
+            updated, = tool.machines("mch_a", journal=target.path)
+            self.assertEqual(updated["life"], 2)
+            target.path.write_text(json.dumps(self.say("mch_c")))
+            self.assertEqual(tool.machines("mch_a", journal=target.path), [])
+
     def test_a_kill_waits_for_the_next_life(self):
         before = self.say("mch_a1")
         threading.Timer(0.2, lambda: self.say("mch_a1", life=2, deaths=[self.death()], keeper=before["keeper"])).start()
         self.assertIn("life 2", tool.kill(tool.machine("a1")))
         self.assertEqual(self.started[0].wait(5), -signal.SIGKILL)
 
+    def test_wait_for_the_new_keeper_to_take_its_name_without_resignalling(self):
+        self.say("mch_a")
+        before = tool.machine("a")
+        death = dict(self.death(12000, True), pid=before["monitor"])
+        after = dict(before, monitor=1729, life=2, deaths=[death], keeper=2026)
+        early = dict(after, kept=False, keeper=None)
+        with patch.object(tool, "machines", side_effect=[[before], [early], [after]]), \
+                patch.object(signal, "pidfd_send_signal") as send:
+            self.assertEqual(tool.end(before, signal.SIGUSR2), (after, death))
+            send.assert_called_once()
+
     def test_a_keeper_made_after_the_named_one_is_found(self):
         again = self.started_one("virtax-keeper")  # A child of this process, which stands for the monitor.
         self.say("mch_a1", keeper=self.started_one(), monitor=os.getpid())
         one = tool.machine("a1")
         self.assertEqual((one["keeper"], one["kept"]), (again, True))
+
+    def test_keeper_without_proc_children_requires_a_live_direct_child(self):
+        child = self.started_one("virtax-keeper")
+        monitor = self.started_one()
+        glob = Path.glob
+        def restricted(path, pattern):
+            return [] if pattern == "*/children" else glob(path, pattern)
+        with patch.object(Path, "glob", restricted):
+            self.assertIsNone(tool.keeper(dict(keeper=0, monitor=monitor)))
+            self.assertEqual(tool.keeper(dict(keeper=0, monitor=os.getpid())), child)
+            self.started[0].kill()
+            os.waitid(os.P_PID, child, os.WEXITED | os.WNOWAIT)
+            self.assertIsNone(tool.keeper(dict(keeper=0, monitor=os.getpid())))
 
     def test_no_monitor_is_ended_without_a_keeper(self):
         said = self.say("mch_a1", keeper=self.started_one())
@@ -138,6 +210,130 @@ class Tool(unittest.TestCase):
         self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.25")
         tool.install(self.build("0.1.23"), anyway=True)
         self.assertIn("0.1.23", tool.MONITOR.read_text())
+
+    def test_plan_preserves_order_and_never_signals(self):
+        self.say("mch_a")
+        self.say("mch_b")
+        with patch.object(tool, "end") as end, patch("builtins.print") as output:
+            tool.main(["renew", "b", "a", "--limit", "1", "--dry-run", "--json"])
+            output.assert_called_once_with('["mch_b"]')
+            end.assert_not_called()
+            with self.assertRaises(tool.Refused):
+                tool.renew(["a", "mch_a"])
+
+    def test_rollout_stops_after_budget_breach(self):
+        self.server("0.1.25")
+        first = self.say("mch_a")
+        self.say("mch_b")
+        after = dict(tool.machine("a"), life=2)
+        death = dict(self.death(20001, True), pid=first["monitor"])
+        with patch.object(tool, "end", return_value=(after, death)) as end:
+            with self.assertRaisesRegex(tool.Refused, "exceeded"):
+                tool.renew(["a", "b", "--max-pause-ms", "20"])
+            self.assertEqual(end.call_count, 1)
+            death["standstill_us"] = 20000
+            self.assertEqual(tool.renew(["--limit", "1", "a", "b", "--max-pause-ms", "20"]), 0)
+            self.assertEqual(end.call_count, 2)
+            death["renewed"] = False
+            with self.assertRaisesRegex(tool.Refused, "unexpected"):
+                tool.renew(["a"])
+
+    def test_real_renewal_signal_reaches_only_the_canary(self):
+        self.server("0.1.25")
+        first = self.say("mch_a")
+        self.say("mch_b")
+        old = self.started[0]
+        second = self.started[2]
+
+        def recover():
+            old.wait(5)
+            death = dict(self.death(5000, True), pid=first["monitor"])
+            self.say("mch_a", life=2, deaths=[death], keeper=first["keeper"])
+
+        thread = threading.Thread(target=recover)
+        thread.start()
+        try:
+            self.assertEqual(tool.main(["renew", "--limit", "1", "a", "b"]), 0)
+        finally:
+            thread.join()
+        self.assertEqual(old.returncode, -signal.SIGUSR2)
+        self.assertIsNone(second.poll())
+
+    def test_stale_selection_does_not_signal_old_monitor(self):
+        self.say("mch_a")
+        old = tool.machine("a")
+        self.say("mch_a", life=2)
+        with self.assertRaisesRegex(tool.Refused, "changed"):
+            tool.kill(old)
+        self.assertIsNone(self.started[0].poll())
+
+    def test_batch_checks_keepers_before_first_renewal(self):
+        self.say("mch_a")
+        self.say("mch_b", keeper=self.started_one())
+        with patch.object(tool, "end") as end, self.assertRaisesRegex(tool.Refused, "keeper"):
+            tool.renew(["a", "b"])
+        end.assert_not_called()
+
+    def test_slow_healthy_guest_stops_fleet_even_with_short_pause(self):
+        self.server("0.1.25")
+        first = self.say("mch_a")
+        self.say("mch_b")
+        now = dict(tool.machine("a"), life=2)
+        death = dict(self.death(5000, True), pid=first["monitor"])
+        second = tool.machine("b")
+        args = ["--max-ready-ms", "100", "--max-pause-ms", "10", "a", "b"]
+        with patch.object(tool, "end", return_value=(now, death)) as end, \
+                patch.object(tool, "guest_check", return_value=b"boot") as probe, \
+                patch.object(tool, "machine", side_effect=[dict(now, life=1), second, now] * 2), \
+                patch.object(time, "monotonic_ns", side_effect=[0, 20000000, 100000001, 0, 20000000, 100000000]):
+            with self.assertRaisesRegex(tool.Refused, "requires"):
+                tool.renew(args)
+            args.extend(["--guest-check", "/opt/ready"])
+            with self.assertRaisesRegex(tool.Refused, "readiness budget"):
+                tool.renew(args)
+            end.assert_called_once()
+            self.assertEqual(probe.call_count, 2)
+            self.assertEqual(tool.renew(args + ["--limit", "1"]), 0)
+
+    def test_guest_probe_failure_stops_before_second_machine(self):
+        self.server("0.1.25")
+        first = self.say("mch_a")
+        self.say("mch_b")
+        now = dict(tool.machine("a"), life=2)
+        death = dict(self.death(5000, True), pid=first["monitor"])
+        boot = b"12345678-1234-1234-1234-123456789abc"
+        ok = subprocess.CompletedProcess([], 0, boot)
+        for results, calls, why in [
+            ([subprocess.TimeoutExpired("vx", 20)], 0, "before"),
+            ([subprocess.CompletedProcess([], 0, b"")], 0, "before"),
+            ([ok, subprocess.CompletedProcess([], 1, boot)], 1, "after"),
+            ([ok, subprocess.CompletedProcess([], 0, boot.upper())], 1, "after"),
+            ([ok, subprocess.CompletedProcess([], 0, boot.replace(b"a", b"b"))], 1, "boot ID"),
+        ]:
+            with self.subTest(reason=why), patch.object(tool, "end", return_value=(now, death)) as end, \
+                    patch.object(tool.subprocess, "run", side_effect=results) as run:
+                with self.assertRaisesRegex(tool.Refused, why):
+                    tool.renew(["--guest-check", "/opt/ready", "a", "b"])
+                self.assertEqual(end.call_count, calls)
+                self.assertEqual(run.call_args_list[0].args[0][:5], ["vx", "machine", "exec", "mch_a", "--"])
+                self.assertEqual(run.call_args_list[0].args[0][-2:], ["/opt/ready", "before"])
+
+    def test_probe_runs_inside_guest_and_only_for_live_renewal(self):
+        one = self.say("mch_a")
+        with patch.object(tool.subprocess, "run") as run:
+            tool.renew(["--dry-run", "--guest-check", "/opt/check", "a"])
+            with self.assertRaises(tool.Refused):
+                tool.renew(["--guest-check", "relative", "a"])
+            run.assert_not_called()
+        # Execute the guest argv locally to catch quoting and exit-status mistakes.
+        real_run = subprocess.run
+        def guest(argv, **kwargs):
+            return real_run(argv[5:], **kwargs)
+        with patch.object(tool.subprocess, "run", side_effect=guest):
+            self.assertEqual(tool.guest_check(one, "/bin/true", "before"),
+                             Path("/proc/sys/kernel/random/boot_id").read_bytes().strip())
+            with self.assertRaises(tool.Refused):
+                tool.guest_check(one, "/bin/false", "after")
 
 
 if __name__ == "__main__":

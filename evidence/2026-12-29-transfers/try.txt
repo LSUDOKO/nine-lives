@@ -1,0 +1,8 @@
+2026-12-29T11:09:14.2378481Z   boot 9642e1ec-c230-44f2-9119-d19561f753d8  writer 9c8f20e82aa06876  receipts 1..165  SQLite OK
+2026-12-29T11:09:15.2925116Z mch_42c8511d8510973a51c5: monitor 7039 was killed; monitor 7116 has it. It stood still for 8.5 ms, and is in life 2.
+2026-12-29T11:09:16.4041678Z   boot 9642e1ec-c230-44f2-9119-d19561f753d8  writer 9c8f20e82aa06876  receipts 1..352  SQLite OK
+2026-12-29T11:09:17.4626964Z mch_42c8511d8510973a51c5: monitor 7116 was killed; monitor 7177 has it. It stood still for 10.4 ms, and is in life 3.
+2026-12-29T11:09:18.5693832Z   boot 9642e1ec-c230-44f2-9119-d19561f753d8  writer 9c8f20e82aa06876  receipts 1..544  SQLite OK
+2026-12-29T11:09:19.6331145Z mch_42c8511d8510973a51c5: monitor 7177 was killed; monitor 7235 has it. It stood still for 18.6 ms, and is in life 4.
+2026-12-29T11:09:20.7380266Z   boot 9642e1ec-c230-44f2-9119-d19561f753d8  writer 9c8f20e82aa06876  receipts 1..724  SQLite OK
+2026-12-29T11:09:20.7814140Z PASS: same boot and writer across three kills, 724 consecutive receipts.

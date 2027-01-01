@@ -1,0 +1,38 @@
+name: recovery crossover
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['benchmarks/recovery.py', 'benchmarks/prefault.patch', '.github/workflows/recovery.yml']
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            .build/target
+            .build/zig
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: crossover-${{ hashFiles('benchmarks/prefault.patch') }}
+          restore-keys: build-${{ hashFiles('tools/release') }}-
+      - run: |
+          test -c /dev/kvm
+          sudo apt-get update -qq
+          sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
+          cp benchmarks/prefault.patch patches/0011-prefault.patch
+          tools/build test
+      - run: tools/one-server
+      - run: |
+          sudo ./ninelives install out/virtax-vmm
+          sleep 3
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 benchmarks/recovery.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: recovery, path: recovery.json }

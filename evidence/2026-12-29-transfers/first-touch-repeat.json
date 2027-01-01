@@ -1,0 +1,413 @@
+{
+  "guest": "mch_ed3ff5e7316c80beb618",
+  "warmup": {
+    "seq": 1,
+    "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+    "pages": 32768,
+    "first_ns": 503118,
+    "second_ns": 413906
+  },
+  "rows": [
+    {
+      "seq": 2,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 248912719,
+      "second_ns": 606192,
+      "standstill_us": 13349,
+      "mode": "kill",
+      "life": 2
+    },
+    {
+      "seq": 3,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 633523,
+      "second_ns": 449779,
+      "mode": "control",
+      "life": 2
+    },
+    {
+      "seq": 4,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 609487,
+      "second_ns": 448858,
+      "mode": "control",
+      "life": 2
+    },
+    {
+      "seq": 5,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 247777089,
+      "second_ns": 618921,
+      "standstill_us": 9861,
+      "mode": "kill",
+      "life": 3
+    },
+    {
+      "seq": 6,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 570218,
+      "second_ns": 395458,
+      "mode": "control",
+      "life": 3
+    },
+    {
+      "seq": 7,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 247970197,
+      "second_ns": 573613,
+      "standstill_us": 7987,
+      "mode": "kill",
+      "life": 4
+    },
+    {
+      "seq": 8,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 639472,
+      "second_ns": 420135,
+      "mode": "control",
+      "life": 4
+    },
+    {
+      "seq": 9,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 248262001,
+      "second_ns": 559613,
+      "standstill_us": 12199,
+      "mode": "kill",
+      "life": 5
+    },
+    {
+      "seq": 10,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 248040962,
+      "second_ns": 595776,
+      "standstill_us": 17632,
+      "mode": "kill",
+      "life": 6
+    },
+    {
+      "seq": 11,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 585672,
+      "second_ns": 370401,
+      "mode": "control",
+      "life": 6
+    },
+    {
+      "seq": 12,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 536959,
+      "second_ns": 477951,
+      "mode": "control",
+      "life": 6
+    },
+    {
+      "seq": 13,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 250641831,
+      "second_ns": 631209,
+      "standstill_us": 7138,
+      "mode": "kill",
+      "life": 7
+    },
+    {
+      "seq": 14,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 639351,
+      "second_ns": 501697,
+      "mode": "control",
+      "life": 7
+    },
+    {
+      "seq": 15,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 248735746,
+      "second_ns": 607463,
+      "standstill_us": 9143,
+      "mode": "kill",
+      "life": 8
+    },
+    {
+      "seq": 16,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 660984,
+      "second_ns": 436309,
+      "mode": "control",
+      "life": 8
+    },
+    {
+      "seq": 17,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 249846458,
+      "second_ns": 619202,
+      "standstill_us": 12995,
+      "mode": "kill",
+      "life": 9
+    },
+    {
+      "seq": 18,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 570458,
+      "second_ns": 386675,
+      "mode": "control",
+      "life": 9
+    },
+    {
+      "seq": 19,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 248833531,
+      "second_ns": 635536,
+      "standstill_us": 7731,
+      "mode": "kill",
+      "life": 10
+    },
+    {
+      "seq": 20,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 498341,
+      "second_ns": 401347,
+      "mode": "control",
+      "life": 10
+    },
+    {
+      "seq": 21,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 248328130,
+      "second_ns": 600734,
+      "standstill_us": 14358,
+      "mode": "kill",
+      "life": 11
+    },
+    {
+      "seq": 22,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 248890276,
+      "second_ns": 648685,
+      "standstill_us": 8322,
+      "mode": "kill",
+      "life": 12
+    },
+    {
+      "seq": 23,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 625521,
+      "second_ns": 463590,
+      "mode": "control",
+      "life": 12
+    },
+    {
+      "seq": 24,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 579823,
+      "second_ns": 392324,
+      "mode": "control",
+      "life": 12
+    },
+    {
+      "seq": 25,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 252519034,
+      "second_ns": 633702,
+      "standstill_us": 9151,
+      "mode": "kill",
+      "life": 13
+    },
+    {
+      "seq": 26,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 649095,
+      "second_ns": 483028,
+      "mode": "control",
+      "life": 13
+    },
+    {
+      "seq": 27,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 247120132,
+      "second_ns": 599802,
+      "standstill_us": 10185,
+      "mode": "kill",
+      "life": 14
+    },
+    {
+      "seq": 28,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 537229,
+      "second_ns": 472303,
+      "mode": "control",
+      "life": 14
+    },
+    {
+      "seq": 29,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 247570893,
+      "second_ns": 613593,
+      "standstill_us": 12475,
+      "mode": "kill",
+      "life": 15
+    },
+    {
+      "seq": 30,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 517630,
+      "second_ns": 414717,
+      "mode": "control",
+      "life": 15
+    },
+    {
+      "seq": 31,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 248341048,
+      "second_ns": 661894,
+      "standstill_us": 13418,
+      "mode": "kill",
+      "life": 16
+    },
+    {
+      "seq": 32,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 249190032,
+      "second_ns": 587684,
+      "standstill_us": 12082,
+      "mode": "kill",
+      "life": 17
+    },
+    {
+      "seq": 33,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 616727,
+      "second_ns": 444120,
+      "mode": "control",
+      "life": 17
+    },
+    {
+      "seq": 34,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 654173,
+      "second_ns": 462447,
+      "mode": "control",
+      "life": 17
+    },
+    {
+      "seq": 35,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 248943575,
+      "second_ns": 590008,
+      "standstill_us": 13881,
+      "mode": "kill",
+      "life": 18
+    },
+    {
+      "seq": 36,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 632781,
+      "second_ns": 456179,
+      "mode": "control",
+      "life": 18
+    },
+    {
+      "seq": 37,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 247272699,
+      "second_ns": 655735,
+      "standstill_us": 17549,
+      "mode": "kill",
+      "life": 19
+    },
+    {
+      "seq": 38,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 560854,
+      "second_ns": 385483,
+      "mode": "control",
+      "life": 19
+    },
+    {
+      "seq": 39,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 249544259,
+      "second_ns": 572021,
+      "standstill_us": 11978,
+      "mode": "kill",
+      "life": 20
+    },
+    {
+      "seq": 40,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 557560,
+      "second_ns": 446884,
+      "mode": "control",
+      "life": 20
+    },
+    {
+      "seq": 41,
+      "boot": "20599d76-d49e-4744-a0e0-dd377b165f72",
+      "pages": 32768,
+      "first_ns": 245315017,
+      "second_ns": 635435,
+      "standstill_us": 15571,
+      "mode": "kill",
+      "life": 21
+    }
+  ],
+  "seed": 29,
+  "pairs": 20,
+  "summary": {
+    "median_paired_first_delta_ms": 247.963092,
+    "control_first_ms": {
+      "median": 0.5975794999999999,
+      "maximum": 0.660984
+    },
+    "control_second_ms": {
+      "median": 0.445502,
+      "maximum": 0.501697
+    },
+    "kill_first_ms": {
+      "median": 248.538397,
+      "maximum": 252.519034
+    },
+    "kill_second_ms": {
+      "median": 0.610528,
+      "maximum": 0.661894
+    }
+  }
+}

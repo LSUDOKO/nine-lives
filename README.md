@@ -18,6 +18,7 @@
 <p align="center">
   <a href="https://nine-lives.adoranto737.workers.dev"><b>Website</b></a> ·
   <a href="https://nine-lives.adoranto737.workers.dev/runs"><b>Replay all 4,000 deaths</b></a> ·
+  <a href="docs/media/demo.mp4"><b>Watch the demo (1m 53s)</b></a> ·
   <a href="#try-it"><b>Try it</b></a> ·
   <a href="#for-judges"><b>For judges</b></a> ·
   <a href="#results"><b>Results</b></a> ·
@@ -28,9 +29,13 @@
   <a href="evidence"><b>Evidence</b></a>
 </p>
 
-[virtax](https://virtax.dev) runs each machine in one process, its monitor, `virtax-vmm`. When that process dies, by a crash, a signal or an update, the machine dies with it.
+**Replace a running VM’s monitor while its application keeps its place.** A customer is halfway through a transaction. A developer has a two-hour build running in a sandbox. You need to update the host-side [virtax](https://virtax.dev) monitor today. Nine Lives lets you switch a compatible patched monitor in place, one guest at a time, on the same server.
 
-**With Nine Lives the machine goes on.** Same memory, same boot, same TCP connections, every disk block as it was written. It stands still for some tens of milliseconds, and a new monitor has it. The same way puts a new build of the monitor under running machines, with no draining and no second server.
+The guest pauses briefly while a keeper hands its state to the replacement. Its memory, boot and open connections can survive the switch. The same mechanism recovers from an unexpected monitor exit. A slow handoff can still exceed a client timeout. The host, keeper and backing services must survive.
+
+**What does a busy client see?** In a [two-VM KVM trial](evidence/2026-12-29-load), one TCP connection carried 5,792 timed requests through 30 crashes and 30 planned replacements while the server hashed data and completed 21,380 synced disk writes with readback. During planned replacements, the slowest request took 433 ms with demand paging and 211 ms with two experimental background workers. Even with those workers, every replacement window had a request above 100 ms. Check your application's timeout before scheduling an update.
+
+**[Rehearse a live update](#rehearse-a-live-update)** · [See a transfer cross the switch](docs/transactions.md) · [Roll out to one guest first](#a-new-build-of-the-monitor-with-no-draining)
 
 It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [21 more](#every-report), found by reading its code, are reported with a test and a mend each.
 
@@ -43,7 +48,39 @@ It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs o
 
 [For judges](#for-judges) · [The problem](#the-problem) · [Results](#results) · [Try it](#try-it) · [Use it](#use-it) · [A command that goes on](#a-command-that-goes-on) · [How it works](#how-it-works) · [When the monitor crashes](#when-the-monitor-crashes) · [Everything that was tested](#everything-that-was-tested) · [What it costs](#what-it-costs) · [Faults found in virtax](#faults-found-in-virtax) · [Runs that failed](#runs-that-failed-and-what-they-mended) · [Limits](#limits) · [Prior work](#prior-work) · [Paper and deck](#the-paper-and-the-deck) · [Run the proofs](#run-the-proofs-yourself) · [Repository](#the-repository) · [Releases](#releases) · [Licence](#licence)
 
+## When would I use this?
+
+| Operator's problem | What to do | What to check before continuing |
+|---|---|---|
+| A compatible VMM fix is ready while a database is accepting writes. | Update one guest. Have the application probe observe a new committed receipt. | The boot and writer IDs match, balances reconcile, and the client still has its session. [Two-VM transaction test](docs/transactions.md) |
+| A CI worker or interactive sandbox has hours of state in memory. | [Keep the command attached](#a-command-that-goes-on) while replacing the monitor. | The same process produces the next expected output. Check the caller's timeout too. |
+| A fleet update could strand customers on a faulty candidate. | [Preview the order](#a-new-build-of-the-monitor-with-no-draining), try a canary and set pause and readiness limits. | Stop on fallback, a failed probe or an overrun. Leave the other guests alone. [Six-guest trials](evidence/2026-12-29-readiness) |
+
+Use a patched monitor from the start. A stock guest whose monitor has already died has no keeper. For a host kernel reboot, physical failure, or simultaneous loss of both processes, plan separate failover and backups. A successful handoff does not undo an application bug or protect against a compromised monitor.
+
 ## For judges
+
+**A SQLite transfer started under one monitor and finished under another.** In [the two-VM run](evidence/2026-12-29-transfers/transactions.json), a client held one TCP connection through three monitor kills and two live switches. Five transfers committed and one rolled back. The accounts finished with 9,677 and 323 cents, exactly the original 10,000. [Experiment and controls](docs/transactions.md) · [Guest code](prove/guest/ledger.py) · [Host orchestration](prove/transactions)
+
+**The pause is only part of the cost.** In [two runs of 20 pairs](evidence/2026-12-29-transfers), reading one byte per page across 128 MiB took a median of 439 ms and 249 ms respectively on the first pass after recovery. The immediate repeat took under 1 ms in the median on both runs. Test the application's working set before rolling out a new build to the fleet.
+
+**[Watch the terminal demo](docs/media/demo.mp4)** (1m 53s). Compare a stock failure with two recoveries, then watch a shell job finish and five machines switch builds under load.
+
+**Check the results on a laptop** with Python 3 and Bash. From the checkout, run:
+
+```sh
+./try --offline
+```
+
+[The verifier](prove/offline) reads [the archived JSON](evidence/2026-12-28-moved), checks both failure controls and recomputes timing percentiles from 4,000 events. It also checks the recorded boot, TCP, disk and upgrade verdicts. This checks internal consistency only. [Run the live SQLite experiment](#try-it) to test your own machine.
+
+**[New KVM experiment](evidence/2026-12-29-prefault)** · Preparing memory mappings before resume reduced median time through two verified 128 MiB sweeps by 48.6% and 57.8% on two hosted runners. The monitor paused longer. This [per-guest option](benchmarks/README.md#trying-the-policy-on-a-disposable-worker) requires an experimental build and stays off by default.
+
+Try a different latency target with `./try --offline --budget-ms 50`. At the default 100 ms, **51 of 1,000 monitor kills** had a client wait over budget. In **28** of those cases the monitor pause was within budget. The client ran in another VM. Each wait is the longest recorded slow request overlapping the kill through 100 ms after standstill, cut off at the next injection. Keeper-only events are excluded. This counts affected recovery windows, not unique requests. Exceeding the target is diagnostic and does not fail the audit.
+
+The same command now reconciles the [two-VM ledger and both memory trials](evidence/2026-12-29-transfers). It checks receipt order, rollback, balances, guest life transitions, randomization order and paired sweep statistics against the archived reports. It cannot authenticate those reports or reproduce their timings on your hardware.
+
+**For a platform team** running long jobs in disposable sandboxes, a monitor update can mean draining every active session. [Preview a staged update](#a-new-build-of-the-monitor-with-no-draining), measure the pause on one guest and decide whether to continue. [Keep a job attached](#a-command-that-goes-on) through the switch. The host and keeper must survive.
 
 | Time | Look at | What it shows |
 | --- | --- | --- |
@@ -53,7 +90,7 @@ It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs o
 | 2 min | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | A fault of virtax that these proofs found, with virtax's answer: confirmed, for the net and every disk, on both architectures, and fixed in 0.1.24 |
 | 5 min | [Death at 26 places](#death-at-each-of-26-places) | Why "at any instruction" is more than luck |
 | 5 min | [patches/](patches) | Ten commits, each with one purpose |
-| 10 min | [`./try`](#try-it) on an empty server | All of it, on your own hardware |
+| 10 min | [`./try`](#try-it) on an empty server | Three monitor kills during SQLite commits |
 | Any time | [docs/found.md](docs/found.md) | Four faults of virtax that the proofs met and virtax fixed, and 21 more, with the lines and the runs |
 
 **What it does with virtax.** It changes the monitor itself: 39 files, 4,120 lines added and 98 taken away. The new monitor builds the machine with virtax's own `prepare` and `restore`, the code that moves machines between servers. The worker, the storage server, the control plane and the kernel module are as virtax ships them.
@@ -123,7 +160,7 @@ What the four machines did meanwhile, and what they lost:
 <br>
 
 - **Standstill** is from the kill to the moment the next monitor has the machine. The keeper notices a kill 0.2 ms after the signal in the median.
-- **The client's wait** is for the one answer that the kill held up. It is longer than the standstill: the machine starts in a new KVM machine whose page tables are empty. I expect that to be most of the difference, and have not measured it apart.
+- **The client's wait** is for the one answer that the kill held up. It is longer than the standstill: the new KVM machine starts with empty page tables. The [paired memory experiment](evidence/2026-12-29-transfers) measures a separate first-access cost. It does not establish how much of this client wait came from page tables.
 - In the second row 224 kills hit the keeper alone. The machine does not stand still for those, and a new keeper is made.
 - In the third row two monitors die shortly after one another. The standstill is that of the second death, and the wait is for both.
 - In the fourth row the time includes the 4.7 ms (median) that the kernel takes to stop a program that crashed, before anybody can hear of it.
@@ -143,19 +180,34 @@ What the four machines did meanwhile, and what they lost:
 
 ## Try it
 
-On an empty Ubuntu 26.04 server with an x86-64 processor, `/dev/kvm`, and `sudo` without a password:
+Without KVM, run `./try --offline` from this checkout to [check the archived experiments](#for-judges).
+
+For a **live run**, use a disposable Ubuntu 26.04 x86-64 host with `/dev/kvm` and passwordless sudo. Setup installs virtax if missing, configures SSH and networking on a fresh server, and replaces the monitor.
 
 ```sh
 git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
 ./try
 ```
 
-`try` installs virtax as a cluster of one if it is not there, puts the patched monitor in the place of virtax's own, starts a machine that counts, and kills its monitor three times:
+A [SQLite writer](prove/receipts.py) commits numbered receipts with WAL and full synchronization. The script kills the monitor three times. Before the first kill and after each recovery it reads a consistent snapshot, checks SQLite integrity and verifies every receipt number and amount. A different boot or writer ID, missing row or stalled count fails the run. The writer stops adding rows at 100,000.
 
-<p align="center">
-  <img src="docs/media/proof-try.png" alt="Output of ./try on a clean server: the count goes 1704, 2635, 3560, 4482 through three kills with standstills of 14.6, 13.0 and 12.4 ms, and the boot id stays 0f7327a7" width="100%">
-  <br><sub>From <a href="https://github.com/LSUDOKO/nine-lives/actions/runs/52039144102">a clean server with the released build</a>. The boot id stays, and the count goes on.</sub>
-</p>
+### Rehearse a live update
+
+On a fresh disposable host meeting the requirements above, install `binutils` for `strip` and run the following from this checkout.
+
+```sh
+./try --maintenance
+```
+
+In the [recorded KVM run](evidence/2026-12-29-maintenance), the same writer advanced from 156 to 189 to 221 consecutive receipts. The VM paused for 12.965 ms on the way to the candidate and 14.012 ms on the way back.
+
+A simulated checkout service records sales in SQLite. The demo installs a stripped copy of the same patched binary, renews just that VM, then switches it back to the original. This exercises a real executable change without claiming compatibility with an arbitrary release. It checks the running executable after each switch.
+
+The [guest probe](prove/guest/receipt_ready.py) opens the ledger read-only and waits for another valid receipt from the same writer. It runs before and after each switch. A database that still answers reads but has stopped writing fails this test. The host also checks the guest boot, writer ID, every receipt and SQLite integrity. The 5 s pause and 10 s readiness cutoffs are test limits. Choose your own limits from measured client timeouts.
+
+If a check fails, the demo stops. Inspect `sudo ./ninelives history MACHINE` before continuing. The installed binary may still be the candidate. To return a healthy test guest to the original patched build, run `sudo ./ninelives install out/virtax-vmm` followed by `sudo ./ninelives renew MACHINE`. Use the full test machine ID. Reverting a monitor does not roll back committed data.
+
+The guest stays up for inspection. The printed cleanup commands remove its disks and restore the stock monitor. They leave the cluster and host configuration in place. [Live run with 724 SQLite receipts](evidence/2026-12-29-transfers/try.txt) · [Live CI workflow](.github/workflows/try.yml)
 
 ### On a server that runs virtax 0.1.25 already
 
@@ -200,7 +252,51 @@ sudo ./ninelives undo                 # Puts virtax's own monitor back.
   <br><sub>Five running machines get a new build. The client's connection to the first of them holds.</sub>
 </p>
 
+Use the CLI from this checkout after installing a new patched build. The example uses a 100 ms pause budget. Choose one that fits the application.
+
+```sh
+sudo ./ninelives renew --dry-run --json           # ordered IDs, no signals
+sudo ./ninelives renew --limit 1 --max-pause-ms 100
+sudo ./ninelives status
+```
+
+Check the first machine’s application and `sudo ./ninelives history MACHINE`. **Only if healthy**, run `sudo ./ninelives renew --max-pause-ms 100` to continue with outdated monitors. Naming machines explicitly forces renewal in the given order, even for current builds.
+
+**Concurrent operators.** A host-wide advisory lock at `/run/ninelives.lock` covers each install, undo, kill or renewal command, including guest checks. A competing change exits immediately. Status, history and dry runs remain available and may show an intermediate state. Leave the file in place. Linux releases the lock when the process exits. After an interrupted rollout inspect status and history before retrying, since a handoff may still be completing. Separate commands have separate locks. Other tools, older clients and hosts with independent /run mounts do not participate.
+
+The CLI checks the batch for live monitors and keepers and rechecks identity before signaling. A pause over budget, an unexpected recovery or a fallback stops the rollout with a nonzero exit. The budget measures monitor standstill after the fact. Client waits can be longer. Completed renewals stay in place. To revert them, install the prior compatible patched binary and renew the affected machines.
+
+#### Stop when the application fails
+
+When `vx` is available to the operator, add `--guest-check /opt/ready`. Nine Lives runs the executable **inside each Linux guest** with one argument, `before` or `after`, and compares the guest boot IDs. Use a read-only check that exits zero only when the service is ready. A missing command, failed check, changed boot, or 20-second timeout stops the batch. The guest needs `sh`, `cat` and the probe. The host needs a trusted `vx` on root's PATH and access to the same cluster.
+
+```sh
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY ./ninelives renew --guest-check /opt/ready --max-ready-ms 1500 --limit 1
+```
+
+Use `--max-ready-ms` with a guest check to stop a rollout even when the monitor pause is short. The host measures from just before handoff through the successful after-check and identity verification, including CLI overhead. The before-check is excluded. The 1,500 ms example is a stop condition for the next machine, not a timeout or a measurement of external client latency. Choose a probe that touches the working set your clients need.
+
+[The renewal experiment](prove/renew) checks that the guest's TCP service still answers and a fresh synced write reads back correctly. If the after-check fails, the changed guest stays on the new build for investigation. A dry run never invokes a guest command.
+
 An update takes the way of a death, so each kill proves it as well. If the new build cannot take a machine on, the machine goes on under the build it had, and `renew` leaves the others alone.
+
+[Two later trials checked every guest](evidence/2026-12-29-readiness). The slowest of twelve forward handoffs took 1,414 ms through verification, including a guest service query and synced file check. The largest recorded standstill was 1,246 ms.
+
+**With the guest check on the canary**, [all six machines switched builds and back](evidence/2026-12-29-transfers/upgrade.json). One initial pause reached 454 ms. The experiment used a 5,000 ms cutoff, so it continued. The 100 ms example above would have stopped the batch.
+
+### Keep checking the canary
+
+A guest can pass its first check and fail later. After renewing one guest, copy its full ID and new life number from `ninelives status`. For example, if the canary is on life 2, continue with the other outdated guests using
+
+```sh
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY ./ninelives renew \
+  --guest-check /opt/ready --canary mch_REPLACE_WITH_FULL_ID@2
+```
+
+The canary must be outside the selected batch. Before each signal and once at completion, the CLI runs the canary's `after` probe again. Use an idempotent check. It checks the installed executable, life, monitor and keeper before and after each probe and compares boot IDs from the first probe in this command onward. Dry runs check the selection and life only. Canary checks add wall time outside each target's readiness budget.
+
+A failure exits nonzero. Check history before retrying, even if the final check failed after every guest changed. Completed operations remain in place. Checks sample health at boundaries. They cannot detect every transient failure or prevent changes between a check and a signal.
+
 
 **From the release before.** Six machines at work under Nine Lives v0.2.0 on virtax 0.1.23 went on under this build on virtax 0.1.25, after 20.3, 20.4, 22.1, 23.8, 27.1 and 115.5 ms, then back to the old build, and on to the new one again. None was started again, and none lost a block of its disk. CI does this for each change ([data](evidence/2026-12-28-moved/upgrade.json)).
 

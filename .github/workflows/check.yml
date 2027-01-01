@@ -11,5 +11,6 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tests/test_ninelives.py
+      - run: python3 -m unittest discover -s tests
+      - run: bash -n try && ./try --offline
       - run: for one in $(grep -lr "^#!/bin/bash" tools 2> /dev/null); do bash -n "$one"; done

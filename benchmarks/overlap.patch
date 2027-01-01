@@ -1,0 +1,173 @@
+From 34157b5671cf93d77dfd4cf8c0bd18ef13e06f3a Mon Sep 17 00:00:00 2001
+From: Nine Lives <nine-lives@localhost>
+Date: Tue, 29 Dec 2026 12:34:23 +0000
+Subject: [PATCH] Allow guest execution during mapping via offline hotplug
+ slots
+
+---
+ worker/vmm/src/lives/heir.rs          | 88 +++++++++++++++++++++++----
+ worker/vmm/src/lives/mod.rs           |  2 +-
+ worker/vmm/src/vm/mod.rs              |  6 +-
+ worker/vmm/src/vm/vcpu.rs             |  5 ++
+ worker/vmm/src/vm/vcpu_pause_tests.rs |  1 +
+ 5 files changed, 87 insertions(+), 15 deletions(-)
+
+diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
+index e7828a3..8871129 100644
+--- a/worker/vmm/src/lives/heir.rs
++++ b/worker/vmm/src/lives/heir.rs
+@@ -448,3 +448,3 @@ fn say(machine: &str) {
+     let text = format!(
+-        "{{\"machine\":\"{}\",\"monitor\":{},\"keeper\":{},\"life\":{},\"prefault_bytes\":{},\"deaths\":[{}]}}\n",
++        "{{\"machine\":\"{}\",\"monitor\":{},\"keeper\":{},\"life\":{},\"overlap_supported\":true,\"prefault_bytes\":{},\"deaths\":[{}]}}\n",
+         machine.replace(['"', '\\', '\n'], ""),
+@@ -463,3 +463,3 @@ fn say(machine: &str) {
+
+-static WARMED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++static WARMED: AtomicU64 = AtomicU64::new(0);
+
+@@ -469,3 +469,2 @@ static WARMED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
+ pub fn warm(cpus: &[kvm_ioctls::VcpuFd], size: u64) {
+-    use std::os::fd::AsRawFd;
+     if !taking_on() || size > 512 << 20 || cpus.is_empty()
+@@ -486,14 +485,5 @@ pub fn warm(cpus: &[kvm_ioctls::VcpuFd], size: u64) {
+                 while pos < end && std::time::Instant::now() < deadline {
+-                    let len = (end - pos).min(2 << 20);
+-                    // KVM_PRE_FAULT_MEMORY = _IOWR(0xae, 0xd5, 8 x u64).
+-                    // The kernel advances gpa and shrinks size on partial success.
+-                    let mut range = [pos, len, 0, 0, 0, 0, 0, 0];
+-                    // SAFETY: the scoped worker owns this buffer, the vCPU stays
+-                    // alive and idle until all workers join before KVM_RUN.
+-                    let rc = unsafe { libc::ioctl(fd, 0xc040_aed5, range.as_mut_ptr()) };
+-                    if rc != 0 || range[1] >= len || range[0] != pos + len - range[1] {
++                    if !advance(fd, &mut pos, end) {
+                         break;
+                     }
+-                    WARMED.fetch_add(len - range[1], Ordering::Relaxed);
+-                    pos = range[0];
+                 }
+@@ -503 +493,73 @@ pub fn warm(cpus: &[kvm_ioctls::VcpuFd], size: u64) {
+ }
++
++
++#[cfg(target_arch = "x86_64")]
++fn advance(fd: i32, pos: &mut u64, end: u64) -> bool {
++    let len = (end - *pos).min(2 << 20);
++    // KVM_PRE_FAULT_MEMORY = _IOWR(0xae, 0xd5, 8 x u64).
++    let mut range = [*pos, len, 0, 0, 0, 0, 0, 0];
++    // SAFETY: exclusive buffer and idle vCPU, held by scope or mutex.
++    let rc = unsafe { libc::ioctl(fd, 0xc040_aed5, range.as_mut_ptr()) };
++    if rc != 0 || range[1] >= len || range[0] != *pos + len - range[1] {
++        return false;
++    }
++    WARMED.fetch_add(len - range[1], Ordering::Relaxed);
++    *pos = range[0];
++    true
++}
++
++/// Once all guest CPUs are free to run, use only offline hotplug slots.
++/// The workers never execute guest instructions. Recheck hotplug between
++/// requests, and never wait for an active CPU to leave KVM_RUN.
++#[cfg(target_arch = "x86_64")]
++pub fn overlap(
++    cpus: &[super::Vcpu],
++    gate: &std::sync::Arc<super::Gate>,
++    size: u64,
++) -> Vec<std::thread::JoinHandle<()>> {
++    let mut jobs = Vec::new();
++    if !took_over() || size > 512 << 20 || !SAID_IN.get().is_some_and(|path| {
++        path.with_extension("overlap").is_file() && !path.with_extension("prefault").exists()
++    }) {
++        return jobs;
++    }
++    let present = gate.present();
++    let idle: Vec<_> = cpus.iter().enumerate()
++        .filter(|(i, _)| present.get(*i) == Some(&false))
++        .take(4).collect();
++    // A busy slot or failed spawn must not strand a whole partition.
++    // Claim one 2 MiB chunk only after acquiring an offline vCPU.
++    let next = std::sync::Arc::new(AtomicU64::new(0));
++    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
++    for (id, cell) in idle {
++        let cell = cell.clone();
++        let gate = gate.clone();
++        let next = next.clone();
++        if let Ok(job) = std::thread::Builder::new().spawn(move || {
++            let mut pos = 0;
++            let mut end = 0;
++            while std::time::Instant::now() < deadline {
++                let Ok(cpu) = cell.try_lock() else { break };
++                if gate.present_now().contains(&id) {
++                    break;
++                }
++                if pos == end {
++                    pos = next.fetch_add(2 << 20, Ordering::Relaxed);
++                    if pos >= size {
++                        break;
++                    }
++                    end = (pos + (2 << 20)).min(size);
++                }
++                if !advance(cpu.as_raw_fd(), &mut pos, end) {
++                    break;
++                }
++            }
++            if let Some(machine) = lock(&SAID).as_deref() {
++                say(machine);
++            }
++        }) {
++            jobs.push(job);
++        }
++    }
++    jobs
++}
+diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
+index b7ac4cf..0b82810 100644
+--- a/worker/vmm/src/lives/mod.rs
++++ b/worker/vmm/src/lives/mod.rs
+@@ -54,3 +54,3 @@ pub use heir::{
+ #[cfg(target_arch = "x86_64")]
+-pub use heir::warm;
++pub use heir::{overlap, warm};
+ pub use keeper::enable;
+diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
+index 33fc169..1d10f09 100644
+--- a/worker/vmm/src/vm/mod.rs
++++ b/worker/vmm/src/vm/mod.rs
+@@ -1445,3 +1445,3 @@ impl Built {
+         crate::lives::warm(&vcpus, size);
+-        let processors = Processors::start(gate.clone(), vcpus, buses.clone(), endings)?;
++        let mut processors = Processors::start(gate.clone(), vcpus, buses.clone(), endings)?;
+         let mut life = None;
+@@ -1468,2 +1468,6 @@ impl Built {
+             crate::lives::point("heir.running");
++            #[cfg(target_arch = "x86_64")]
++            if wanted == Wanted::Run {
++                processors.warming = crate::lives::overlap(processors.vcpus(), &gate, size);
++            }
+         }
+diff --git a/worker/vmm/src/vm/vcpu.rs b/worker/vmm/src/vm/vcpu.rs
+index 4def31f..b1d8037 100644
+--- a/worker/vmm/src/vm/vcpu.rs
++++ b/worker/vmm/src/vm/vcpu.rs
+@@ -203,2 +203,3 @@ pub struct Processors {
+     running: Vec<Processor>,
++    pub(super) warming: Vec<JoinHandle<()>>,
+     vcpus: Vec<Vcpu>,
+@@ -238,2 +239,3 @@ impl Processors {
+             running,
++            warming: Vec::new(),
+             vcpus,
+@@ -350,2 +352,5 @@ impl Drop for Processors {
+         self.gate.set(Wanted::Stop);
++        for job in self.warming.drain(..) {
++            let _ = job.join();
++        }
+         for processor in std::mem::take(&mut self.running) {
+diff --git a/worker/vmm/src/vm/vcpu_pause_tests.rs b/worker/vmm/src/vm/vcpu_pause_tests.rs
+index e15b86d..c6fdc0b 100644
+--- a/worker/vmm/src/vm/vcpu_pause_tests.rs
++++ b/worker/vmm/src/vm/vcpu_pause_tests.rs
+@@ -27,2 +27,3 @@ fn processors(gate: &Arc<Gate>, threads: Vec<JoinHandle<()>>) -> Arc<Processors>
+     Arc::new(Processors {
++        warming: Vec::new(),
+         gate: gate.clone(),

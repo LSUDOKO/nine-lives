@@ -1,0 +1,25 @@
+name: first touch
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['benchmarks/**', '.github/workflows/pages-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/one-server
+      - run: |
+          curl -fsSL --retry 3 --remote-name-all https://github.com/LSUDOKO/nine-lives/releases/download/v0.3.0/{virtax-vmm,SHA256SUMS}
+          grep ' virtax-vmm$' SHA256SUMS | sha256sum --check
+          chmod +x virtax-vmm
+          sudo ./ninelives install virtax-vmm
+          sleep 3
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 benchmarks/first_touch.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: first-touch, path: first-touch.json }

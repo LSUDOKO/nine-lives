@@ -7,14 +7,20 @@
     ninelives kill MACHINE        ends its monitor with SIGKILL, and says what came of it
     ninelives install FILE        puts a patched virtax-vmm in the place of virtax's own; one that is
                                   for another release of virtax only with --anyway
-    ninelives renew [MACHINE...]  has monitors make way for the build that is installed now,
+    ninelives renew [OPTIONS] [MACHINE...]  has monitors make way for the build that is installed now,
                                   one after the other, while their machines run
+        --dry-run                preview the order without signalling anything
+        --limit N                renew at most N machines this time
+        --max-pause-ms N         stop after a pause longer than N milliseconds
+        --max-ready-ms N         stop if handoff through guest verification exceeds N ms
+        --canary ID@LIFE         recheck a previously renewed guest throughout this batch
+        --guest-check PATH       require a guest health check and unchanged boot ID
     ninelives undo                puts virtax's own virtax-vmm back
 
-MACHINE is an id or its beginning. --json prints JSON for status and history.
+MACHINE is an id or its beginning. --json prints JSON for status, history and renew --dry-run.
 It needs root, for the monitors are root's.
 """
-import hashlib, json, os, re, shutil, signal, subprocess, sys, time
+import argparse, fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, time
 from pathlib import Path
 
 RUN = Path(os.environ.get("NINELIVES_RUN", "/run/virtax/vmm"))
@@ -23,6 +29,7 @@ OWN = MONITOR.with_name(MONITOR.name + ".virtax")
 # What virtax's installer put on this server: its release, and the digest of each file.
 RECORD = Path("/var/lib/virtax/installed-server-version-worker")
 PATIENCE = 20
+LOCK = Path("/run/ninelives.lock")
 
 
 class Refused(Exception):
@@ -42,13 +49,28 @@ def keeper(said):
     """The machine's keeper: the one that the file names, or the one the monitor made after that one's end."""
     if process(said["keeper"]) == "virtax-keeper":
         return said["keeper"]
+    readable = False
     for path in Path(f"/proc/{said['monitor']}/task").glob("*/children"):
         try:
-            for child in map(int, path.read_text().split()):
+            children = path.read_text().split()
+            readable = True
+            for child in map(int, children):
                 if process(child) == "virtax-keeper":
                     return child
         except OSError:
             pass
+    # CONFIG_PROC_CHILDREN is optional. Only scan procfs when the fast
+    # path is unavailable. Match name, state and parent in one snapshot.
+    if not readable and said["monitor"] > 0:
+        for path in Path("/proc").glob("[0-9]*/stat"):
+            try:
+                name, rest = path.read_bytes().split(b"(", 1)[1].rsplit(b")", 1)
+                state, parent = rest.split()[:2]
+                if (name == b"virtax-keeper" and state not in (b"Z", b"X")
+                        and int(parent) == said["monitor"]):
+                    return int(path.parent.name)
+            except (OSError, IndexError, ValueError):
+                continue
     return None
 
 
@@ -60,13 +82,23 @@ def outdated(pid):
         return False
 
 
-def machines():
+class Snapshot(dict):
+    """Remember the journal location without exposing it in status JSON."""
+    path = None
+
+
+def machines(asked="", *, journal=None):
     found = []
-    for path in sorted(RUN.glob("*.lives")):
+    for path in ([journal] if journal is not None else sorted(RUN.glob("*.lives"))):
         try:
             said = json.loads(path.read_text())
         except (OSError, ValueError):
             continue  # It ended meanwhile.
+        name = said["machine"]
+        if not (name.startswith(asked) or name.removeprefix("mch_").startswith(asked)):
+            continue
+        said = Snapshot(said)
+        said.path = path
         said["alive"] = process(said["monitor"]) is not None
         said["keeper"] = keeper(said)
         said["kept"] = said["keeper"] is not None
@@ -76,7 +108,7 @@ def machines():
 
 
 def machine(asked):
-    found = [one for one in machines() if one["machine"].startswith(asked) or one["machine"].removeprefix("mch_").startswith(asked)]
+    found = machines(asked)
     if len(found) != 1:
         raise Refused(f"{asked} is {'no machine' if not found else 'the beginning of more than one machine'} that outlives its monitor on this server")
     return found[0]
@@ -132,14 +164,32 @@ def end(one, by):
     """Ends the machine's monitor and waits for its next life."""
     if not one["kept"]:
         raise Refused(f"{one['machine']} has no keeper now, and would end with its monitor")
-    os.kill(one["monitor"], by)
+    # Pin the process while checking the snapshot again. An earlier machine
+    # in the rollout may have taken seconds to come back.
+    try:
+        fd = os.pidfd_open(one["monitor"])
+        try:
+            current = machine(one["machine"])
+            if any(current[k] != one[k] for k in ("machine", "monitor", "life", "keeper")) or not current["alive"]:
+                raise Refused(f"{one['machine']} changed since selection, check status again")
+            signal.pidfd_send_signal(fd, by)
+        finally:
+            os.close(fd)
+    except ProcessLookupError:
+        raise Refused(f"{one['machine']} lost its monitor, check status again") from None
+    # The keeper reuses the same orders socket and atomically replaces its
+    # .lives file. Pin only the path, never an inode or cached identity.
+    journal = getattr(current, "path", None)
     until = time.monotonic() + PATIENCE
     while time.monotonic() < until:
-        now = next((now for now in machines() if now["machine"] == one["machine"]), None)
-        if now and now["life"] > one["life"]:
+        updates = machines(one["machine"], journal=journal)
+        now = next((row for row in updates if row["machine"] == one["machine"]), None)
+        # The replacement can publish its life before its keeper runs
+        # prctl(PR_SET_NAME). Poll the same handoff, never signal twice.
+        if now and now["life"] > one["life"] and now["alive"] and now["kept"] and now["deaths"]:
             return now, now["deaths"][-1]
         time.sleep(0.002)
-    raise Refused(f"{one['machine']} did not come back within {PATIENCE} s: the log beside its socket in {RUN} says why")
+    raise Refused(f"{one['machine']} did not report a live monitor and keeper within {PATIENCE} s: the log beside its socket in {RUN} says why")
 
 
 def kill(one):
@@ -201,20 +251,134 @@ def install(file, anyway=False):
     return "It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper."
 
 
-def renew(asked):
-    failed = 0
-    wanted = [machine(one) for one in asked] if asked else [one for one in machines() if one["outdated"]]
-    if not wanted:
-        print("Every machine's monitor is of the build that is installed.")
-    for one in wanted:
+def positive(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("expected a positive integer")
+    return number
+
+
+def guest_check(one, path, stage):
+    """Only the guest shell executes the probe. Never evaluate guest output on the host."""
+    name = one["machine"]
+    command = 'boot=$(cat /proc/sys/kernel/random/boot_id) && "$1" "$2" >/dev/null && printf "%s" "$boot"'
+    try:
+        done = subprocess.run(["vx", "machine", "exec", name, "--", "sh", "-c", command,
+                               "ninelives", path, stage], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=PATIENCE)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refused(f"{name}: {stage} guest check could not finish ({type(error).__name__})") from None
+    boot = done.stdout.strip()
+    if done.returncode or not re.fullmatch(rb"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", boot):
+        raise Refused(f"{name}: {stage} guest check failed (vx exit {done.returncode}), check vx access and {path}")
+    return boot
+
+
+def check_canary(expected, build, path, boot):
+    """Bracket the guest probe with fresh host observations."""
+    name = expected["machine"]
+    for phase in ("before", "after"):
+        current = machine(name)
+        if (any(current[k] != expected[k] for k in ("machine", "life", "keeper", "monitor"))
+                or not current["alive"] or not current["kept"] or current["outdated"]):
+            raise Refused(f"canary {name} changed or lost protection")
+        try:
+            exe = os.stat(f"/proc/{current['monitor']}/exe")
+            if not os.path.samestat(build, exe) or not os.path.samestat(build, MONITOR.stat()):
+                raise Refused(f"canary {name} is not on the selected build")
+        except OSError as error:
+            raise Refused(f"cannot verify canary {name}: {error}") from error
+        if phase == "before":
+            observed = guest_check(current, path, "after")
+            if boot is not None and observed != boot:
+                raise Refused(f"canary {name} changed boot ID")
+    print(f"canary {name} life {expected['life']} verified", flush=True)
+    return observed
+
+
+def renew(words, as_json=False):
+    parser = argparse.ArgumentParser(prog="ninelives renew", allow_abbrev=False)
+    parser.add_argument("--dry-run", action="store_true", help="preview without sending signals")
+    parser.add_argument("--limit", type=positive, help="maximum machines to renew")
+    parser.add_argument("--max-pause-ms", type=positive, help="stop after a longer standstill")
+    parser.add_argument("--max-ready-ms", type=positive, help="limit handoff through guest verification")
+    parser.add_argument("--guest-check", metavar="PATH", help="run a guest executable before and after each handoff")
+    parser.add_argument("--canary", metavar="ID@LIFE", help="guard rollout with a previously renewed guest")
+    parser.add_argument("machines", nargs="*", help="default: all outdated monitors")
+    args = parser.parse_intermixed_args(words)
+    if args.max_ready_ms and not args.guest_check:
+        raise Refused("--max-ready-ms requires --guest-check")
+    if args.guest_check is not None and not os.path.isabs(args.guest_check):
+        raise Refused("--guest-check needs an absolute path inside the guest")
+    if as_json and not args.dry_run:
+        raise Refused("use --json with renew --dry-run only")
+    wanted = ([machine(name) for name in args.machines] if args.machines
+              else [one for one in machines() if one["outdated"]])
+    if len({one["machine"] for one in wanted}) != len(wanted):
+        raise Refused("the same machine was selected twice")
+    batch = wanted[:args.limit]
+    for one in batch:
+        if not one["alive"] or not one["kept"]:
+            raise Refused(f"{one['machine']} needs a live monitor and keeper before renewal")
+    canary = None
+    if args.canary is not None:
+        name, _, life = args.canary.partition("@")
+        if not args.guest_check or not name or not re.fullmatch("[0-9]{1,20}", life):
+            raise Refused("--canary requires ID@LIFE and --guest-check")
+        canary = machine(name)
+        if canary["machine"] != name or canary["life"] != int(life):
+            raise Refused("canary needs its full machine ID and expected life")
+        if any(one["machine"] == name for one in batch):
+            raise Refused("canary cannot be part of the renewal batch")
+    if args.dry_run:
+        if as_json:
+            print(json.dumps([one["machine"] for one in batch]))
+        else:
+            for one in batch:
+                print(f"{one['machine']}  life {one['life']}  monitor {one['monitor']}  keeper {one['keeper']}")
+            print(f"Would renew {len(batch)} of {len(wanted)} selected machines. No signals sent.")
+        return 0
+    if not batch:
+        print("No outdated monitors found.")
+        return 0
+    build = MONITOR.stat()
+    canary_boot = None
+    for one in batch:
+        if args.guest_check:
+            boot = guest_check(one, args.guest_check, "before")
+        if canary:
+            canary_boot = check_canary(canary, build, args.guest_check, canary_boot)
+        if not os.path.samestat(build, MONITOR.stat()):
+            raise Refused("installed monitor changed during rollout")
+        start = time.monotonic_ns()
         now, death = end(one, signal.SIGUSR2)
-        failed += now["outdated"]
-        print(f"{one['machine']}: " + (f"the build that is installed did not take it on, and the one before went on with it after {span(death['standstill_us'])}"
-                                       if now["outdated"] else f"renewed, stood still for {span(death['standstill_us'])}"), flush=True)
+        pause = death["standstill_us"]
+        print(f"{one['machine']}: life {now['life']}, stood still for {pause / 1000:.3f} ms", flush=True)
         if now["outdated"]:
-            print("The rest are left as they are.")
-            break
-    return failed
+            raise Refused("the previous build took over. Remaining machines left alone")
+        if (now["life"] != one["life"] + 1 or not death["renewed"] or death["pid"] != one["monitor"]
+                or not now["alive"] or not now["kept"] or death["failed"] or death.get("refused")):
+            raise Refused(f"{one['machine']} had an unexpected recovery, check history before continuing")
+        if args.guest_check:
+            # Report the host-side wait separately even when the probe fails.
+            handoff = time.monotonic_ns() - start
+            print(f"{one['machine']}: replacement and keeper observed, handoff_ns={handoff}", flush=True)
+            if guest_check(now, args.guest_check, "after") != boot:
+                raise Refused(f"{one['machine']} changed boot ID during renewal")
+            checked = machine(now["machine"])
+            if (any(checked[k] != now[k] for k in ("monitor", "life", "keeper"))
+                    or not checked["alive"] or checked["outdated"]):
+                raise Refused(f"{one['machine']} changed during the guest check")
+            elapsed = time.monotonic_ns() - start
+            print(f"{one['machine']}: guest check passed on the same boot, ready_ns={elapsed}", flush=True)
+            if args.max_ready_ms and elapsed > args.max_ready_ms * 1_000_000:
+                raise Refused(f"{one['machine']} exceeded readiness budget of {args.max_ready_ms} ms. "
+                              "Remaining machines left alone")
+        if args.max_pause_ms and pause > args.max_pause_ms * 1000:
+            raise Refused(f"{one['machine']} exceeded {args.max_pause_ms} ms. Remaining machines left alone")
+    if canary:
+        check_canary(canary, build, args.guest_check, canary_boot)
+    return 0
 
 
 def undo():
@@ -244,6 +408,27 @@ def watch():
 def main(words):
     as_json = "--json" in words
     words = [word for word in words if word != "--json"]
+    if words and words[0] in {"kill", "install", "renew", "undo"}:
+        # Only an option before the argument separator can be a preview.
+        options = words[:words.index("--")] if "--" in words else words
+        if words[0] != "renew" or "--dry-run" not in options:
+            # The monitor inode changes on install. Never unlink the lock file.
+            try:
+                fd = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            except OSError as error:
+                raise Refused(f"cannot open maintenance lock: {error}") from error
+            with os.fdopen(fd, "r+b") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as error:
+                    raise Refused("another Nine Lives operation is in progress") from error
+                except OSError as error:
+                    raise Refused(f"cannot lock maintenance: {error}") from error
+                return dispatch(words, as_json)
+    return dispatch(words, as_json)
+
+
+def dispatch(words, as_json):
     match words:
         case ["status"] | []:
             print(json.dumps(machines()) if as_json else status())
@@ -257,7 +442,7 @@ def main(words):
         case ["install", file] | ["install", "--anyway", file] | ["install", file, "--anyway"]:
             print(install(file, "--anyway" in words))
         case ["renew", *asked]:
-            return 1 if renew(asked) else 0
+            return renew(asked, as_json)
         case ["undo"]:
             print(undo())
         case ["help" | "--help" | "-h"]:
@@ -273,5 +458,7 @@ if __name__ == "__main__":
         sys.exit(main(sys.argv[1:]))
     except Refused as refused:
         sys.exit(f"ninelives: {refused}")
+    except FileNotFoundError as error:
+        sys.exit(f"ninelives: {error}")
     except PermissionError:
         sys.exit("ninelives: the monitors are root's: run it with sudo")

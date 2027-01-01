@@ -2,13 +2,20 @@
 # Shows Nine Lives on an empty Ubuntu 26.04 server with KVM, in one command:
 #   ./try
 # It installs virtax if it is not here, puts the patched monitor in its place,
-# starts a machine that counts, kills its monitor three times, and shows the count.
+# starts a SQLite writer, kills its monitor three times, and verifies its receipts.
 # sudo ./ninelives undo puts virtax's own monitor back.
 set -euo pipefail
 cd "$(dirname "$0")"
 . tools/release
 
-[ -e /dev/kvm ] || { echo "This server has no /dev/kvm: virtax needs it." >&2; exit 1; }
+case "${1:-}" in
+    --offline) shift; exec python3 prove/offline "$@" ;;
+    --maintenance) command -v strip >/dev/null || { echo "Install binutils for the maintenance demo" >&2; exit 1; } ;;
+    "") ;;
+    *) echo "Usage: ./try [--offline [--budget-ms N] | --maintenance]" >&2; exit 2 ;;
+esac
+
+[ -e /dev/kvm ] || { echo "This server has no /dev/kvm: virtax needs it. Run ./try --offline to verify the recorded runs." >&2; exit 1; }
 if ! [ -x out/virtax-vmm ]; then
     echo "Fetching the patched monitor (tools/build makes it from source instead)..."
     mkdir -p out
@@ -28,21 +35,71 @@ sudo ./ninelives install out/virtax-vmm
 sleep 3 # The worker starts spare monitors from the new build.
 
 name=nine-$$
-disk=$(vx disk from-image docker.io/library/python:3.13-alpine --name "$name" --json | jq -r .id)
+disk=$(vx disk from-image docker.io/library/python:3.13-alpine --name "$name" --json | jq -er .id)
 vx disk wait "$disk" > /dev/null
 machine=$(vx machine create "$disk" --name "$name" --cpus 1 --memory 256M --wait --json -- \
-    python3 -c 'import os, time
-for n in range(1, 10**9): open("/tmp/n.new", "w").write(str(n)); os.replace("/tmp/n.new", "/tmp/n"); time.sleep(0.001)' | jq -r .id)
+    python3 -c "$(cat prove/receipts.py)" write /var/tmp | jq -er .id)
+echo "To clean up: vx machine remove $machine --disks all; sudo ./ninelives undo"
 
-said() { vx machine exec "$machine" -- sh -c 'echo "  up $(cut -d" " -f1 /proc/uptime) s, boot $(cut -c1-8 /proc/sys/kernel/random/boot_id), counted to $(cat /tmp/n)"'; }
-sleep 2 # It starts to count.
-said
+identity=
+previous=0
+verify() {
+    local snapshot boot writer count
+    snapshot=$(vx machine exec "$machine" -- python3 -c "$(cat prove/receipts.py)" inspect /var/tmp)
+    read -r boot writer count <<< "$snapshot"
+    [[ -n "$boot" && -n "$writer" && "$count" =~ ^[0-9]+$ ]] || { echo "Invalid receipt snapshot: $snapshot" >&2; exit 1; }
+    if [[ -n "$identity" && "$identity" != "$boot $writer" ]]; then
+        echo "Guest boot or writer changed" >&2
+        exit 1
+    fi
+    (( count > previous )) || { echo "No new receipts" >&2; exit 1; }
+    identity="$boot $writer"
+    previous=$count
+    echo "  boot $boot  writer $writer  receipts 1..$count  SQLite OK"
+}
+sleep 2
+verify
+if [[ ${1:-} == --maintenance ]]; then
+    # Only the test VM is selected, even if other monitors are outdated.
+    probe=/opt/nine-receipt-ready
+    vx machine exec "$machine" -- python3 -c '
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+p.parent.mkdir(exist_ok=True)
+p.write_text(sys.argv[2])
+p.chmod(0o755)' "$probe" "$(cat prove/guest/receipt_ready.py)"
+    candidate=$(mktemp out/candidate.XXXXXX)
+    trap 'rm -f "$candidate"' EXIT
+    strip -o "$candidate" out/virtax-vmm
+    chmod +x "$candidate"
+    if cmp -s out/virtax-vmm "$candidate"; then
+        echo "No distinct build produced. Start with the unstripped release." >&2
+        exit 1
+    fi
+    for build in "$candidate" out/virtax-vmm; do
+        sha256sum "$build"
+        sudo ./ninelives install "$build"
+        sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" ./ninelives renew \
+            --guest-check "$probe" --max-pause-ms 5000 --max-ready-ms 10000 "$machine"
+        sudo ./ninelives history "$machine" --json | sudo python3 -c '
+import json, sys
+from pathlib import Path
+vm = json.load(sys.stdin)
+if not (Path("/proc") / str(vm["monitor"]) / "exe").samefile("/usr/local/bin/virtax-vmm"):
+    sys.exit("unexpected running monitor")'
+        verify
+    done
+    echo "PASS: same boot and writer through update and return, $previous consecutive receipts."
+    exit 0
+fi
 for _ in 1 2 3; do
     sleep 1
     sudo ./ninelives kill "$machine"
-    said
+    sleep 1
+    verify
 done
 sudo ./ninelives history "$machine"
-echo
+echo "PASS: same boot and writer across three kills, $previous consecutive receipts."
 echo "The machine is $machine. Kill it yourself: sudo ./ninelives kill $machine"
 echo "To clean up: vx machine remove $machine --disks all; sudo ./ninelives undo"
