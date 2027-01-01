@@ -1,0 +1,30 @@
+{
+  "mode": "control",
+  "passed": false,
+  "server": "mch_e3b1cb77935c8bb67bdd",
+  "observer": "mch_f9be89b813e6e29a4bc3",
+  "events": [
+    {
+      "number": 1,
+      "action": "control",
+      "phase": "committed",
+      "life": 1,
+      "monitor": 7452
+    },
+    {
+      "number": 2,
+      "action": "kill",
+      "phase": "rollback",
+      "previous": 7452,
+      "keeper": 7535,
+      "members": [
+        7452,
+        7535
+      ],
+      "exits": 2,
+      "stopped": true
+    }
+  ],
+  "retry_events": [],
+  "expected_loss": true
+}

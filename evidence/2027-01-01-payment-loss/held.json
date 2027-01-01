@@ -1,0 +1,480 @@
+{
+  "mode": "held",
+  "passed": true,
+  "server": "mch_db1465191090ac0d4413",
+  "observer": "mch_d2062226e1ecdcdabe03",
+  "events": [
+    {
+      "number": 1,
+      "action": "control",
+      "phase": "committed",
+      "life": 1,
+      "monitor": 7364
+    },
+    {
+      "number": 2,
+      "action": "kill",
+      "phase": "rollback",
+      "previous": 7364,
+      "keeper": 7448,
+      "members": [
+        7364,
+        7448
+      ],
+      "exits": 2,
+      "life": 2,
+      "monitor": 7528,
+      "standstill_us": 13293
+    },
+    {
+      "number": 3,
+      "action": "kill",
+      "phase": "debit",
+      "previous": 7528,
+      "keeper": 7570,
+      "members": [
+        7528,
+        7570
+      ],
+      "exits": 2,
+      "life": 3,
+      "monitor": 7593,
+      "standstill_us": 12574
+    },
+    {
+      "number": 4,
+      "action": "kill",
+      "phase": "committed",
+      "previous": 7593,
+      "keeper": 7633,
+      "members": [
+        7593,
+        7633
+      ],
+      "exits": 2,
+      "life": 4,
+      "monitor": 7644,
+      "standstill_us": 10365
+    },
+    {
+      "number": 5,
+      "action": "renew",
+      "phase": "debit",
+      "previous": 7644,
+      "life": 5,
+      "monitor": 7716,
+      "standstill_us": 18005
+    },
+    {
+      "number": 6,
+      "action": "renew",
+      "phase": "committed",
+      "previous": 7716,
+      "life": 6,
+      "monitor": 7783,
+      "standstill_us": 22850
+    }
+  ],
+  "retry_events": [
+    {
+      "number": 7,
+      "action": "kill",
+      "phase": "open",
+      "previous": 7783,
+      "keeper": 7826,
+      "members": [
+        7783,
+        7826
+      ],
+      "exits": 2,
+      "life": 7,
+      "monitor": 7832,
+      "standstill_us": 11854
+    },
+    {
+      "number": 8,
+      "action": "renew",
+      "phase": "committed",
+      "previous": 7832,
+      "life": 8,
+      "monitor": 7887,
+      "standstill_us": 20481
+    },
+    {
+      "number": 9,
+      "action": "kill",
+      "phase": "committed",
+      "previous": 7887,
+      "keeper": 7911,
+      "members": [
+        7887,
+        7911
+      ],
+      "exits": 2,
+      "life": 9,
+      "monitor": 7936,
+      "standstill_us": 16407
+    },
+    {
+      "number": 10,
+      "action": "renew",
+      "phase": "open",
+      "previous": 7936,
+      "life": 10,
+      "monitor": 7991,
+      "standstill_us": 13186
+    }
+  ],
+  "result": {
+    "boot": "eeb2f3cd-ca05-40f2-bd70-64b1582276e0",
+    "session": "6b26e856294b137075761cfc",
+    "balances": [
+      9677,
+      323
+    ],
+    "receipts": [
+      [
+        1,
+        17
+      ],
+      [
+        3,
+        51
+      ],
+      [
+        4,
+        68
+      ],
+      [
+        5,
+        85
+      ],
+      [
+        6,
+        102
+      ]
+    ],
+    "retries": [
+      {
+        "number": 7,
+        "before": {
+          "balances": [
+            9677,
+            323
+          ],
+          "receipts": [
+            [
+              1,
+              17
+            ],
+            [
+              3,
+              51
+            ],
+            [
+              4,
+              68
+            ],
+            [
+              5,
+              85
+            ],
+            [
+              6,
+              102
+            ]
+          ]
+        },
+        "decisions": [
+          "applied",
+          "duplicate",
+          "conflict"
+        ],
+        "balances": [
+          9558,
+          442
+        ],
+        "receipts": [
+          [
+            1,
+            17
+          ],
+          [
+            3,
+            51
+          ],
+          [
+            4,
+            68
+          ],
+          [
+            5,
+            85
+          ],
+          [
+            6,
+            102
+          ],
+          [
+            7,
+            119
+          ]
+        ]
+      },
+      {
+        "number": 8,
+        "before": {
+          "balances": [
+            9422,
+            578
+          ],
+          "receipts": [
+            [
+              1,
+              17
+            ],
+            [
+              3,
+              51
+            ],
+            [
+              4,
+              68
+            ],
+            [
+              5,
+              85
+            ],
+            [
+              6,
+              102
+            ],
+            [
+              7,
+              119
+            ],
+            [
+              8,
+              136
+            ]
+          ]
+        },
+        "decisions": [
+          "duplicate",
+          "duplicate",
+          "conflict"
+        ],
+        "balances": [
+          9422,
+          578
+        ],
+        "receipts": [
+          [
+            1,
+            17
+          ],
+          [
+            3,
+            51
+          ],
+          [
+            4,
+            68
+          ],
+          [
+            5,
+            85
+          ],
+          [
+            6,
+            102
+          ],
+          [
+            7,
+            119
+          ],
+          [
+            8,
+            136
+          ]
+        ]
+      },
+      {
+        "number": 9,
+        "before": {
+          "balances": [
+            9269,
+            731
+          ],
+          "receipts": [
+            [
+              1,
+              17
+            ],
+            [
+              3,
+              51
+            ],
+            [
+              4,
+              68
+            ],
+            [
+              5,
+              85
+            ],
+            [
+              6,
+              102
+            ],
+            [
+              7,
+              119
+            ],
+            [
+              8,
+              136
+            ],
+            [
+              9,
+              153
+            ]
+          ]
+        },
+        "decisions": [
+          "duplicate",
+          "duplicate",
+          "conflict"
+        ],
+        "balances": [
+          9269,
+          731
+        ],
+        "receipts": [
+          [
+            1,
+            17
+          ],
+          [
+            3,
+            51
+          ],
+          [
+            4,
+            68
+          ],
+          [
+            5,
+            85
+          ],
+          [
+            6,
+            102
+          ],
+          [
+            7,
+            119
+          ],
+          [
+            8,
+            136
+          ],
+          [
+            9,
+            153
+          ]
+        ]
+      },
+      {
+        "number": 10,
+        "before": {
+          "balances": [
+            9269,
+            731
+          ],
+          "receipts": [
+            [
+              1,
+              17
+            ],
+            [
+              3,
+              51
+            ],
+            [
+              4,
+              68
+            ],
+            [
+              5,
+              85
+            ],
+            [
+              6,
+              102
+            ],
+            [
+              7,
+              119
+            ],
+            [
+              8,
+              136
+            ],
+            [
+              9,
+              153
+            ]
+          ]
+        },
+        "decisions": [
+          "applied",
+          "duplicate",
+          "conflict"
+        ],
+        "balances": [
+          9099,
+          901
+        ],
+        "receipts": [
+          [
+            1,
+            17
+          ],
+          [
+            3,
+            51
+          ],
+          [
+            4,
+            68
+          ],
+          [
+            5,
+            85
+          ],
+          [
+            6,
+            102
+          ],
+          [
+            7,
+            119
+          ],
+          [
+            8,
+            136
+          ],
+          [
+            9,
+            153
+          ],
+          [
+            10,
+            170
+          ]
+        ]
+      }
+    ]
+  }
+}
