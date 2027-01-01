@@ -4,7 +4,11 @@ A checkout submits a transfer. The socket closes before confirmation and the pro
 
 I used two Virtax machines on [a disposable KVM runner](https://github.com/LSUDOKO/nine-lives/actions/runs/53058977158/job/164301459027). One ran SQLite and the other sent payments. I deliberately withheld replies at two points. An operator killed the monitor or replaced it while the original writer was at the selected point. The observer retried each payment by ID, repeated it, then tried that ID with a different amount.
 
-## What I observed
+## What if the keeper also dies?
+
+I ran the same payments on Virtax 0.1.30 and killed the monitor and keeper together. With kernel rescue, the unanswered 119-cent request needed a first debit on retry. The unanswered 153-cent request already had a receipt. Without rescue the server stopped before either request, at payment 2. [Compare the protected ledger with the stopped control](../evidence/2027-01-01-payment-loss).
+
+## What I observed in the original monitor-only test
 
 | ID | Cents | First transaction | Monitor action | Standstill | First retry |
 |---|---:|---|---|---:|---|
