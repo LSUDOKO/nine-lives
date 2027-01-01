@@ -1,0 +1,58 @@
+#!/bin/bash
+# The long proofs on one real server, one after the other. For an empty Ubuntu
+# 26.04 server with no hypervisor under it, on which sudo asks for no password:
+#   prove/real-server FOLDER [MINUTES]
+# out/virtax-vmm is to be there. What each proof says goes to FOLDER. None is
+# begun once MINUTES are over, which are 120 if none are given.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit
+to=$(realpath -m "${1:?a folder for what the proofs say}")
+until=$((SECONDS + ${2:-120} * 60))
+mkdir -p "$to"
+{
+    date -u +%FT%TZ
+    git rev-parse HEAD
+    sha256sum out/virtax-vmm
+    uname -r
+    echo "under a hypervisor: $(systemd-detect-virt --vm)"
+    lscpu | grep -E '^(Model name|CPU\(s\)|Socket|Thread|CPU max|L3|Virtualization|Hypervisor)'
+    free -g | sed -n 2p
+} > "$to/server.txt" 2>&1
+
+tools/one-server > "$to/install.log" 2>&1 || { tail -20 "$to/install.log"; exit 1; }
+sudo apt-get install -qqy "linux-headers-$(uname -r)" make gcc binutils > /dev/null
+sudo ./ninelives hold && sudo ./ninelives install out/virtax-vmm || exit 1
+sleep 5
+# shellcheck source=/dev/null
+. ~/virtax/env
+strip -o out/virtax-vmm.new out/virtax-vmm # Another file, as a next build would be.
+
+proof() { # NAME MINUTES PROOF ARGUMENT...
+    local name=$1 most=$2 what=$3; shift 3
+    if ((SECONDS > until)); then echo "not run, no time: $name" | tee -a "$to/summary.txt"; return; fi
+    local began=$SECONDS
+    sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" timeout --kill-after=30s "${most}m" python3 "prove/$what" "$@" --out "$to/$name.json" > "$to/$name.log" 2>&1
+    echo "$? $((SECONDS - began)) s: $name: prove/$what $*" | tee -a "$to/summary.txt"
+    # The next one is to have the server to itself.
+    vx machine list --json | jq -r '.. | .id? // empty | select(startswith("mch_"))' | sort -u | xargs -rP 8 -I{} vx machine remove {} --disks all > /dev/null 2>> "$to/removed.log"
+    sudo cp -r /run/virtax/vmm "$to/monitors-$name" 2> /dev/null; sudo find "$to/monitors-$name" -type s -delete
+    sleep 5
+}
+
+proof everything 15 everything
+proof monitor 20 kills --kills 1000
+proof torn 30 kills --kills 1000 --target torn --every 0.6
+proof many 20 many --machines 200 --rounds 10
+proof many-everything 25 many --machines 200 --rounds 5 --all-of-virtax
+proof group 20 kills --kills 1000 --target group
+proof large 20 kills --kills 100 --cpus 16 --memory 64G --fill 16384
+proof crash 15 kills --kills 500 --target crash
+proof young 15 kills --kills 500 --target young
+proof cost 10 cost out/virtax-vmm
+proof transactions 10 transactions out/virtax-vmm.new out/virtax-vmm
+proof oom 6 kills --kills 40 --target oom --every 1
+
+sudo dmesg > "$to/dmesg.log"
+sudo journalctl -b --no-pager -u 'virtax*' | gzip -9 > "$to/worker.log.gz"
+sudo chown -R "$(id -u):$(id -g)" "$to"
+touch "$to/done"
