@@ -69,6 +69,8 @@ def verify(report):
         raise ValueError("missing identity or wrong working set")
     seq, build = 1, 0
     fixed = "period_ns" in rows[0]
+    if hints == "sweep" and not fixed:
+        raise ValueError("direction trial requires fixed arrivals")
     result = {}
     traffic = {}
     for i, (row, (action, mode)) in enumerate(zip(rows, plan(heavy, hints))):
@@ -317,7 +319,7 @@ if __name__ == "__main__":
     profile.add_argument("--stripes", action="store_true")
     args = parser.parse_args()
     if (args.sweep or args.service or args.stripes or args.transport) and (not args.live or not args.heavy or not args.fixed_rate or args.stage or args.order or args.hints or args.schedule):
-        parser.error("--service requires --live --heavy --fixed-rate without other policies")
+        parser.error("a service or sweep trial requires --live --heavy --fixed-rate without other policies")
     if (args.stage or args.order) and (args.stage == args.order or not args.live or not args.heavy or not args.fixed_rate or args.hints or args.schedule):
         parser.error("--stage or --order requires --live --heavy --fixed-rate without other hint policies")
     hints = "sweep" if args.sweep else "order" if args.order else "stage" if args.stage else "schedule" if args.schedule else args.hints

@@ -42,3 +42,22 @@ class Roundtrip(unittest.TestCase):
                                samples=[[0, 0]], end_ns=0, confirmed_ns=0, prefault_bytes=-1).items():
             with self.subTest(key=key), self.assertRaises(ValueError):
                 verify(dict(report, rows=[dict(rows[0], **{key: value}), *rows[1:]]))
+
+    def test_reverse_blocks_preserve_every_page_and_run(self):
+        from benchmarks.roundtrip import sweep_order, check_order
+        import struct
+        order = struct.pack("<32768H", *range(0, 65536, 2))
+        bitmap = bytes([1, 0]) * 32768
+        back = sweep_order(order, "reverse")
+        check_order(back, bitmap)
+        self.assertEqual(back[:256], order[-256:])
+        self.assertEqual(back[-256:], order[:256])
+        self.assertEqual(sweep_order(back, "reverse"), order)
+        self.assertEqual(sweep_order(order, "forward"), order)
+        with self.assertRaises(ValueError):
+            sweep_order(order[:-2], "reverse")
+        with self.assertRaises(ValueError):
+            check_order(back[:256] + back[:-256], bitmap)
+        for action in ("kill", "renew"):
+            for mode in ("demand", "forward", "reverse"):
+                self.assertEqual(plan(True, "sweep").count((action, mode)), 10)
