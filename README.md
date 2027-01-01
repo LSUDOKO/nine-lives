@@ -189,9 +189,9 @@ These are of [the same run](https://github.com/LSUDOKO/nine-lives/actions/runs/5
 | One of four at random, as above | **1,000 of 1,000** | **15.3 ms** | 70.3 ms | 145.4 ms | 45.0 ms | 105.5 ms | 177.0 ms |
 | *Monitor and keeper, without the module* | 0 of 1 | | | | | | |
 
-[`prove/everything`](prove/everything) goes further: it ends every process that virtax has on the server, two machines' monitors and keepers with the rest. In 10 of 10 rounds both machines went on, after 27.1 to 60.3 ms. virtax itself was back after 5 to 46 s, for systemd waits longer before each start. Meanwhile one machine had asked the other 91,460 questions over one TCP connection, the slowest answer took 52.3 ms, and none was lost. The boot was the same, and each of 16,485 disk blocks read back right.
+[`prove/everything`](prove/everything) goes further: it ends every process that virtax has on the server, two machines' monitors and keepers with the rest. In 10 of 10 rounds both machines went on, after 16.9 to 37.1 ms. virtax itself was back after 5 to 45 s, for systemd waits longer before each start. Meanwhile one machine had asked the other 96,489 questions over one TCP connection, the slowest answer took 50.0 ms, and none was lost. The boot was the same, and each of 18,363 disk blocks read back right.
 
-[`prove/many`](prove/many) does it to a full server. On a runner with 4 processors, 20 machines had their monitors killed in the same 2 ms, five times, and went on after 30 to 172 ms. In five more rounds every process of virtax went with them, 21 machines at once, and all went on after 38 to 234 ms. Every one of the 20 TCP connections lasted the whole time ([data](evidence/2027-01-01-thousand-0.1.30/many-all-of-virtax.json)).
+[`prove/many`](prove/many) does it to a full server. On a runner with 4 processors, 20 machines had their monitors killed in the same 3 ms, five times, and went on after 41 to 239 ms. In five more rounds every process of virtax went with them, 21 machines at once, and all went on after 30 to 200 ms. Every one of the 20 TCP connections lasted the whole time ([data](evidence/2027-01-01-thousand-0.1.30/many-all-of-virtax.json)).
 
 What it asks of you: the kernel's headers on the server, a build for each new kernel, and no Secure Boot, or a key of your own to sign it with. [Earlier runs, and the ones that failed](evidence/2027-01-01-held).
 
@@ -347,8 +347,8 @@ The third is for a machine that has found a write which crashes its monitor. It 
 
 | Proof | What it does | Result |
 | --- | --- | --- |
-| [`prove/kills`](prove/kills) | Kills the monitor, the keeper or the new monitor of a machine that counts, writes its disk and answers | 9,100 of 9,100 survived, 10 checks each |
-| [`prove/points`](prove/points) | Has the monitor die at each of 26 named places, in four ways | 246 deaths survived, nothing made twice or lost |
+| [`prove/kills`](prove/kills) | Kills the monitor, the keeper or the new monitor of a machine that counts, writes its disk and answers | 9,100 of 9,100 survived, 11 checks each |
+| [`prove/points`](prove/points) | Has the monitor die at each of 26 named places, in four ways | 237 deaths survived, nothing made twice or lost |
 | [`prove/kills --cpus 4 --memory 4G --fill 1536`](prove/kills) | Kills the monitor of a bigger machine, with memory written before and read back after | 1,000 of 1,000 survived, the memory as it was |
 | [`prove/kills --target storage`](prove/kills) | Kills the monitor and the storage server at once, with writes of the disk in flight | 60 of 60 survived, no block lost |
 | [`prove/kills`](prove/kills) with [the module](#when-nobody-is-left) | Kills monitor and keeper together, in five ways | 4,040 of 4,040 survived |
@@ -357,12 +357,12 @@ The third is for a machine that has found a write which crashes its monitor. It 
 | [`prove/stream`](prove/stream) | Types to a command in the machine through 50 deaths | Every byte right, both ways |
 | [`prove/shapes`](prove/shapes) | Kills after, and in the middle of, what is done to a machine | 15 of 15 |
 | [`prove/renew`](prove/renew) | Puts a new build under machines that work, then a broken one | All went on; the broken build was given up at the first |
-| [`prove/renew --back`](prove/renew) | From v0.3.0, made for virtax 0.1.25, to this build, back, and on again | All went on |
+| [`prove/renew --back`](prove/renew) | From v0.3.0, made for virtax 0.1.25, to this build, back, and on again | All went on, the longest pause on the way to this build 355 ms |
 | [`prove/shrink`](prove/shrink) | Gives a machine processors and takes them back. Kills nothing | Stock: 1 of 16 tries failed. Patched: 0 of 16 |
 | [`prove/cost`](prove/cost) | Measures a machine that nobody kills, on both monitors in turns | [No steady cost in speed, 0.2 MiB of memory](#what-it-costs) |
 | [`prove/probes`](prove/probes) | Asks the kernel alone, with no virtax: does a KVM machine outlive a kill of any of its holders? | Passes |
 | [`./try`](try) | The whole way on an empty server | Passes on the released build |
-| [Unit tests](#unit-tests) | The monitor, the tool, the website | 331, 99 and 37 pass |
+| [Unit tests](#unit-tests) | The monitor, the tool, the website | 331, 100 and 37 pass |
 
 ### Death at each of 26 places
 
@@ -375,15 +375,15 @@ A kill from outside hits whatever instruction the monitor happens to be at, and 
   <br><sub><a href="evidence/2027-01-01-thousand-0.1.30/console/points.txt">Output</a> · <a href="evidence/2027-01-01-thousand-0.1.30/points.json">JSON</a></sub>
 </p>
 
-246 deaths, 2 to 28 at each place, all survived: no write made twice, none lost. It found one fault that thousands of random kills had not: [a panic in the instant after the machine changed hands](#runs-that-failed-and-what-they-mended).
+237 deaths, 2 to 28 at each place, all survived: no write made twice, none lost. It found one fault that thousands of random kills had not: [a panic in the instant after the machine changed hands](#runs-that-failed-and-what-they-mended).
 
 ### A bigger machine
 
-The four machines above have 2 processors and 512 MiB. This one has 4 processors and 4 GiB, and 1.5 GiB of its memory were written with random bytes before the first kill. All 1,000 deaths were survived, with a median standstill of 16.1 ms, 45.5 ms in 99 of 100 and 274.8 ms at the longest. After the last one the machine read the 1.5 GiB back, and their digest was the same ([data](evidence/2027-01-01-thousand-0.1.30/nine-big.json)).
+The four machines above have 2 processors and 512 MiB. This one has 4 processors and 4 GiB, and 1.5 GiB of its memory were written with random bytes before the first kill. All 1,000 deaths were survived, with a median standstill of 14.7 ms, 37.2 ms in 99 of 100 and 112.1 ms at the longest. After the last one the machine read the 1.5 GiB back, and their digest was the same ([data](evidence/2027-01-01-thousand-0.1.30/nine-big.json)).
 
 ### With the storage server gone as well
 
-virtax's storage server is a process too. [`prove/kills --target storage`](prove/kills) killed it and the monitor at once, 60 times, while the machine wrote to its disk. The machine went on after 16.2 ms in the median, 23.1 ms at the longest, and its disk when the new storage server was up, 604.6 ms after the death in the median. 26,448 blocks were read back, none of them wrong ([data](evidence/2027-01-01-thousand-0.1.30/nine-storage.json)).
+virtax's storage server is a process too. [`prove/kills --target storage`](prove/kills) killed it and the monitor at once, 60 times, while the machine wrote to its disk. The machine went on after 16.5 ms in the median, 23.2 ms at the longest, and its disk when the new storage server was up, 592.0 ms after the death in the median. 27,869 blocks were read back, none of them wrong ([data](evidence/2027-01-01-thousand-0.1.30/nine-storage.json)).
 
 ### Fifteen shapes of a machine
 
@@ -421,7 +421,7 @@ A machine is not always running quietly when its monitor dies. Each of these is 
 
 ### A new build, and a broken one
 
-Six machines at work went on under a new build after 12.1, 17.2, 22.3, 22.8, 35.5 and 48.6 ms. None was started again, and none lost a block of its disk. Then a build that cannot run was installed. The first machine went on under the build before it, and the others were left alone.
+Six machines at work went on under a new build after 13.8, 15.6, 17.1, 43.6, 47.1 and 59.0 ms. None was started again, and none lost a block of its disk. Then a build that cannot run was installed. The first machine went on under the build before it, and the others were left alone.
 
 <details>
 <summary><b>The whole output</b></summary>
