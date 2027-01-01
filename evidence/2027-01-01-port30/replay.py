@@ -68,7 +68,14 @@ def matrix(folder):
             and counts == {k: v["deaths"] for k, v in points["points"].items()}, "injection sites")
     require(all(cpu["did"] > 0 and not cpu["wrong"] for cpu in points["counts"]), "device counts")
     for name in ("renewal", "upgrade", "stream"):
-        checks(read(folder, name))
+        record = read(folder, name)
+        checks(record)
+        if name != "stream":
+            require(record["machines"] == record["canary_checks"] == len(record["ready_ns"]) == 6
+                    and len(record["standstill_ms"]) == 6
+                    and all(0 < t <= 10000000000 for t in record["ready_ns"].values()),
+                    "incomplete rollout or readiness deadline exceeded")
+            print(folder.name, name, max(record["standstill_ms"]), max(record["ready_ns"].values()) / 1e6)
     require(transfers(read(folder, "transactions")) == 901, "payments")
 
 
