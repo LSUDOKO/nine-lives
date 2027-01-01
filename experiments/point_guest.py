@@ -1,4 +1,5 @@
 """Private lab endpoint. Its random identity, counter and deduplication table live only in RAM."""
+
 import json
 import secrets
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -14,7 +15,7 @@ class Queue(BaseHTTPRequestHandler):
         if key:
             if key in entries:
                 status = "duplicate" if entries[key] == value else "conflict"
-            elif key == len(entries)+1:
+            elif key == len(entries) + 1:
                 entries[key] = value
                 status = "applied"
             else:
