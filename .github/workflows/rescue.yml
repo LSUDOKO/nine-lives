@@ -1,0 +1,21 @@
+name: point command
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['experiments/rescue*.py','.github/workflows/rescue.yml']
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          test -c /dev/kvm
+          tools/one-server 0.1.30
+          . ~/virtax/env
+          python3 -m experiments.rescue_demo
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: rescue, path: rescue.json }
