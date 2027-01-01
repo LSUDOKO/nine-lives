@@ -1,0 +1,17 @@
+# Temporary: says the kept logs of two failed runs, to find the fault in them.
+name: fetch logs
+on:
+  push: { branches: ['claude/nine-lives-handover-j8tkxi'], paths: ['.github/workflows/fetch-logs.yml'] }
+permissions: { actions: read, contents: read }
+jobs:
+  say:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          for run in 53122292881 53120774349; do
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n kills-held-torn -D "got/$run"
+          done
+          find got -type f -size +0 | xargs ls -l
+          tar c got | xz -9e | base64 -w 100000 | sed 's/^/PART /'
