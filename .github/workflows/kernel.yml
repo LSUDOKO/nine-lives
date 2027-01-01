@@ -1,0 +1,28 @@
+# The module that holds a monitor's memory when every process of it is dead,
+# by itself: on the kernel that virtax's servers run, with a toy of a monitor.
+name: kernel
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths: ['kernel/**', 'prove/probes/kept/**', '.github/workflows/kernel.yml']
+permissions:
+  contents: read
+jobs:
+  held:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          uname -r; lscpu | grep -E 'Vendor|Model name'
+          sudo apt-get update -qq && sudo apt-get install -qqy "linux-headers-$(uname -r)" > /dev/null
+          make -C "/lib/modules/$(uname -r)/build" M="$PWD/kernel" modules
+          sudo insmod kernel/ninelives.ko && ls -l /dev/ninelives
+      - run: sudo prove/probes/kept/run
+      - if: always()
+        run: |
+          sudo rmmod ninelives && echo unloaded
+          sudo dmesg | tail -60
+          ! sudo dmesg | grep -E 'BUG:|WARNING:|Oops|general protection|refcount_t'

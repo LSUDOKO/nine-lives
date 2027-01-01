@@ -1,0 +1,26 @@
+#!/bin/bash
+# On a server with KVM and the module loaded: every process of a monitor is
+# killed at once, ROUNDS times, and each time its processor is read and run on.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); toy=$(mktemp); out=$(mktemp); group=/sys/fs/cgroup/ninelives-probe
+gcc -O2 -Wall -pthread -o "$toy" "$here/toy.c"
+trap 'rmdir $group; rm -f "$toy" "$out"' EXIT
+mkdir -p $group
+for round in $(seq "${ROUNDS:-20}"); do
+    (echo 0 > $group/cgroup.procs; exec "$toy" "$out") &
+    sleep 0.3
+    [ "$(wc -w < $group/cgroup.procs)" = 2 ] || { echo "the monitor and its keeper are not both there"; exit 1; }
+    echo 1 > $group/cgroup.kill
+    wait $! || true
+    for _ in $(seq 100); do pgrep -f "$toy" > /dev/null || break; sleep 0.1; done
+    echo "round $round"; cat "$out"
+    python3 - "$out" <<'PY'
+import sys
+read, ran = [line.split() for line in open(sys.argv[1]) if not line.startswith("pids")]
+number = lambda line, name: int(line[line.index(name) + 1])
+for line in (read, ran):
+    assert line[-1] == "91e5" and number(line, "get_regs") == 0 and number(line, "counter") - number(line, "memory") in (0, 1), line
+assert number(ran, "counter") > number(read, "counter"), "it did not run on"
+PY
+done
+echo "${ROUNDS:-20} of ${ROUNDS:-20} were read and ran on after every process was dead"

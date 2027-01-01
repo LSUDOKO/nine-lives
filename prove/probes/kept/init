@@ -1,0 +1,18 @@
+#!/bin/busybox sh
+/bin/busybox mkdir -p /proc /sys /dev /tmp; /bin/busybox --install -s /bin
+mount -t proc p /proc; mount -t sysfs s /sys; mount -t devtmpfs d /dev; mkdir -p /cg; mount -t cgroup2 c /cg
+export PATH=/bin; uname -r
+for m in $(cat /order); do insmod /$m || echo "NO $m"; done
+cat /proc/sys/kernel/printk; echo 8 > /proc/sys/kernel/printk
+n=0
+while [ $n -lt ${ROUNDS:-5} ]; do
+  n=$((n+1)); rm -f /tmp/out; mkdir -p /cg/m
+  (echo $$ 2>/dev/null; read p r < /proc/self/stat; echo 0 > /cg/m/cgroup.procs; exec /toy /tmp/out) > /dev/null &
+  sleep 2; echo "in the group: $(cat /cg/m/cgroup.procs | tr '\n' ' ')"
+  echo 1 > /cg/m/cgroup.kill
+  t=0; while ps | grep -q '[t]oy' && [ $t -lt 100 ]; do sleep 0.1; t=$((t+1)); done
+  cat /tmp/out; echo "left: $(ps | grep -c '[t]oy')"
+done
+lsmod; rmmod ninelives && echo UNLOADED
+dmesg | grep -iE "BUG|WARN|Oops|leak" 
+echo ALLDONE; poweroff -f
