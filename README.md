@@ -39,7 +39,7 @@ Nine Lives replaces a running VM’s monitor on the same server. A keeper holds 
 
 **Can I run without the rescue module?** I froze the monitor so it could not replace a dead keeper, killed one of two keepers, then killed the monitor. The guest survived [100 of 100 paired failures on 0.1.25](evidence/2027-01-01-resilience) and [100 of 100 on Virtax 0.1.30](evidence/2027-01-01-port30/#larger-guests-with-no-rescue-module). On 0.1.30 each surviving 4 GiB guest kept one TCP session and verified 1.5 GiB of memory at the end of its run. Without the kernel module below, killing both keepers and the monitor stopped the guest on both versions. This experimental build needs no extra rescue module.
 
-**A longer recovery test failed on 0.1.30.** When I interrupted the keeper during recovery, one 100-round test passed and [another stopped at round 63](evidence/2027-01-01-torn-timeout/#the-shorter-test-also-failed-on-a-second-run). In [1,000 rounds](evidence/2027-01-01-torn-timeout) the monitors kept coming back, but the client timed out after 293 seconds. I could no longer verify its connection, the server’s boot, memory count or final disk contents.
+**What if the kills never let it finish?** I kill the monitor, then one or two keepers at their work, and sometimes the new monitor too. On 0.1.30 [the client of a 1,000-round run timed out](evidence/2027-01-01-torn-timeout): a killed keeper had left a new monitor that the next one did not know, and two monitors served one machine for some milliseconds, just as the stalls began. Since [patch 0012](patches/0012-Have-one-new-monitor-at-a-time.patch) the next keeper ends that one first, and [3,400 of 3,400 rounds](evidence/2027-01-01-one-at-a-time) on nine servers were survived, with the same connection, boot and memory count in each, and no disk block read back wrong. **One failure is still open.** A shorter run before the patch [stopped at round 63](evidence/2027-01-01-torn-timeout/#the-shorter-test-also-failed-on-a-second-run) as a keeper fell silent. It has not come again, and I do not know its cause.
 
 **The client deadline remains open.** On two KVM hosts with 50 scheduled requests per second, [shorter TCP timers](evidence/2027-01-01-port30/#do-earlier-tcp-retries-help-the-application) reduced the share taking at least 100 ms from 3.15% to 2.55%. The worst reply still took 162.85 ms. [Build and replay the 0.1.30 port](evidence/2027-01-01-port30/#reproduce).
 
@@ -49,7 +49,7 @@ Nine Lives replaces a running VM’s monitor on the same server. A keeper holds 
 
 **[Rehearse a live update](#rehearse-a-live-update)** · [See a transfer cross the switch](docs/transactions.md) · [Roll out to one guest first](#a-new-build-of-the-monitor-with-no-draining)
 
-It is a patch to virtax 0.1.25 of eleven commits, a small kernel module that is optional, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [58 more](#every-report), found by reading its code, are reported with a test and a mend each.
+It is a patch to virtax 0.1.30 (the latest release is still for 0.1.25) of twelve commits, a small kernel module that is optional, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [58 more](#every-report), found by reading its code, are reported with a test and a mend each.
 
 <p align="center">
   <img src="docs/media/kill.gif" alt="Terminal recording: a client gets thousands of answers over one connection while ninelives kill ends the machine's monitor twice. The machine stands still for 17.7 and 19.1 ms, and the count of answers goes on." width="100%">
@@ -104,7 +104,7 @@ The same command now reconciles the [two-VM ledger and both memory trials](evide
 | 5 min | [docs/design.md](docs/design.md) | The keeper, the journal, and the write in the middle |
 | 2 min | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | A fault of virtax that these proofs found, with virtax's answer: confirmed, for the net and every disk, on both architectures, and fixed in 0.1.24 |
 | 5 min | [Death at 26 places](#death-at-each-of-26-places) | Why "at any instruction" is more than luck |
-| 5 min | [patches/](patches) | Eleven commits, each with one purpose |
+| 5 min | [patches/](patches) | Twelve commits, each with one purpose |
 | 10 min | [`./try`](#try-it) on an empty server | Three monitor kills during SQLite commits |
 | Any time | [docs/found.md](docs/found.md) | Four faults of virtax that the proofs met and virtax fixed, and the rest, with the lines and the runs |
 
@@ -673,7 +673,7 @@ These six were not met by the proofs. They were found by reading virtax's code, 
 
 ## Runs that failed, and what they mended
 
-The committed runs hold 19,619 deaths on the patched monitor, from the first build to the last. Three machines were lost, and one miscounted its lives. All of it is mended, and the last full run is the one above.
+At the last count the committed runs held 19,619 deaths on the patched monitor. Four machines were lost, one left its client without answers, and one miscounted its lives. All but one of these are mended: the silent keeper of the run `torn` is still unexplained.
 
 | Run | What went wrong | What changed |
 | --- | --- | --- |
@@ -692,6 +692,7 @@ The committed runs hold 19,619 deaths on the patched monitor, from the first bui
 | [clocks](evidence/2027-01-01-clocks) | All 100 machines lived on, but the proof could not match its kills to the client's slow answers: one server's clock of the day had jumped by 0.29 s during the run | The proof goes by clocks that nobody sets |
 | [outside](evidence/2027-01-01-outside) | After a kill of every process, two machines went on outside their control group: systemd may take it away before the new keeper is in it. In the same run a check in a guest took 10.8 s after a renewal, over its limit, and the renewal stopped there. The cause of that is not known | The keeper makes the group again, and the proof looks at the group and its limits after each round |
 | [main, first try](https://github.com/LSUDOKO/nine-lives/actions/runs/52099097519/attempts/1) | **The job that kills the storage server with the monitor never ended.** Its runner stopped answering during the proof and left no log, so the cause is not known: it may be GitHub's, or the kills may have hung the host. The same job ran again and passed in four minutes, as it had in the five runs before it | The commands of that proof have a limit now, and so has its step, so that a proof that hangs fails and leaves its logs |
+| [torn](evidence/2027-01-01-torn-timeout) | The keeper is killed at its work, again and again. **In one run two monitors had the machine at once, and its client timed out** after 293 s. In another a keeper fell silent at kill 63 and the machine did not come back | Patch 0012: one new monitor at a time. The silent keeper is not explained. The proof now says what each process waits on if it happens again |
 
 [evidence/README.md](evidence/README.md) tells of all of them.
 
@@ -800,7 +801,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 | Path | What is there |
 | --- | --- |
-| [`patches/`](patches) | The change to virtax, as eleven commits |
+| [`patches/`](patches) | The change to virtax, as twelve commits |
 | [`kernel/`](kernel) | The optional kernel module, under GPL-2.0 |
 | [`ninelives`](ninelives) | The operator's tool |
 | [`try`](try) | The whole thing on an empty server |
@@ -811,7 +812,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [`site/`](site), [`brand/`](brand) | The website, and the marks |
 
 <details>
-<summary><b>The eleven commits</b></summary>
+<summary><b>The twelve commits</b></summary>
 <br>
 
 | Patch | Lines | What it does |
@@ -827,12 +828,13 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [0009](patches/0009-Have-a-monitor-die-at-a-place-that-a-proof-names.patch) | +285 −1 | The 26 places and the counting device, only in the build for the proof |
 | [0010](patches/0010-Raise-a-vector-that-was-masked-as-its-monitor-died.patch) | +30 −2 | Raises again what was raised on a masked vector as the monitor died |
 | [0011](patches/0011-Have-a-machine-outlive-keeper-and-monitor-killed-at-.patch) | +501 −13 | Begins as a keeper where the kernel module made the process, and goes on with what a killed keeper left half done |
+| [0012](patches/0012-Have-one-new-monitor-at-a-time.patch) | +112 −19 | Ends the new monitor that a killed keeper started, and waits until it is gone, before another is started |
 
 </details>
 
 ## Releases
 
-Patch 0011 and the kernel module are newer than the latest release. Until the next one, `tools/build` makes that monitor.
+Patches 0011 and 0012 and the kernel module are newer than the latest release. Until the next one, `tools/build` makes that monitor.
 
 | Release | What is in it |
 | --- | --- |

@@ -292,10 +292,10 @@ index 37202770..7b4060e2 100644
  pub mod storage;
 diff --git a/worker/vmm/src/lives/alloc.rs b/worker/vmm/src/lives/alloc.rs
 new file mode 100644
-index 00000000..0888f29e
+index 00000000..b7487dad
 --- /dev/null
 +++ b/worker/vmm/src/lives/alloc.rs
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,112 @@
 +//! The monitor's allocator. When the monitor dies its threads may leave the
 +//! locks of the C library's allocator held, and nobody ever lets them go. The
 +//! keeper, which goes on in the same memory, takes its own from a stretch that
@@ -343,6 +343,12 @@ index 00000000..0888f29e
 +/// No thread but the caller's runs in this memory any more.
 +pub unsafe fn keep() {
 +    KEEPING.store(true, Ordering::SeqCst);
++}
++
++/// Whether this is a keeper at its work, which takes no lock: a thread that
++/// died may have left it held, the log's among them.
++pub fn keeping() -> bool {
++    KEEPING.load(Ordering::Relaxed)
 +}
 +
 +fn aside(layout: Layout) -> *mut u8 {
@@ -1803,10 +1809,10 @@ index 00000000..1b18740f
 +}
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 new file mode 100644
-index 00000000..71efaf90
+index 00000000..8fbb53bd
 --- /dev/null
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -0,0 +1,787 @@
+@@ -0,0 +1,864 @@
 +//! The keeper: the process that a machine's monitor leaves behind when it dies.
 +//!
 +//! It is made with `clone(CLONE_VM | CLONE_FILES)` and is no thread of the
@@ -2068,6 +2074,7 @@ index 00000000..71efaf90
 +    let died = sys::now();
 +    sys::gone(MONITOR.load(Ordering::Acquire));
 +    let died = held::ended().map_or(died, |ended| ended.min(died));
++    sys::end_after(ALL);
 +    let machine = MACHINE.load(Ordering::Acquire);
 +    if machine.is_null()
 +        || OVER.load(Ordering::SeqCst)
@@ -2076,7 +2083,6 @@ index 00000000..71efaf90
 +    {
 +        end(0);
 +    }
-+    sys::end_after(ALL);
 +    // SAFETY: the monitor is gone with every thread it had, and this process has one.
 +    unsafe { alloc::keep() };
 +    // SAFETY: the machine was published whole, and the only one that takes it away is dead.
@@ -2102,9 +2108,9 @@ index 00000000..71efaf90
 +static ESTATE: AtomicPtr<Estate> = AtomicPtr::new(null_mut());
 +/// The machine's writes that no device has taken: KVM says each only once.
 +static UNSERVED: AtomicPtr<Vec<proto::Write>> = AtomicPtr::new(null_mut());
-+/// The will and the pid of the last monitor that a keeper started.
++/// The will and a pidfd of the last monitor that a keeper started.
 +static WILL: AtomicPtr<super::heir::Will> = AtomicPtr::new(null_mut());
-+static HEIR: AtomicI32 = AtomicI32::new(0);
++static HEIR: AtomicI32 = AtomicI32::new(-1);
 +
 +/// All that is needed to start a new monitor.
 +struct Estate {
@@ -2131,12 +2137,50 @@ index 00000000..71efaf90
 +    if will.taken_on() || will.ended() {
 +        return true;
 +    }
-+    let heir = HEIR.load(Ordering::Acquire);
-+    if heir > 0 {
-+        // It ends by itself as it finds the machine is not to be its own; this is sooner.
-+        sys::kill(heir);
-+    }
++    end_heir();
 +    false
++}
++
++/// Ends the last monitor that a keeper started, and waits until it is gone. Its
++/// devices serve the machine from before it asks whose the machine is: two of
++/// them at once would both serve one ring.
++fn end_heir() {
++    let heir = HEIR.load(Ordering::Acquire);
++    if heir >= 0 && sys::kill_by(heir) {
++        sys::gone(heir);
++    }
++}
++
++/// Starts a process that `HEIR` names from before its first instruction, so that
++/// a keeper killed at any instant leaves none that the next does not know.
++///
++/// # Safety
++/// As of `clone`: the stack and what `start` reads outlive the child's use of them.
++unsafe fn start_heir(
++    start: extern "C" fn(*mut libc::c_void) -> libc::c_int,
++    stack: *mut libc::c_void,
++    flags: libc::c_int,
++    given: *mut libc::c_void,
++) -> libc::pid_t {
++    let before = HEIR.swap(-1, Ordering::AcqRel);
++    if before >= 0 {
++        sys::close(before);
++    }
++    // SAFETY: as the caller answers for; the kernel writes the pidfd to a static.
++    let child = unsafe {
++        libc::clone(
++            start,
++            stack,
++            libc::CLONE_VM | libc::CLONE_PIDFD | flags,
++            given,
++            HEIR.as_ptr(),
++        )
++    };
++    if child <= 0 {
++        // The kernel may have written a number that it then took back.
++        HEIR.store(-1, Ordering::Release);
++    }
++    child
 +}
 +
 +/// The writes that are collected, also if a keeper was killed as it did.
@@ -2428,7 +2472,6 @@ index 00000000..71efaf90
 +    heirloom: &mut proto::Heirloom,
 +    handed: &[i32],
 +) -> anyhow::Result<Option<i32>> {
-+    HEIR.store(0, Ordering::Release);
 +    let will: &super::heir::Will = Box::leak(Box::new(super::heir::Will::write(heirloom)?));
 +    WILL.store(std::ptr::from_ref(will).cast_mut(), Ordering::Release);
 +    let option = CString::new(OPTION)?;
@@ -2452,15 +2495,14 @@ index 00000000..71efaf90
 +    let mut stack = vec![0u128; 4096];
 +    // SAFETY: the stack and what `start` reads outlive the child's use of them, as CLONE_VFORK holds this process until then.
 +    let child = unsafe {
-+        libc::clone(
++        start_heir(
 +            start,
 +            stack.as_mut_ptr().add(stack.len()).cast(),
-+            libc::CLONE_VM | libc::CLONE_VFORK,
++            libc::CLONE_VFORK,
 +            (&raw mut start_with).cast(),
 +        )
 +    };
 +    anyhow::ensure!(child > 0, "cannot start a new monitor");
-+    HEIR.store(child, Ordering::Release);
 +    let started = sys::now();
 +    loop {
 +        if will.taken_on() {
@@ -2498,6 +2540,47 @@ index 00000000..71efaf90
 +#[cfg(test)]
 +mod tests {
 +    use super::*;
++
++    /// What the child finds: whether it was named before it began.
++    static NAMED: AtomicI32 = AtomicI32::new(-2);
++
++    extern "C" fn stays(_: *mut libc::c_void) -> libc::c_int {
++        NAMED.store(HEIR.load(Ordering::SeqCst), Ordering::SeqCst);
++        loop {
++            sys::sleep(1_000_000);
++        }
++    }
++
++    /// A keeper may be killed before it is told whom it started. The next one
++    /// knows all the same, and goes on only once that one is gone.
++    #[test]
++    fn a_monitor_that_was_started_is_known_at_once_and_gone_before_the_next() {
++        let mut stack = vec![0u128; 4096];
++        // SAFETY: the child runs on the stack until it is gone, which is before this ends, and makes calls of the kernel alone.
++        let child = unsafe {
++            start_heir(
++                stays,
++                stack.as_mut_ptr().add(stack.len()).cast(),
++                0,
++                null_mut(),
++            )
++        };
++        assert!(child > 0);
++        while NAMED.load(Ordering::SeqCst) == -2 {
++            std::thread::yield_now();
++        }
++        let (named, stayed) = (NAMED.load(Ordering::SeqCst), !sys::ended(child, false));
++        end_heir();
++        let gone = sys::ended(child, false);
++        // Whatever failed, none is left behind.
++        sys::kill(child);
++        sys::ended(child, true);
++        assert!(named >= 0, "it was named before its first instruction");
++        assert!(stayed, "it stays until it is ended");
++        assert!(gone, "it is gone as soon as that returns");
++        // One that is gone already, and reaped, is not waited for.
++        end_heir();
++    }
 +
 +    fn death(at_ms: u64) -> proto::Death {
 +        proto::Death {
@@ -3389,10 +3472,10 @@ index 00000000..079dabfd
 +}
 diff --git a/worker/vmm/src/lives/sys.rs b/worker/vmm/src/lives/sys.rs
 new file mode 100644
-index 00000000..981c8f66
+index 00000000..3e33edfd
 --- /dev/null
 +++ b/worker/vmm/src/lives/sys.rs
-@@ -0,0 +1,463 @@
+@@ -0,0 +1,471 @@
 +//! Calls of the kernel made without the C library: the keeper is asleep on the
 +//! thread-local storage of a thread that waits for it, and neither may write
 +//! the `errno` that they share.
@@ -3542,6 +3625,14 @@ index 00000000..981c8f66
 +        libc::SYS_kill,
 +        [pid as usize, libc::SIGKILL as usize, 0, 0, 0, 0],
 +    );
++}
++
++/// Kills the process that `pidfd` is of: whether there is one still.
++pub fn kill_by(pidfd: i32) -> bool {
++    call(
++        libc::SYS_pidfd_send_signal,
++        [pidfd as usize, libc::SIGKILL as usize, 0, 0, 0, 0],
++    ) == 0
 +}
 +
 +pub fn name(name: &std::ffi::CStr) {
@@ -4384,7 +4475,7 @@ index 98020fd0..34a43f1d 100644
      ports.insert(u64::from(layout::PCI_PORTS), 8, configuration);
      memory.insert(layout::ECAM, layout::ECAM_SIZE, ecam);
 diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
-index bfdd1f73..b64f9820 100644
+index bfdd1f73..ebc21a00 100644
 --- a/worker/vmm/src/vm/arch/x86_64/state.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/state.rs
 @@ -300,10 +300,30 @@ pub fn save_processor_as(
@@ -4432,6 +4523,31 @@ index bfdd1f73..b64f9820 100644
      Ok((
          saved::Processor {
              cpuid: cpuid.as_slice().iter().map(bytes).collect(),
+@@ -656,14 +671,16 @@ pub(super) fn nmi_cut_short(events: &mut kvm_vcpu_events) {
+     {
+         return;
+     }
+-    tracing::info!(
+-        exception_injected = events.exception.injected,
+-        exception_pending = events.exception.pending,
+-        nmi_injected = events.nmi.injected,
+-        nmi_pending = events.nmi.pending,
+-        nmi_masked = events.nmi.masked,
+-        "KVM gives an NMI as an exception of its vector, as a hypervisor under it tells one whose delivery was cut short: it is made the NMI injected"
+-    );
++    if !crate::lives::alloc::keeping() {
++        tracing::info!(
++            exception_injected = events.exception.injected,
++            exception_pending = events.exception.pending,
++            nmi_injected = events.nmi.injected,
++            nmi_pending = events.nmi.pending,
++            nmi_masked = events.nmi.masked,
++            "KVM gives an NMI as an exception of its vector, as a hypervisor under it tells one whose delivery was cut short: it is made the NMI injected"
++        );
++    }
+     events.exception = Default::default();
+     events.exception_has_payload = 0;
+     events.exception_payload = 0;
 diff --git a/worker/vmm/src/vm/hotplug.rs b/worker/vmm/src/vm/hotplug.rs
 index 02a47cea..18f5c6ef 100644
 --- a/worker/vmm/src/vm/hotplug.rs
