@@ -1,0 +1,84 @@
+# virtax main at f8aa223a, as it is, with the new tests
+
+$ cd sdk/typescript && bun test test/byte-order-mark.test.ts
+bun test v1.4.5 (a7733435c)
+
+test/byte-order-mark.test.ts:
+32 |   await client.machine.fs.write(machine, "/data/people.csv", marked);
+33 | 
+34 |   const text = await client.machine.fs.readText(machine, "/data/people.csv");
+35 |   await client.machine.fs.write(machine, "/data/people.csv", text);
+36 | 
+37 |   expect([...(await client.machine.fs.read(machine, "/data/people.csv"))]).toEqual([...marked]);
+                                                                                ^
+error: expect(received).toEqual(expected)
+
+@@ -1,5 +1,2 @@
+  [
+-   239,
+-   187,
+-   191,
+    110,
+
+- Expected  - 3
++ Received  + 0
+
+      at <anonymous> (/home/user/boxd-sh/virtax/sdk/typescript/test/byte-order-mark.test.ts:37:76)
+(fail) a file read as text and written back keeps its byte-order mark [76.76ms]
+62 |   const machine = await machineOn(client);
+63 | 
+64 |   const [plain, other] = await client.machine.fs.list(machine, "/data");
+65 |   await client.machine.fs.remove(machine, `/data/${other!.name}`);
+66 | 
+67 |   expect(removed).toEqual([[...other!.pathBytes]]);
+                       ^
+error: expect(received).toEqual(expected)
+
+@@ -8,5 +8,2 @@
+      47,
+-     239,
+-     187,
+-     191,
+      97,
+
+- Expected  - 3
++ Received  + 0
+
+      at <anonymous> (/home/user/boxd-sh/virtax/sdk/typescript/test/byte-order-mark.test.ts:67:19)
+(fail) a file removed by its listed name is that file, though the name begins with a byte-order mark [22.85ms]
+
+ 0 pass
+ 2 fail
+ 2 expect() calls
+Ran 2 tests across 1 file. [170.00ms]
+
+$ cd console/spa && bun test tests/file-words.test.ts
+bun test v1.4.5 (a7733435c)
+
+tests/file-words.test.ts:
+1 | import { expect, test } from "bun:test";
+2 | import { bytes, shown } from "../src/console/machines/file-words";
+3 | 
+4 | test("a path shown and read back is the same path, a byte-order mark in it included", () => {
+5 |   const path = new Uint8Array([...new TextEncoder().encode("/data/"), 0xef, 0xbb, 0xbf, ...new TextEncoder().encode("a.txt")]);
+6 |   expect([...bytes(shown(path))]).toEqual([...path]);
+                                      ^
+error: expect(received).toEqual(expected)
+
+@@ -7,5 +7,2 @@
+    47,
+-   239,
+-   187,
+-   191,
+    97,
+
+- Expected  - 3
++ Received  + 0
+
+      at <anonymous> (/home/user/boxd-sh/virtax/console/spa/tests/file-words.test.ts:6:35)
+(fail) a path shown and read back is the same path, a byte-order mark in it included [0.74ms]
+
+ 0 pass
+ 1 fail
+ 1 expect() calls
+Ran 1 test across 1 file. [111.00ms]
