@@ -1,6 +1,7 @@
 """Restore a disposable VM from Virtax memory and replay an acknowledged queue suffix."""
 
 import argparse
+import fcntl
 import json
 import os
 import signal
@@ -109,9 +110,11 @@ def client(observer, report):
             token
             and token == report.setdefault("token", token)
             and seen == status
-            and ledger == expected,
+            and (expected is None or ledger == expected),
             f"bad response at {key}",
         )
+
+        return ledger
 
     return request
 
@@ -189,6 +192,7 @@ def run(args, report):
         ),
         "wrong placement",
     )
+    journal.db.execute("CREATE TABLE attempts(prefix INTEGER)")
     journal.db.execute("CREATE TABLE recovery(context TEXT)")
     journal.db.execute("INSERT INTO recovery VALUES(?)", (json.dumps(report),))
     journal.db.commit()
@@ -200,20 +204,52 @@ def run(args, report):
         str(args.directory),
         "--resume",
     ]
-    result = subprocess.run(child + ["--interrupt"], timeout=90, check=False)
-    require(result.returncode == -signal.SIGKILL, "replayer did not crash")
+    faults = ["4", "5", "6", "publish", "append", "7"]
+    for step in faults:
+        result = subprocess.run(child + ["--interrupt", step], timeout=90, check=False)
+        require(result.returncode == -signal.SIGKILL, "replayer did not crash")
     subprocess.run(child, timeout=120, check=True)
     report.update(json.loads((args.directory / "completed.json").read_text()))
-    require(report["prefix"] == 4 and report["passed"], "wrong resume point")
+    require(
+        report["prefixes"] == [3, 4, 5, 6, 6, 6, 7] and report["passed"],
+        "wrong resume points",
+    )
+    report["interruptions"] = faults
+
+
+def checked_prefix(history, observed, phase):
+    require(phase in ("validating", "active"), "unknown phase")
+    require(
+        len(history) in ((6,) if phase == "validating" else (6, 7)),
+        "wrong journal length",
+    )
+    require(
+        history == [[i, i * 17] for i in range(1, len(history) + 1)],
+        "unexpected journal contents",
+    )
+    minimum = 3 if phase == "validating" else 6
+    require(
+        minimum <= len(observed) <= len(history)
+        and observed == history[: len(observed)],
+        "divergent replica",
+    )
+    return len(observed)
 
 
 def resume(args):
+    with (args.directory / "replay.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        replay(args)
+
+
+def replay(args):
+    def interrupt(step):
+        if args.interrupt == str(step):
+            os.kill(os.getpid(), signal.SIGKILL)
+
     journal = Journal(args.directory / "journal.sqlite")
-    require(
-        journal.db.execute("SELECT phase,epoch FROM state").fetchone()
-        == ("validating", 2),
-        "wrong phase",
-    )
+    phase, epoch = journal.db.execute("SELECT phase,epoch FROM state").fetchone()
+    require(epoch == 2, "wrong epoch")
     report = json.loads(
         journal.db.execute("SELECT context FROM recovery").fetchone()[0]
     )
@@ -223,24 +259,33 @@ def resume(args):
     history = journal.history()
 
     request = client(observer, report)
-    prefix = 3 if args.interrupt else 4
-    request(ip, 0, 0, "read", history[:prefix])
-    report["prefix"] = prefix
-    for i, value in history[3:]:
-        request(
-            ip,
-            i,
-            value,
-            "duplicate" if i <= prefix else "applied",
-            history[: max(i, prefix)],
-        )
-        if args.interrupt:
-            os.kill(os.getpid(), signal.SIGKILL)
-    request(ip, 6, 999, "conflict", history)
-    journal.transition("validating", 2)
-    journal.append(2, 7, 119)
-    request(ip, 7, 119, "applied", journal.history())
-    report.update(entries=journal.history(), passed=True)
+    prefix = checked_prefix(history, request(ip, 0, 0, "read", None), phase)
+    with journal.db:
+        journal.db.execute("INSERT INTO attempts VALUES(?)", (prefix,))
+    if phase == "validating":
+        for i, value in history[3:]:
+            request(
+                ip,
+                i,
+                value,
+                "duplicate" if i <= prefix else "applied",
+                history[: max(i, prefix)],
+            )
+            interrupt(i)
+        request(ip, 6, 999, "conflict", history)
+        require(info(report["source"])["phase"] == "stopped", "lost fence")
+        journal.transition("validating", 2)
+        interrupt("publish")
+    if len(history) == 6:
+        journal.append(2, 7, 119)
+        interrupt("append")
+    request(ip, 7, 119, "duplicate" if prefix == 7 else "applied", journal.history())
+    interrupt(7)
+    prefixes = [
+        row[0]
+        for row in journal.db.execute("SELECT prefix FROM attempts ORDER BY rowid")
+    ]
+    report.update(entries=journal.history(), passed=True, prefixes=prefixes)
     (args.directory / "completed.json").write_text(json.dumps(report))
 
 
@@ -250,7 +295,9 @@ if __name__ == "__main__":
     parser.add_argument("--source")
     parser.add_argument("--target")
     parser.add_argument("--resume", action="store_true")
-    parser.add_argument("--interrupt", action="store_true")
+    parser.add_argument(
+        "--interrupt", choices=["4", "5", "6", "7", "publish", "append"]
+    )
     args = parser.parse_args()
     if args.resume:
         resume(args)

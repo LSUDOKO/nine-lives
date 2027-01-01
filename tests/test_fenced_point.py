@@ -38,3 +38,15 @@ class Fencing(unittest.TestCase):
             with self.assertRaises(error):
                 restore(self.j, "vm", "disk", "point", "other", "net")
         made.assert_called_once()
+
+    def test_prefix(self):
+        from experiments.fenced_point import checked_prefix
+
+        rows = [[i, 17 * i] for i in range(1, 8)]
+        for end in range(3, 7):
+            self.assertEqual(checked_prefix(rows[:6], rows[:end], "validating"), end)
+        for observed in [rows[:2], rows, rows[:3] + [[4, 19]], rows[1:]]:
+            with self.assertRaises(RuntimeError):
+                checked_prefix(rows[:6], observed, "validating")
+        with self.assertRaises(RuntimeError):
+            checked_prefix(rows, rows[:5], "active")
