@@ -35,6 +35,8 @@ On a second [Virtax](https://virtax.dev) machine I retried payment 9 for 153 cen
 
 Nine Lives replaces a running VM’s monitor on the same server. A keeper holds its memory and open descriptors while a compatible monitor takes over. The guest can keep its boot, connections and running work. The application still needs durable payment IDs for retries. The standard build requires a surviving host, keeper and backing services.
 
+**What if the keeper dies too?** In an [experimental two-keeper build](evidence/2027-01-01-resilience), I froze the monitor so it could not replace a dead keeper. Killing either keeper and then the monitor preserved the guest in **100 of 100 trials**. Killing both keepers and the monitor stopped it. [Replay the results and the heavy-load tests](evidence/2027-01-01-resilience/README.md#audit-the-runs).
+
 **What does a busy client see?** In a [two-VM KVM trial](evidence/2026-12-29-load), one TCP connection carried 5,792 timed requests through 30 crashes and 30 planned replacements while the server hashed data and completed 21,380 synced disk writes with readback. During planned replacements, the slowest request took 433 ms with demand paging and 211 ms with two experimental background workers. Even with those workers, every replacement window had a request above 100 ms. Check your application's timeout before scheduling an update.
 
 **[Rehearse a live update](#rehearse-a-live-update)** · [See a transfer cross the switch](docs/transactions.md) · [Roll out to one guest first](#a-new-build-of-the-monitor-with-no-draining)
