@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Records real sessions on this server, one asciicast v2 file each.
 
-    sudo -E prove/record FOLDER [--stock] [--new FILE]
+    sudo -E prove/record FOLDER [--stock] [--new FILE] [--many N]
 
 A shell is given the words at the pace of a person who types; everything else in a
-file is what the programs said, when they said it.
+file is what the programs said, when they said it. --many records one session alone:
+what the server is, and everything of virtax killed under N machines.
 """
 import argparse, fcntl, json, os, pty, random, re, select, struct, subprocess, sys, termios, time
 from pathlib import Path
@@ -64,7 +65,7 @@ class Session:
             got += self.read(0.1)
         return got
 
-    def run(self, words, wait=True, after=1.2, between=False, line="answers in order"):
+    def run(self, words, wait=True, after=1.2, between=False, line="answers in order", patience=90):
         """`between` two lines of what runs beside it: a person's words and its own would be mixed."""
         until = time.monotonic() + (4 if between else 0)
         while time.monotonic() < until and line not in self.read(0.05):
@@ -74,7 +75,7 @@ class Session:
             self.read(min(random.uniform(0.025, 0.09), 1.4 / len(words)))
         self.read(0.15 if between else 0.35)
         os.write(self.end, b"\n")
-        got = self.until_prompt() if wait else ""
+        got = self.until_prompt(patience) if wait else ""
         self.read(after)
         return got
 
@@ -91,9 +92,16 @@ def main():
     ask.add_argument("folder", type=Path)
     ask.add_argument("--stock", action="store_true")
     ask.add_argument("--new", type=Path)
+    ask.add_argument("--many", type=int)
     given = ask.parse_args()
     given.folder.mkdir(parents=True, exist_ok=True)
     random.seed(9)
+    if given.many:
+        one = Session(given.folder / "many.cast", "everything of virtax killed under many machines")
+        one.run("lscpu | grep -E '^(Model name|CPU\\(s\\)|Hypervisor)'; free -g | head -n 2", after=2)
+        one.run("systemd-detect-virt --vm", after=2)
+        one.run(f"prove/many --machines {given.many} --rounds 3 --all-of-virtax --out /tmp/many.json 2> /dev/null", after=4, patience=1200)
+        return one.close()
     machine, monitor, asks, at, network = pair("web")
     short = machine[:8]
     # A script by a short name is what a person would have here.

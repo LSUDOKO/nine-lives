@@ -1,0 +1,211 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" "${guard[@]}" python3 prove/kills --kills '60' --target 'storage' --every '1.5'  --out kills.json
+│ Waiting for the disk dsk_61a267365c52f08ad558…
+│ Waiting for the disk dsk_bb02d9e3dd7482f93bd1…
+│ Creating machine mch_06ec032a9ba3bcacd5dd
+│ Creating machine mch_7d9577ddf8f088057858
+machine mch_06ec032a9ba3bcacd5dd at 10.64.0.2, monitor 7446, lives {'machine': 'mch_06ec032a9ba3bcacd5dd', 'monitor': 7446, 'keeper': 7529, 'life': 1, 'deaths': []}
+waiting for client greeting and clock samples
+storage trial 1/60: selecting service
+storage trial 1: restarting service
+storage trial 1: {'t_ms': 3016.8, 'target': 'storage', 'pid': 7446, 'storage_pid': 6645, 'replacement_pid': 7669, 'survived': True, 'standstill_ms': 15.256, 'failed': 0, 'life': 2, 'descriptors': 72, 'rss_kib': 1628}
+storage trial 2/60: selecting service
+storage trial 2: restarting service
+storage trial 2: {'t_ms': 4949.0, 'target': 'storage', 'pid': 7611, 'storage_pid': 7669, 'replacement_pid': 7817, 'survived': True, 'standstill_ms': 21.022, 'failed': 0, 'life': 3, 'descriptors': 72, 'rss_kib': 1592}
+storage trial 3/60: selecting service
+storage trial 3: restarting service
+storage trial 3: {'t_ms': 6275.1, 'target': 'storage', 'pid': 7773, 'storage_pid': 7817, 'replacement_pid': 7967, 'survived': True, 'standstill_ms': 10.337, 'failed': 0, 'life': 4, 'descriptors': 73, 'rss_kib': 1636}
+storage trial 4/60: selecting service
+storage trial 4: restarting service
+storage trial 4: {'t_ms': 6894.6, 'target': 'storage', 'pid': 7921, 'storage_pid': 7967, 'replacement_pid': 8101, 'survived': True, 'standstill_ms': 13.6, 'failed': 0, 'life': 5, 'descriptors': 72, 'rss_kib': 1632}
+storage trial 5/60: selecting service
+storage trial 5: restarting service
+storage trial 5: {'t_ms': 9576.6, 'target': 'storage', 'pid': 8072, 'storage_pid': 8101, 'replacement_pid': 8244, 'survived': True, 'standstill_ms': 21.562, 'failed': 0, 'life': 6, 'descriptors': 72, 'rss_kib': 1592}
+storage trial 6/60: selecting service
+storage trial 6: restarting service
+storage trial 6: {'t_ms': 10147.7, 'target': 'storage', 'pid': 8204, 'storage_pid': 8244, 'replacement_pid': 8319, 'survived': True, 'standstill_ms': 17.275, 'failed': 0, 'life': 7, 'descriptors': 71, 'rss_kib': 1512}
+storage trial 7/60: selecting service
+storage trial 7: restarting service
+storage trial 7: {'t_ms': 11748.1, 'target': 'storage', 'pid': 8293, 'storage_pid': 8319, 'replacement_pid': 8450, 'survived': True, 'standstill_ms': 21.511, 'failed': 0, 'life': 8, 'descriptors': 72, 'rss_kib': 1600}
+storage trial 8/60: selecting service
+storage trial 8: restarting service
+storage trial 8: {'t_ms': 14527.4, 'target': 'storage', 'pid': 8422, 'storage_pid': 8450, 'replacement_pid': 8584, 'survived': True, 'standstill_ms': 16.687, 'failed': 0, 'life': 9, 'descriptors': 72, 'rss_kib': 1596}
+storage trial 9/60: selecting service
+storage trial 9: restarting service
+storage trial 9: {'t_ms': 14955.5, 'target': 'storage', 'pid': 8553, 'storage_pid': 8584, 'replacement_pid': 8669, 'survived': True, 'standstill_ms': 16.633, 'failed': 0, 'life': 10, 'descriptors': 71, 'rss_kib': 1524}
+storage trial 10/60: selecting service
+storage trial 10: restarting service
+storage trial 10: {'t_ms': 16701.8, 'target': 'storage', 'pid': 8634, 'storage_pid': 8669, 'replacement_pid': 8808, 'survived': True, 'standstill_ms': 12.61, 'failed': 0, 'life': 11, 'descriptors': 72, 'rss_kib': 1576}
+storage trial 11/60: selecting service
+storage trial 11: restarting service
+storage trial 11: {'t_ms': 18745.5, 'target': 'storage', 'pid': 8777, 'storage_pid': 8808, 'replacement_pid': 8944, 'survived': True, 'standstill_ms': 18.719, 'failed': 0, 'life': 12, 'descriptors': 73, 'rss_kib': 1628}
+storage trial 12/60: selecting service
+storage trial 12: restarting service
+storage trial 12: {'t_ms': 19181.3, 'target': 'storage', 'pid': 8911, 'storage_pid': 8944, 'replacement_pid': 9019, 'survived': True, 'standstill_ms': 9.73, 'failed': 0, 'life': 13, 'descriptors': 71, 'rss_kib': 1520}
+storage trial 13/60: selecting service
+storage trial 13: restarting service
+storage trial 13: {'t_ms': 20397.7, 'target': 'storage', 'pid': 8993, 'storage_pid': 9019, 'replacement_pid': 9155, 'survived': True, 'standstill_ms': 17.707, 'failed': 0, 'life': 14, 'descriptors': 72, 'rss_kib': 1580}
+storage trial 14/60: selecting service
+storage trial 14: restarting service
+storage trial 14: {'t_ms': 22823.2, 'target': 'storage', 'pid': 9122, 'storage_pid': 9155, 'replacement_pid': 9296, 'survived': True, 'standstill_ms': 20.637, 'failed': 0, 'life': 15, 'descriptors': 72, 'rss_kib': 1616}
+storage trial 15/60: selecting service
+storage trial 15: restarting service
+storage trial 15: {'t_ms': 24610.2, 'target': 'storage', 'pid': 9258, 'storage_pid': 9296, 'replacement_pid': 9443, 'survived': True, 'standstill_ms': 14.817, 'failed': 0, 'life': 16, 'descriptors': 72, 'rss_kib': 1572}
+storage trial 16/60: selecting service
+storage trial 16: restarting service
+storage trial 16: {'t_ms': 27443.4, 'target': 'storage', 'pid': 9399, 'storage_pid': 9443, 'replacement_pid': 9578, 'survived': True, 'standstill_ms': 18.96, 'failed': 0, 'life': 17, 'descriptors': 72, 'rss_kib': 1584}
+storage trial 17/60: selecting service
+storage trial 17: restarting service
+storage trial 17: {'t_ms': 28116.1, 'target': 'storage', 'pid': 9547, 'storage_pid': 9578, 'replacement_pid': 9712, 'survived': True, 'standstill_ms': 17.937, 'failed': 0, 'life': 18, 'descriptors': 72, 'rss_kib': 1564}
+storage trial 18/60: selecting service
+storage trial 18: restarting service
+storage trial 18: {'t_ms': 28909.9, 'target': 'storage', 'pid': 9687, 'storage_pid': 9712, 'replacement_pid': 9845, 'survived': True, 'standstill_ms': 23.124, 'failed': 0, 'life': 19, 'descriptors': 72, 'rss_kib': 1572}
+storage trial 19/60: selecting service
+storage trial 19: restarting service
+storage trial 19: {'t_ms': 29445.7, 'target': 'storage', 'pid': 9815, 'storage_pid': 9845, 'replacement_pid': 9923, 'survived': True, 'standstill_ms': 15.339, 'failed': 0, 'life': 20, 'descriptors': 71, 'rss_kib': 1536}
+storage trial 20/60: selecting service
+storage trial 20: restarting service
+storage trial 20: {'t_ms': 31043.4, 'target': 'storage', 'pid': 9896, 'storage_pid': 9923, 'replacement_pid': 10057, 'survived': True, 'standstill_ms': 18.052, 'failed': 0, 'life': 21, 'descriptors': 72, 'rss_kib': 1584}
+storage trial 21/60: selecting service
+storage trial 21: restarting service
+storage trial 21: {'t_ms': 34009.3, 'target': 'storage', 'pid': 10026, 'storage_pid': 10057, 'replacement_pid': 10190, 'survived': True, 'standstill_ms': 19.922, 'failed': 0, 'life': 22, 'descriptors': 72, 'rss_kib': 1584}
+storage trial 22/60: selecting service
+storage trial 22: restarting service
+storage trial 22: {'t_ms': 35979.4, 'target': 'storage', 'pid': 10159, 'storage_pid': 10190, 'replacement_pid': 10323, 'survived': True, 'standstill_ms': 14.213, 'failed': 0, 'life': 23, 'descriptors': 72, 'rss_kib': 1612}
+storage trial 23/60: selecting service
+storage trial 23: restarting service
+storage trial 23: {'t_ms': 38384.3, 'target': 'storage', 'pid': 10295, 'storage_pid': 10323, 'replacement_pid': 10459, 'survived': True, 'standstill_ms': 16.115, 'failed': 0, 'life': 24, 'descriptors': 72, 'rss_kib': 1568}
+storage trial 24/60: selecting service
+storage trial 24: restarting service
+storage trial 24: {'t_ms': 39849.7, 'target': 'storage', 'pid': 10426, 'storage_pid': 10459, 'replacement_pid': 10598, 'survived': True, 'standstill_ms': 14.089, 'failed': 0, 'life': 25, 'descriptors': 72, 'rss_kib': 1608}
+storage trial 25/60: selecting service
+storage trial 25: restarting service
+storage trial 25: {'t_ms': 42514.5, 'target': 'storage', 'pid': 10562, 'storage_pid': 10598, 'replacement_pid': 10737, 'survived': True, 'standstill_ms': 18.694, 'failed': 0, 'life': 26, 'descriptors': 72, 'rss_kib': 1584}
+storage trial 26/60: selecting service
+storage trial 26: restarting service
+storage trial 26: {'t_ms': 43135.6, 'target': 'storage', 'pid': 10702, 'storage_pid': 10737, 'replacement_pid': 10814, 'survived': True, 'standstill_ms': 16.629, 'failed': 0, 'life': 27, 'descriptors': 71, 'rss_kib': 1500}
+storage trial 27/60: selecting service
+storage trial 27: restarting service
+storage trial 27: {'t_ms': 44092.7, 'target': 'storage', 'pid': 10788, 'storage_pid': 10814, 'replacement_pid': 10949, 'survived': True, 'standstill_ms': 11.432, 'failed': 0, 'life': 28, 'descriptors': 72, 'rss_kib': 1608}
+storage trial 28/60: selecting service
+storage trial 28: restarting service
+storage trial 28: {'t_ms': 46312.5, 'target': 'storage', 'pid': 10915, 'storage_pid': 10949, 'replacement_pid': 11091, 'survived': True, 'standstill_ms': 16.362, 'failed': 0, 'life': 29, 'descriptors': 72, 'rss_kib': 1576}
+storage trial 29/60: selecting service
+storage trial 29: restarting service
+storage trial 29: {'t_ms': 49032.8, 'target': 'storage', 'pid': 11051, 'storage_pid': 11091, 'replacement_pid': 11226, 'survived': True, 'standstill_ms': 17.683, 'failed': 0, 'life': 30, 'descriptors': 72, 'rss_kib': 1564}
+storage trial 30/60: selecting service
+storage trial 30: restarting service
+storage trial 30: {'t_ms': 50500.5, 'target': 'storage', 'pid': 11195, 'storage_pid': 11226, 'replacement_pid': 11365, 'survived': True, 'standstill_ms': 14.171, 'failed': 0, 'life': 31, 'descriptors': 72, 'rss_kib': 1576}
+storage trial 31/60: selecting service
+storage trial 31: restarting service
+storage trial 31: {'t_ms': 51189.4, 'target': 'storage', 'pid': 11328, 'storage_pid': 11365, 'replacement_pid': 11441, 'survived': True, 'standstill_ms': 13.913, 'failed': 0, 'life': 32, 'descriptors': 71, 'rss_kib': 1520}
+storage trial 32/60: selecting service
+storage trial 32: restarting service
+storage trial 32: {'t_ms': 52075.3, 'target': 'storage', 'pid': 11415, 'storage_pid': 11441, 'replacement_pid': 11574, 'survived': True, 'standstill_ms': 13.979, 'failed': 0, 'life': 33, 'descriptors': 72, 'rss_kib': 1608}
+storage trial 33/60: selecting service
+storage trial 33: restarting service
+storage trial 33: {'t_ms': 52914.4, 'target': 'storage', 'pid': 11542, 'storage_pid': 11574, 'replacement_pid': 11714, 'survived': True, 'standstill_ms': 19.773, 'failed': 0, 'life': 34, 'descriptors': 72, 'rss_kib': 1572}
+storage trial 34/60: selecting service
+storage trial 34: restarting service
+storage trial 34: {'t_ms': 54188.1, 'target': 'storage', 'pid': 11676, 'storage_pid': 11714, 'replacement_pid': 11843, 'survived': True, 'standstill_ms': 12.894, 'failed': 0, 'life': 35, 'descriptors': 72, 'rss_kib': 1576}
+storage trial 35/60: selecting service
+storage trial 35: restarting service
+storage trial 35: {'t_ms': 56705.4, 'target': 'storage', 'pid': 11816, 'storage_pid': 11843, 'replacement_pid': 11974, 'survived': True, 'standstill_ms': 15.863, 'failed': 0, 'life': 36, 'descriptors': 72, 'rss_kib': 1584}
+storage trial 36/60: selecting service
+storage trial 36: restarting service
+storage trial 36: {'t_ms': 57391.7, 'target': 'storage', 'pid': 11949, 'storage_pid': 11974, 'replacement_pid': 12108, 'survived': True, 'standstill_ms': 16.296, 'failed': 0, 'life': 37, 'descriptors': 72, 'rss_kib': 1568}
+storage trial 37/60: selecting service
+storage trial 37: restarting service
+storage trial 37: {'t_ms': 60241.6, 'target': 'storage', 'pid': 12077, 'storage_pid': 12108, 'replacement_pid': 12243, 'survived': True, 'standstill_ms': 14.942, 'failed': 0, 'life': 38, 'descriptors': 72, 'rss_kib': 1552}
+storage trial 38/60: selecting service
+storage trial 38: restarting service
+storage trial 38: {'t_ms': 63075.2, 'target': 'storage', 'pid': 12212, 'storage_pid': 12243, 'replacement_pid': 12381, 'survived': True, 'standstill_ms': 18.476, 'failed': 0, 'life': 39, 'descriptors': 72, 'rss_kib': 1572}
+storage trial 39/60: selecting service
+storage trial 39: restarting service
+storage trial 39: {'t_ms': 63548.8, 'target': 'storage', 'pid': 12347, 'storage_pid': 12381, 'replacement_pid': 12457, 'survived': True, 'standstill_ms': 14.954, 'failed': 0, 'life': 40, 'descriptors': 71, 'rss_kib': 1528}
+storage trial 40/60: selecting service
+storage trial 40: restarting service
+storage trial 40: {'t_ms': 64763.1, 'target': 'storage', 'pid': 12431, 'storage_pid': 12457, 'replacement_pid': 12590, 'survived': True, 'standstill_ms': 16.463, 'failed': 0, 'life': 41, 'descriptors': 72, 'rss_kib': 1572}
+storage trial 41/60: selecting service
+storage trial 41: restarting service
+storage trial 41: {'t_ms': 66438.7, 'target': 'storage', 'pid': 12560, 'storage_pid': 12590, 'replacement_pid': 12727, 'survived': True, 'standstill_ms': 19.29, 'failed': 0, 'life': 42, 'descriptors': 72, 'rss_kib': 1576}
+storage trial 42/60: selecting service
+storage trial 42: restarting service
+storage trial 42: {'t_ms': 66821.8, 'target': 'storage', 'pid': 12693, 'storage_pid': 12727, 'replacement_pid': 12803, 'survived': True, 'standstill_ms': 12.171, 'failed': 0, 'life': 43, 'descriptors': 71, 'rss_kib': 1496}
+storage trial 43/60: selecting service
+storage trial 43: restarting service
+storage trial 43: {'t_ms': 68172.8, 'target': 'storage', 'pid': 12777, 'storage_pid': 12803, 'replacement_pid': 12937, 'survived': True, 'standstill_ms': 21.729, 'failed': 0, 'life': 44, 'descriptors': 72, 'rss_kib': 1572}
+storage trial 44/60: selecting service
+storage trial 44: restarting service
+storage trial 44: {'t_ms': 71092.8, 'target': 'storage', 'pid': 12906, 'storage_pid': 12937, 'replacement_pid': 13079, 'survived': True, 'standstill_ms': 16.677, 'failed': 0, 'life': 45, 'descriptors': 72, 'rss_kib': 1580}
+storage trial 45/60: selecting service
+storage trial 45: restarting service
+storage trial 45: {'t_ms': 71851.8, 'target': 'storage', 'pid': 13041, 'storage_pid': 13079, 'replacement_pid': 13155, 'survived': True, 'standstill_ms': 16.726, 'failed': 0, 'life': 46, 'descriptors': 71, 'rss_kib': 1524}
+storage trial 46/60: selecting service
+storage trial 46: restarting service
+storage trial 46: {'t_ms': 73725.2, 'target': 'storage', 'pid': 13129, 'storage_pid': 13155, 'replacement_pid': 13285, 'survived': True, 'standstill_ms': 17.502, 'failed': 0, 'life': 47, 'descriptors': 72, 'rss_kib': 1564}
+storage trial 47/60: selecting service
+storage trial 47: restarting service
+storage trial 47: {'t_ms': 74168.4, 'target': 'storage', 'pid': 13260, 'storage_pid': 13285, 'replacement_pid': 13363, 'survived': True, 'standstill_ms': 15.403, 'failed': 0, 'life': 48, 'descriptors': 71, 'rss_kib': 1548}
+storage trial 48/60: selecting service
+storage trial 48: restarting service
+storage trial 48: {'t_ms': 75984.4, 'target': 'storage', 'pid': 13336, 'storage_pid': 13363, 'replacement_pid': 13497, 'survived': True, 'standstill_ms': 17.767, 'failed': 0, 'life': 49, 'descriptors': 72, 'rss_kib': 1580}
+storage trial 49/60: selecting service
+storage trial 49: restarting service
+storage trial 49: {'t_ms': 78993.0, 'target': 'storage', 'pid': 13464, 'storage_pid': 13497, 'replacement_pid': 13628, 'survived': True, 'standstill_ms': 19.143, 'failed': 0, 'life': 50, 'descriptors': 72, 'rss_kib': 1580}
+storage trial 50/60: selecting service
+storage trial 50: restarting service
+storage trial 50: {'t_ms': 79696.8, 'target': 'storage', 'pid': 13601, 'storage_pid': 13628, 'replacement_pid': 13760, 'survived': True, 'standstill_ms': 14.29, 'failed': 0, 'life': 51, 'descriptors': 72, 'rss_kib': 1608}
+storage trial 51/60: selecting service
+storage trial 51: restarting service
+storage trial 51: {'t_ms': 79804.3, 'target': 'storage', 'pid': 13734, 'storage_pid': 13760, 'replacement_pid': 13835, 'survived': True, 'standstill_ms': 11.699, 'failed': 0, 'life': 52, 'descriptors': 71, 'rss_kib': 1508}
+storage trial 52/60: selecting service
+storage trial 52: restarting service
+storage trial 52: {'t_ms': 80130.4, 'target': 'storage', 'pid': 13809, 'storage_pid': 13835, 'replacement_pid': 13911, 'survived': True, 'standstill_ms': 13.837, 'failed': 0, 'life': 53, 'descriptors': 71, 'rss_kib': 1508}
+storage trial 53/60: selecting service
+storage trial 53: restarting service
+storage trial 53: {'t_ms': 81828.7, 'target': 'storage', 'pid': 13885, 'storage_pid': 13911, 'replacement_pid': 14047, 'survived': True, 'standstill_ms': 16.451, 'failed': 0, 'life': 54, 'descriptors': 72, 'rss_kib': 1600}
+storage trial 54/60: selecting service
+storage trial 54: restarting service
+storage trial 54: {'t_ms': 82187.5, 'target': 'storage', 'pid': 14012, 'storage_pid': 14047, 'replacement_pid': 14123, 'survived': True, 'standstill_ms': 12.148, 'failed': 0, 'life': 55, 'descriptors': 71, 'rss_kib': 1496}
+storage trial 55/60: selecting service
+storage trial 55: restarting service
+storage trial 55: {'t_ms': 82514.5, 'target': 'storage', 'pid': 14097, 'storage_pid': 14123, 'replacement_pid': 14199, 'survived': True, 'standstill_ms': 11.39, 'failed': 0, 'life': 56, 'descriptors': 71, 'rss_kib': 1524}
+storage trial 56/60: selecting service
+storage trial 56: restarting service
+storage trial 56: {'t_ms': 84079.7, 'target': 'storage', 'pid': 14173, 'storage_pid': 14199, 'replacement_pid': 14328, 'survived': True, 'standstill_ms': 23.167, 'failed': 0, 'life': 57, 'descriptors': 72, 'rss_kib': 1576}
+storage trial 57/60: selecting service
+storage trial 57: restarting service
+storage trial 57: {'t_ms': 86932.0, 'target': 'storage', 'pid': 14301, 'storage_pid': 14328, 'replacement_pid': 14471, 'survived': True, 'standstill_ms': 16.707, 'failed': 0, 'life': 58, 'descriptors': 72, 'rss_kib': 1568}
+storage trial 58/60: selecting service
+storage trial 58: restarting service
+storage trial 58: {'t_ms': 88730.0, 'target': 'storage', 'pid': 14431, 'storage_pid': 14471, 'replacement_pid': 14602, 'survived': True, 'standstill_ms': 13.831, 'failed': 0, 'life': 59, 'descriptors': 72, 'rss_kib': 1596}
+storage trial 59/60: selecting service
+storage trial 59: restarting service
+storage trial 59: {'t_ms': 90015.4, 'target': 'storage', 'pid': 14576, 'storage_pid': 14602, 'replacement_pid': 14743, 'survived': True, 'standstill_ms': 17.991, 'failed': 0, 'life': 60, 'descriptors': 72, 'rss_kib': 1584}
+storage trial 60/60: selecting service
+storage trial 60: restarting service
+storage trial 60: {'t_ms': 92478.2, 'target': 'storage', 'pid': 14703, 'storage_pid': 14743, 'replacement_pid': 14887, 'survived': True, 'standstill_ms': 12.786, 'failed': 0, 'life': 61, 'descriptors': 72, 'rss_kib': 1580}
+collecting final client response
+{"kills": 60, "survived": 60, "standstill_ms": {"p50": 16.463, "p99": 23.167, "max": 23.167}, "waited_ms": {"p50": 37.62, "p99": 58.04, "max": 58.04}, "disk_ms": {"p50": 591.985, "p99": 1087.609, "max": 1087.609}}
+34701 questions, the slowest took 58.04 ms; 4567000 steps counted; {'writes': 27869, 'reads': 27869, 'wrong': 0, 'errors': []}; its phase is running; broken: None
+life 2: 72 descriptors, 1628 KiB of its own, stood still for 15.256 ms
+life 8: 72 descriptors, 1600 KiB of its own, stood still for 21.511 ms
+life 14: 72 descriptors, 1580 KiB of its own, stood still for 17.707 ms
+life 20: 71 descriptors, 1536 KiB of its own, stood still for 15.339 ms
+life 26: 72 descriptors, 1584 KiB of its own, stood still for 18.694 ms
+life 32: 71 descriptors, 1520 KiB of its own, stood still for 13.913 ms
+life 38: 72 descriptors, 1552 KiB of its own, stood still for 14.942 ms
+life 44: 72 descriptors, 1572 KiB of its own, stood still for 21.729 ms
+life 50: 72 descriptors, 1580 KiB of its own, stood still for 19.143 ms
+life 56: 71 descriptors, 1524 KiB of its own, stood still for 11.39 ms
+ ok  a later life has no more descriptors than an earlier one
+ ok  every kill was survived
+ ok  no other user may write the file that says its lives
+ ok  no monitor hung
+ ok  the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+ ok  its disk went on after the last kill
+ ok  the same boot
+ ok  the count in its memory is right
+ ok  every block of its disk read back as written

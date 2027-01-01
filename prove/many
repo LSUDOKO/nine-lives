@@ -112,7 +112,8 @@ def main():
         still = [(said["deaths"][-1]["at_ns"] - at) / 1e6 + said["deaths"][-1]["standstill_us"] / 1000 for said in now.values()]
         rounds.append(dict(round=number, machines=len(before), went_on=len(now), kill_took_ms=round(took, 3), gone_on_ms=[round(one, 3) for one in sorted(still)],
                            standstill_ms=sorted(said["deaths"][-1]["standstill_us"] / 1000 for said in now.values())))
-        print(f"round {number}: {len(now)} of {len(everyone)} went on, {spread(still)} ms after the first kill; the kills took {took:.1f} ms", flush=True)
+        ms = spread(still) or dict(p50=0, max=0)
+        print(f"round {number}: {len(now)} of {len(everyone)} went on, half within {ms["p50"]:.1f} ms of the first kill and the last after {ms["max"]:.1f} ms; the kills took {took:.1f} ms", flush=True)
         if len(now) < len(everyone):
             break
         if given.all_of_virtax:

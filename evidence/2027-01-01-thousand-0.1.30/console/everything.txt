@@ -1,0 +1,81 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/everything
+│ Waiting for the disk dsk_5d6cb43919bc578c30aa…
+│ Waiting for the disk dsk_d683616f653588b203a2…
+│ Creating machine mch_7eca521af8deb6cfb432
+│ Creating machine mch_528e1cfb11f919a2c146
+{"round": 1, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 0.752, "machines": {"the one that answers": {"life": 2, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 30.345}, "the one that asks": {"life": 2, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 20.424}}}
+virtax is back after 5.3 s; the machines are ['running', 'running']
+{"round": 2, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 1.166, "machines": {"the one that answers": {"life": 3, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 31.822}, "the one that asks": {"life": 3, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 16.885}}}
+virtax is back after 5.5 s; the machines are ['running', 'running']
+{"round": 3, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 1.674, "machines": {"the one that answers": {"life": 4, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 22.919}, "the one that asks": {"life": 4, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 27.154}}}
+virtax is back after 6.5 s; the machines are ['running', 'running']
+{"round": 4, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 0.776, "machines": {"the one that answers": {"life": 5, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 30.37}, "the one that asks": {"life": 5, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 21.1}}}
+virtax is back after 7.5 s; the machines are ['running', 'running']
+{"round": 5, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 0.747, "machines": {"the one that answers": {"life": 6, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 23.873}, "the one that asks": {"life": 6, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 18.295}}}
+virtax is back after 9.5 s; the machines are ['running', 'running']
+{"round": 6, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 0.697, "machines": {"the one that answers": {"life": 7, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 23.393}, "the one that asks": {"life": 7, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 37.072}}}
+virtax is back after 13.6 s; the machines are ['running', 'running']
+{"round": 7, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 1.31, "machines": {"the one that answers": {"life": 8, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 28.491}, "the one that asks": {"life": 8, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 22.135}}}
+virtax is back after 17.6 s; the machines are ['running', 'running']
+{"round": 8, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 1.563, "machines": {"the one that answers": {"life": 9, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 24.202}, "the one that asks": {"life": 9, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 24.168}}}
+virtax is back after 23.6 s; the machines are ['running', 'running']
+{"round": 9, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 1.149, "machines": {"the one that answers": {"life": 10, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 22.093}, "the one that asks": {"life": 10, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 21.473}}}
+virtax is back after 32.7 s; the machines are ['running', 'running']
+{"round": 10, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 5.152, "machines": {"the one that answers": {"life": 11, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 21.266}, "the one that asks": {"life": 11, "group": ["/system.slice/virtax-worker.service", "/system.slice/virtax-worker.service"], "standstill_ms": 20.022}}}
+virtax is back after 44.8 s; the machines are ['running', 'running']
+{
+ "at": "2027-01-01T12:48:33Z",
+ "kernel": "7.0.0-1024-azure",
+ "checks": {
+  "every round killed the worker and the storage server (one program), the control node, and both machines' monitors and keepers": true,
+  "both machines went on each time": true,
+  "what goes on is in the control group that the machine was in": true,
+  "systemd limits that group as before": true,
+  "virtax came back each time, had both machines running and reached into them": true,
+  "the one TCP connection held, no answer lost, repeated or out of order": true,
+  "the same boot": true,
+  "the count in its memory is right": true,
+  "every block of its disk read back as written": true
+ },
+ "groups_made_again": 0,
+ "asked": 96489,
+ "broken": null,
+ "slowest_ms": 50.01,
+ "disk": {
+  "writes": 18363,
+  "reads": 18363,
+  "wrong": 0,
+  "errors": []
+ },
+ "standstill_ms": [
+  16.885,
+  18.295,
+  20.022,
+  20.424,
+  21.1,
+  21.266,
+  21.473,
+  22.093,
+  22.135,
+  22.919,
+  23.393,
+  23.873,
+  24.168,
+  24.202,
+  27.154,
+  28.491,
+  30.345,
+  30.37,
+  31.822,
+  37.072
+ ]
+}
+ok   every round killed the worker and the storage server (one program), the control node, and both machines' monitors and keepers
+ok   both machines went on each time
+ok   what goes on is in the control group that the machine was in
+ok   systemd limits that group as before
+ok   virtax came back each time, had both machines running and reached into them
+ok   the one TCP connection held, no answer lost, repeated or out of order
+ok   the same boot
+ok   the count in its memory is right
+ok   every block of its disk read back as written

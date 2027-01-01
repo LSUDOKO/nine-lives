@@ -1,0 +1,35 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" "${guard[@]}" python3 prove/kills --kills '1000' --target 'monitor' --every '0.4' --cpus 4 --memory 4G --fill 1536 --out kills.json
+│ Waiting for the disk dsk_7aad21183eb7003bb0c8…
+│ Waiting for the disk dsk_56c006c54d811d2bcb4d…
+│ Creating machine mch_bed860bdbc824193357b
+│ Creating machine mch_6165fa94014be2dae285
+machine mch_bed860bdbc824193357b at 10.64.0.2, monitor 7209, lives {'machine': 'mch_bed860bdbc824193357b', 'monitor': 7209, 'keeper': 7294, 'life': 1, 'deaths': []}
+1536+0 records in
+1536+0 records out
+1610612736 bytes (1.5GB) copied, 6.901192 seconds, 222.6MB/s
+waiting for client greeting and clock samples
+collecting final client response
+{"kills": 1000, "survived": 1000, "standstill_ms": {"p50": 14.734, "p99": 37.181, "max": 112.052}, "waited_ms": {"p50": 25.71, "p99": 61.68, "max": 120.67}, "disk_ms": {"p50": 19.292, "p99": 61.599, "max": 117.533}}
+161280 questions, the slowest took 120.67 ms; 19783500 steps counted; {'writes': 164955, 'reads': 164954, 'wrong': 0, 'errors': []}; its phase is running; broken: None
+life 2: 92 descriptors, 1708 KiB of its own, stood still for 13.629 ms
+life 102: 97 descriptors, 1796 KiB of its own, stood still for 14.64 ms
+life 202: 90 descriptors, 1756 KiB of its own, stood still for 22.439 ms
+life 302: 97 descriptors, 1784 KiB of its own, stood still for 14.379 ms
+life 402: 104 descriptors, 1784 KiB of its own, stood still for 21.899 ms
+life 502: 97 descriptors, 1788 KiB of its own, stood still for 16.998 ms
+life 602: 97 descriptors, 1768 KiB of its own, stood still for 15.193 ms
+life 702: 97 descriptors, 1744 KiB of its own, stood still for 13.388 ms
+life 802: 97 descriptors, 1808 KiB of its own, stood still for 12.224 ms
+life 902: 103 descriptors, 1736 KiB of its own, stood still for 12.577 ms
+ ok  the memory that was filled reads back as written
+ ok  a later life has no more descriptors than an earlier one
+ ok  every kill was survived
+ ok  no other user may write the file that says its lives
+ ok  no monitor hung
+ ok  the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+ ok  its disk went on after the last kill
+ ok  the same boot
+ ok  the count in its memory is right
+ ok  every block of its disk read back as written

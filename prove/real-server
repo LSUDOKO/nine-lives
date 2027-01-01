@@ -35,8 +35,9 @@ strip -o out/virtax-vmm.new out/virtax-vmm # Another file, as a next build would
 proof() { # NAME MINUTES PROOF ARGUMENT...
     local name=$1 most=$2 what=$3; shift 3
     if ((SECONDS > until)); then echo "not run, no time: $name" | tee -a "$to/summary.txt"; return; fi
-    local began=$SECONDS
-    sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" timeout --kill-after=30s "${most}m" python3 "prove/$what" "$@" --out "$to/$name.json" > "$to/$name.log" 2>&1
+    local began=$SECONDS says=(--out "$to/$name.json")
+    [ "$what" = record ] && says=("$to/casts")
+    sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" timeout --kill-after=30s "${most}m" python3 "prove/$what" "$@" "${says[@]}" > "$to/$name.log" 2>&1
     echo "$? $((SECONDS - began)) s: $name: prove/$what $*" | tee -a "$to/summary.txt"
     # The next one is to have the server to itself.
     vx machine list --json | jq -r '.. | .id? // empty | select(startswith("mch_"))' | sort -u | xargs -rP 8 -I{} sh -c 'vx machine stop {} --force --wait && vx machine remove {} --disks all' > /dev/null 2>> "$to/removed.log"
@@ -56,6 +57,11 @@ proof monitor 20 kills --kills "$kills"
 proof torn 30 kills --kills "$kills" --target torn --every 0.6
 proof many 20 many --machines "$many" --rounds 10
 proof many-everything 25 many --machines "$many" --rounds 5 --all-of-virtax
+# Real sessions, as a person would type them. What tools/exec fetches is fetched before.
+curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin sh > /dev/null 2>&1; sudo tools/exec > /dev/null 2>&1
+proof record-many 20 record --many "$many"
+proof record 15 record --new out/virtax-vmm.new
+sudo ./ninelives install out/virtax-vmm > /dev/null # The recording left the other build.
 proof group 20 kills --kills "$kills" --target group
 proof large 20 kills --kills 100 "${large[@]}"
 proof crash 15 kills --kills "$((kills / 2))" --target crash
@@ -64,6 +70,7 @@ proof transactions 10 transactions out/virtax-vmm.new out/virtax-vmm
 proof oom 6 kills --kills 40 --target oom --every 1
 # The last one, as it leaves virtax's own monitor installed.
 proof cost 10 cost out/virtax-vmm
+proof record-stock 5 record --stock
 
 sudo dmesg > "$to/dmesg.log"
 sudo journalctl -b --no-pager -u 'virtax*' | gzip -9 > "$to/worker.log.gz"

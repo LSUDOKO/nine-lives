@@ -1,0 +1,87 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/many --machines 20 --rounds 5 
+│ Waiting for the disk dsk_dd6aae3178f45f304317…
+│ Waiting for the disk dsk_60607c588f6f0b77a84d…
+│ Waiting for the disk dsk_2e16a950168a723404b5…
+│ Waiting for the disk dsk_5d8e9197ee61735603fe…
+│ Waiting for the disk dsk_7e911c725dfdd4e6d72b…
+│ Waiting for the disk dsk_a48c6705ae6ead7bf1f7…
+│ Waiting for the disk dsk_a6da1cfb4ffaa67dc09f…
+│ Waiting for the disk dsk_978f9f3f88954c390972…
+│ Waiting for the disk dsk_3301eb113d5f45742c47…
+│ Creating machine mch_4d5816b30e4b7019f53d
+│ Creating machine mch_b173277723875f296cd2
+│ Creating machine mch_f226a8b44e8c7431124e
+│ Creating machine mch_d920c9e0ad385f4a4ab4
+│ Creating machine mch_c1c167f54eed21e2b6d5
+│ Creating machine mch_982349f0457b8a85b3ba
+│ Creating machine mch_5af26c5a8e6d6d927c2f
+│ Creating machine mch_be49c03d130c59759931
+│ Waiting for the disk dsk_945e6991c2eda0ac73cc…
+│ Creating machine mch_be98a05644f10fa33173
+│ Waiting for the disk dsk_b12c99fdcc7ca209c762…
+│ Creating machine mch_979c41812f02d8dbb01e
+│ Waiting for the disk dsk_738e334cbbc0ba47f5f3…
+│ Creating machine mch_7f6e1d5186603a9de31e
+│ Waiting for the disk dsk_655b3429e0073ec22e6f…
+│ Creating machine mch_49f8149133f16c65f3a6
+│ Waiting for the disk dsk_646165cf95051f0e7fdf…
+│ Creating machine mch_1e03eb5f1bad54733ecf
+│ Waiting for the disk dsk_9ff21dc48e7edd0a7689…
+│ Creating machine mch_3464da23c62a7fdcc8de
+│ Waiting for the disk dsk_30bacbf2da751819b8f5…
+│ Creating machine mch_de8fe559ffc8be9f11fb
+│ Waiting for the disk dsk_dbe789596f2341bceb68…
+│ Creating machine mch_a5294281889d86482457
+│ Waiting for the disk dsk_178250b5dff7f1ab5988…
+│ Creating machine mch_b7523ae8fedd766c61c2
+│ Waiting for the disk dsk_32e9c9a48d38024cf1de…
+│ Creating machine mch_aadcdb660d4756d06438
+│ Waiting for the disk dsk_a0d3f6b214397b870fd7…
+│ Creating machine mch_483c7ad045b2d164a9fb
+│ Waiting for the disk dsk_a3cd1e9b9ef67b14adde…
+│ Creating machine mch_f3e5f32cb08e3fa6b360
+│ Waiting for the disk dsk_e8ce0039d3424bc681bc…
+│ Creating machine mch_8123c702941da7cc22c8
+20 machines made in 10 s
+round 1: 20 of 20 went on, {'p50': 100.443873, 'p99': 239.203619, 'max': 239.203619} ms after the first kill; the kills took 1.5 ms
+round 2: 20 of 20 went on, {'p50': 119.271961, 'p99': 197.787024, 'max': 197.787024} ms after the first kill; the kills took 2.7 ms
+round 3: 20 of 20 went on, {'p50': 101.79226399999999, 'p99': 206.94564799999998, 'max': 206.94564799999998} ms after the first kill; the kills took 1.5 ms
+round 4: 20 of 20 went on, {'p50': 101.305434, 'p99': 132.921495, 'max': 132.921495} ms after the first kill; the kills took 1.5 ms
+round 5: 20 of 20 went on, {'p50': 121.368425, 'p99': 156.29910700000002, 'max': 156.29910700000002} ms after the first kill; the kills took 1.4 ms
+{
+ "at": "2027-01-01T12:45:39Z",
+ "kernel": "7.0.0-1021-aws",
+ "processors": 4,
+ "machines": 20,
+ "all_of_virtax": false,
+ "checks": {
+  "every machine went on, in every round": true,
+  "every TCP connection held, no answer lost, repeated or out of order": true,
+  "each machine is in the boot that it began in": true,
+  "the count in the memory of each is right": true,
+  "virtax has every machine running": true
+ },
+ "asked": 6908,
+ "steps": 3776550,
+ "slowest_ms": {
+  "p50": 328.6,
+  "p99": 376.9,
+  "max": 376.9
+ },
+ "broken": [],
+ "standstill_ms": {
+  "p50": 104.583,
+  "p99": 238.273,
+  "max": 238.273
+ },
+ "gone_on_ms": {
+  "p50": 105.693,
+  "p99": 239.204,
+  "max": 239.204
+ }
+}
+ok   every machine went on, in every round
+ok   every TCP connection held, no answer lost, repeated or out of order
+ok   each machine is in the boot that it began in
+ok   the count in the memory of each is right
+ok   virtax has every machine running
