@@ -19,9 +19,7 @@ jobs:
           test -c /dev/kvm
           mkdir out
           gcc -O2 -Wall -Wextra -Werror experiments/council/step.c -o out/step
-          command -v setfacl || sudo apt-get install -y acl
-          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          python3 - <<'PY'
+          sudo -u "$(id -un)" -g kvm python3 - <<'PY'
           from experiments.council.protocol import initial,execute
           value=initial()
           for i in range(6):
@@ -35,8 +33,6 @@ jobs:
         env:
           NODE_ID: ${{ matrix.id }}
           ROLE: ${{ matrix.id == 0 && 'source' || 'peer' }}
-      - if: always() && runner.os == 'Linux'
-        run: sudo setfacl -x "u:$(id -un)" /dev/kvm
       - if: always()
         uses: actions/upload-artifact@v6
         with:
