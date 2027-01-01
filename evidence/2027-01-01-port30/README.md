@@ -36,3 +36,22 @@ For live testing, use the [port workflow](../../.github/workflows/port30.yml) on
 | 20 / 8 ms | 31/1,350 | 36/1,277 | 162.85 ms | 33 |
 
 The 20 / 8 ms policy missed 2.55% of deadlines versus 3.15% for the original settings. Both runners improved on this metric. It still missed 67 deadlines, and even the shorter setting had a guest scan above 100 ms on both hosts. A timer floor does not specify when TCP actually retransmits. These are small, randomized local-network experiments on a persistent connection. Changing both timers together cannot identify which caused a difference. Short timers can also trigger unnecessary retries on longer paths. Keep these settings opt-in.
+
+## Larger guests with no rescue module
+
+The [combined run](https://github.com/LSUDOKO/nine-lives/actions/runs/53109387113) used four vCPUs and 4 GiB per server guest. Before injection we filled 1.5 GiB of guest shared memory with random bytes. The final SHA-256 check, disk readback and TCP identity checks passed in each surviving arm. The monitor was stopped before the selected keeper was killed, so it could not replace the lost process. The [workflow](../../.github/workflows/combined.yml) checks for absence of the optional rescue device.
+
+| Processes killed | Survived | Replies | Disk writes | Max standstill | Max client wait in recovery windows |
+|---|---:|---:|---:|---:|---:|
+| Original keeper and monitor | 50/50 | 4,206 | 13,894 | 26.147 ms | 76.52 ms |
+| Spare keeper and monitor | 50/50 | 4,735 | 17,592 | 27.365 ms | 58.34 ms |
+| Monitor only | 50/50 | 6,954 | 17,012 | 32.744 ms | 87.62 ms |
+| Both keepers and monitor | 0/1 | Timed out | — | — | — |
+
+Each surviving guest advanced exactly one life per injection. The counter client waited for each response before sending the next request. The fixed-rate client above schedules requests even during a stall. **The sub-100 ms observations in this table do not establish that deadline under fixed arrivals.** The [single-winner design and failure boundary](../2027-01-01-resilience/) also apply here.
+
+## Repeat on the 0.1.30 port
+
+The [corrected workflow](https://github.com/LSUDOKO/nine-lives/actions/runs/53108978486) again recorded 560 positive trials, two stopped controls and 237 reached injections at 26 sites, this time in 237 attempts. A young replacement produced a 180.21 ms client wait. The largest standstill was 136.093 ms during an ordinary monitor kill.
+
+[The first renewal job](https://github.com/LSUDOKO/nine-lives/actions/runs/53108978486/job/164460735505) deliberately exercised the unhealthy canary first. Later, a different guest stood still for 19.370 ms and took 11,844,511,076 ns from the start of handoff through guest verification. The tool stopped the rollout at the 10-second readiness budget and left three guests untouched. The job exited before writing its final JSON. The delay includes the guest probe and synchronous storage checks. The logs do not establish which part caused it.

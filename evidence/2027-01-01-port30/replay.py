@@ -72,5 +72,39 @@ def matrix(folder):
     require(transfers(read(folder, "transactions")) == 901, "payments")
 
 
+
+def combined(folder):
+    for target in ("drop-keeper", "drop-spare", "monitor", "all-three"):
+        row = read(folder, "loaded-" + target)
+        require(row["target"] == target and row["filled_mib"] == 1536 and row["cpus"] == 4,
+                "wrong large-guest trial")
+        if target == "all-three":
+            require(row["phase"] == "stopped" and row["broken"] and len(row["kills"]) == 1
+                    and row["kills"][0]["survived"] is False, "triple control")
+            continue
+        require(row["checks"]["the memory that was filled reads back as written"]
+                and [e["life"] for e in row["kills"]] == list(range(2, 52)), "single takeover")
+        print(folder.name, target, row["asked"], row["disk"]["writes"], *verify(row, target, 50))
+
+
+def transport(folder):
+    from benchmarks.service_delay import analyze
+
+    totals = {}
+    for index in (1, 2):
+        data = read(folder, "transport-" + str(index))
+        require(data["hints"] == "transport", "missing socket policy trial")
+        for label, result in sorted(analyze(data).items()):
+            mode = label.split("/")[1]
+            late, requests, worst, retrans = totals.get(mode, (0, 0, 0, 0))
+            totals[mode] = (late + result["late"], requests + result["requests"],
+                            max(worst, result["worst_ms"]), retrans + result["client_retrans"])
+            print(index, label, result["late"], result["requests"], round(result["worst_ms"], 2))
+    print(totals)
+
+
 if __name__ == "__main__":
     matrix(here / "old30")
+    matrix(here / "repeat30")
+    combined(here / "large")
+    transport(here / "timer")
