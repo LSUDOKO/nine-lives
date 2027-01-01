@@ -29,9 +29,11 @@
   <a href="evidence"><b>Evidence</b></a>
 </p>
 
-**Replace a running VM’s monitor while its application keeps its place.** A customer is halfway through a transaction. A developer has a two-hour build running in a sandbox. You need to update the host-side [virtax](https://virtax.dev) monitor today. Nine Lives lets you switch a compatible patched monitor in place, one guest at a time, on the same server.
+**The payment went through. The customer never got a reply. Then I killed the VM’s monitor.**
 
-The guest pauses briefly while a keeper hands its state to the replacement. Its memory, boot and open connections can survive the switch. The same mechanism recovers from an unexpected monitor exit. A slow handoff can still exceed a client timeout. The host, keeper and backing services must survive.
+On a second [Virtax](https://virtax.dev) machine I retried payment 9 for 153 cents. The first machine marked it as a duplicate and showed one receipt. I tested retries on both sides of commit, with sudden crashes and planned replacements. **Four missing replies, four payments, no second debit.** [Read the experiment and replay the ledger](docs/author-report.md).
+
+Nine Lives replaces a running VM’s monitor on the same server. A keeper holds its memory and open descriptors while a compatible monitor takes over. The guest can keep its boot, connections and running work. The application still needs durable payment IDs for retries. The standard build requires a surviving host, keeper and backing services.
 
 **What does a busy client see?** In a [two-VM KVM trial](evidence/2026-12-29-load), one TCP connection carried 5,792 timed requests through 30 crashes and 30 planned replacements while the server hashed data and completed 21,380 synced disk writes with readback. During planned replacements, the slowest request took 433 ms with demand paging and 211 ms with two experimental background workers. Even with those workers, every replacement window had a request above 100 ms. Check your application's timeout before scheduling an update.
 
