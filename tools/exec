@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["virtax==0.1.25"]
+# dependencies = ["virtax==0.1.30"]
 # ///
 """Runs a command in a machine as `vx machine exec` does, and stays with it when the monitor dies.
 

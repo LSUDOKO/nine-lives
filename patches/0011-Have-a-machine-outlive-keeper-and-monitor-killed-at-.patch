@@ -545,7 +545,7 @@ index 848544c0..71efaf90 100644
      loop {
          if will.taken_on() {
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
-index 9bc18c7e..402f852d 100644
+index 72b66051..8abacb29 100644
 --- a/worker/vmm/src/lives/mod.rs
 +++ b/worker/vmm/src/lives/mod.rs
 @@ -9,12 +9,16 @@
@@ -566,7 +566,7 @@ index 9bc18c7e..402f852d 100644
  #[cfg(feature = "points")]
  pub mod points;
 diff --git a/worker/vmm/src/lives/snapshot.rs b/worker/vmm/src/lives/snapshot.rs
-index cff2de9b..b1541a5f 100644
+index b9e00879..079dabfd 100644
 --- a/worker/vmm/src/lives/snapshot.rs
 +++ b/worker/vmm/src/lives/snapshot.rs
 @@ -20,14 +20,14 @@ pub fn take(machine: &Machine, envelope: &proto::Envelope) -> anyhow::Result<Sna
@@ -586,7 +586,7 @@ index cff2de9b..b1541a5f 100644
          vcpus.push(&*vcpu);
      }
      // Its clocks leave out a pause that the monitor died in, as they do one
-@@ -108,7 +108,7 @@ pub fn take(machine: &Machine, envelope: &proto::Envelope) -> anyhow::Result<Sna
+@@ -113,7 +113,7 @@ pub fn take(machine: &Machine, envelope: &proto::Envelope) -> anyhow::Result<Sna
      }
      Ok(Snapshot {
          state,
@@ -595,7 +595,7 @@ index cff2de9b..b1541a5f 100644
          regions,
          plugs,
      })
-@@ -209,6 +209,9 @@ fn settle(id: usize, vcpu: &mut VcpuFd, unserved: &mut Vec<proto::Write>) {
+@@ -214,6 +214,9 @@ fn settle(id: usize, vcpu: &mut VcpuFd, unserved: &mut Vec<proto::Write>) {
              }
              _ => {}
          }
@@ -710,6 +710,3 @@ index cc7e814d..981c8f66 100644
  pub fn kill(pid: i32) {
      call(
          libc::SYS_kill,
--- 
-2.43.0
-

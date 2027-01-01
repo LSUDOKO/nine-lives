@@ -12,7 +12,7 @@ on:
     paths: ['patches/**', 'tools/**', 'prove/**', 'ninelives', 'kernel/**', 'try', '.github/workflows/prove.yml']
 permissions:
   contents: read
-concurrency: { group: 'prove-bounded-${{ github.ref }}', cancel-in-progress: true }
+concurrency: { group: 'prove-${{ github.ref }}-${{ github.event_name }}', cancel-in-progress: true }
 defaults: { run: { shell: bash } }
 jobs:
   build:
@@ -88,12 +88,14 @@ jobs:
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" "${guard[@]}" python3 prove/kills --kills '${{ matrix.kills }}' --target '${{ matrix.target }}' --every '${{ matrix.every || 0.4 }}' ${{ matrix.shape }} --out kills.json
         # A machine that ends is what these two are to show.
         continue-on-error: ${{ matrix.ends || false }}
+      - if: matrix.ends
+        run: python3 -c 'import json; assert [one["survived"] for one in json.load(open("kills.json"))["kills"]] == [False]'
       - if: always()
         run: |
           mkdir -p logs && sudo cp -r /run/virtax/vmm logs/ 2> /dev/null || true
           sudo journalctl -b --no-pager -u 'virtax*' > logs/worker.log 2> /dev/null || true
           sudo dmesg > logs/dmesg.log; sudo find logs -type s -delete; sudo chmod -R a+rX logs
-          ls -la /run/virtax/vmm; sudo tail -n 40 /run/virtax/vmm/*.log
+          sudo find /run/virtax/vmm -maxdepth 1 -name '*.log' -exec tail -n 40 -- {} +
       - if: always() && matrix.held
         # The record itself, for whoever can read a log but not fetch an artifact.
         run: |
@@ -120,7 +122,7 @@ jobs:
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/everything
       - if: always()
         run: |
-          sudo tail -n 60 /run/virtax/vmm/*.log; sudo dmesg | grep -E 'ninelives|BUG|WARN|Oops' | tail -60
+          sudo find /run/virtax/vmm -maxdepth 1 -name '*.log' -exec tail -n 60 -- {} +; sudo dmesg | grep -E 'ninelives|BUG|WARN|Oops' | tail -60
           sudo journalctl -b --no-pager -u 'virtax*' | tail -150
       - if: always()
         # The record itself, for whoever can read a log but not fetch an artifact.
@@ -144,7 +146,7 @@ jobs:
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm.new
       - if: always()
-        run: sudo tail -n 60 /run/virtax/vmm/*.log
+        run: sudo find /run/virtax/vmm -maxdepth 1 -name '*.log' -exec tail -n 60 -- {} +
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: renewal, path: renew.json }
@@ -157,17 +159,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: virtax-vmm, path: out }
       - run: chmod +x out/virtax-vmm
-      # The release before, of this and of virtax.
+      # The release before, whose monitor is that of virtax 0.1.25.
       - run: |
-          curl -fsSL --retry 3 --remote-name-all https://github.com/LSUDOKO/nine-lives/releases/download/v0.2.0/{virtax-vmm,SHA256SUMS}
+          curl -fsSL --retry 3 --remote-name-all https://github.com/LSUDOKO/nine-lives/releases/download/v0.3.0/{virtax-vmm,SHA256SUMS}
           grep ' virtax-vmm$' SHA256SUMS | sha256sum --check && install -m 755 virtax-vmm out/virtax-vmm.before
-      - run: tools/one-server 0.1.23
+      - run: tools/one-server
       - run: sudo ./ninelives install --anyway out/virtax-vmm.before && sleep 3
       - run: |
           . ~/virtax/env
-          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm --back out/virtax-vmm.before --stage-assets --out upgrade.json
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm --back out/virtax-vmm.before --out upgrade.json
       - if: always()
-        run: sudo tail -n 60 /run/virtax/vmm/*.log
+        run: sudo find /run/virtax/vmm -maxdepth 1 -name '*.log' -exec tail -n 60 -- {} +
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: upgrade, path: upgrade.json }
@@ -186,7 +188,7 @@ jobs:
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/points
       - if: always()
-        run: sudo tail -n 150 /run/virtax/vmm/*.log
+        run: sudo find /run/virtax/vmm -maxdepth 1 -name '*.log' -exec tail -n 150 -- {} +
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: points, path: points.json }
@@ -201,12 +203,12 @@ jobs:
       - run: chmod +x out/virtax-vmm
       - run: tools/one-server
       - run: sudo ./ninelives install out/virtax-vmm && sleep 3
-      - run: curl -fsSL https://bootstrap.pypa.io/virtualenv.pyz -o v.pyz && python3 v.pyz -q ~/sdk && ~/sdk/bin/pip install -q virtax==0.1.25
+      - run: curl -fsSL https://bootstrap.pypa.io/virtualenv.pyz -o v.pyz && python3 v.pyz -q ~/sdk && ~/sdk/bin/pip install -q virtax==0.1.30
       - run: |
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" ~/sdk/bin/python prove/stream
       - if: always()
-        run: sudo tail -n 60 /run/virtax/vmm/*.log
+        run: sudo find /run/virtax/vmm -maxdepth 1 -name '*.log' -exec tail -n 60 -- {} +
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: stream, path: stream.json }
@@ -225,7 +227,7 @@ jobs:
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/shapes
       - if: always()
-        run: sudo tail -n 150 /run/virtax/vmm/*.log
+        run: sudo find /run/virtax/vmm -maxdepth 1 -name '*.log' -exec tail -n 150 -- {} +
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: shapes, path: shapes.json }

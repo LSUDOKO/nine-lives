@@ -5,15 +5,15 @@ Subject: [PATCH] Read a processor's state without a word of it
 
 ---
  worker/vmm/src/vm/arch/aarch64/mod.rs  |  3 +++
- worker/vmm/src/vm/arch/x86_64/mod.rs   |  7 +++++--
- worker/vmm/src/vm/arch/x86_64/state.rs | 24 +++++++++++++++++-------
- 3 files changed, 25 insertions(+), 9 deletions(-)
+ worker/vmm/src/vm/arch/x86_64/mod.rs   |  5 ++++-
+ worker/vmm/src/vm/arch/x86_64/state.rs | 29 +++++++++++++++++++-------
+ 3 files changed, 29 insertions(+), 8 deletions(-)
 
 diff --git a/worker/vmm/src/vm/arch/aarch64/mod.rs b/worker/vmm/src/vm/arch/aarch64/mod.rs
-index 80a3e64f..ee45e488 100644
+index 0afaa2d7..9b1878af 100644
 --- a/worker/vmm/src/vm/arch/aarch64/mod.rs
 +++ b/worker/vmm/src/vm/arch/aarch64/mod.rs
-@@ -131,6 +131,9 @@ mod machine {
+@@ -133,6 +133,9 @@ mod machine {
          entry
      }
  
@@ -24,21 +24,19 @@ index 80a3e64f..ee45e488 100644
      /// one place the gic-v3 and the gic-v2 paths meet. The gic-v3 arm is
      /// the GICv3 and its ITS as every arm64 machine had before.
 diff --git a/worker/vmm/src/vm/arch/x86_64/mod.rs b/worker/vmm/src/vm/arch/x86_64/mod.rs
-index a06cb194..9dbb0bd3 100644
+index 98020fd0..a293734f 100644
 --- a/worker/vmm/src/vm/arch/x86_64/mod.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/mod.rs
-@@ -22,8 +22,8 @@ pub use layout::{COMEBACK, GENERATION, Stretch, ram};
- pub use legacy::{AcpiTimer as Timer, Clock};
+@@ -23,7 +23,7 @@ pub use legacy::{AcpiTimer as Timer, Clock};
  pub use shown::{NotShown, Shown};
  pub use state::{
--    Host, Still, msrs_carried, msrs_here, processor_as, restore_chips, restore_processor, run_on,
--    save_chips, save_processor, shown_here, shown_saved, still,
-+    Host, Still, msrs_carried, msrs_here, processor_as, read_processor, restore_chips,
-+    restore_processor, run_on, save_chips, save_processor, shown_here, shown_saved, still,
+     Host, Still, chips_early, clock_again, clock_set_again, follow, follow_clock,
+-    holds_a_hypervisor_now, msrs_carried, msrs_here, processor_as, ran_a_hypervisor, restore_chips,
++    holds_a_hypervisor_now, msrs_carried, msrs_here, processor_as, read_processor, ran_a_hypervisor, restore_chips,
+     restore_processor, run_on, save_chips, save_processor, save_processor_as, shown_here,
+     shown_saved, still, vmx_capabilities, vmx_taken,
  };
- 
- pub const ARCHITECTURE: crate::proto::saved::Architecture =
-@@ -96,6 +96,9 @@ pub const CHIPS_BEFORE_DEVICES: bool = false;
+@@ -102,6 +102,9 @@ pub const CHIPS_BEFORE_DEVICES: bool = false;
  
  pub struct Irqchip;
  
@@ -49,22 +47,22 @@ index a06cb194..9dbb0bd3 100644
  /// ever on x86-64, which has no interrupt controller to choose.
  #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
-index d2b308fc..3a8d08cc 100644
+index bfdd1f73..b64f9820 100644
 --- a/worker/vmm/src/vm/arch/x86_64/state.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/state.rs
-@@ -123,10 +123,25 @@ fn read_msrs(vcpu: &VcpuFd, indices: &[u32]) -> anyhow::Result<Vec<kvm_msr_entry
- pub fn save_processor(vcpu: &VcpuFd, host: &Host) -> anyhow::Result<saved::Processor> {
+@@ -300,10 +300,30 @@ pub fn save_processor_as(
+ ) -> anyhow::Result<(saved::Processor, bool)> {
      let mut last = std::time::Instant::now();
      let mut took = Vec::with_capacity(11);
 -    let mut step = |name: &'static str| {
-+    let saved = read_processor(vcpu, host, |name| {
++    let saved = read_processor_as(vcpu, host, in_smm, |name| {
          took.push(format!("{name}={}", last.elapsed().as_micros()));
          last = std::time::Instant::now();
 -    };
 +    })?;
 +    tracing::debug!(
 +        steps_us = took.join(" "),
-+        msrs = saved.msrs.len(),
++        msrs = saved.0.msrs.len(),
 +        "a processor's state is read"
 +    );
 +    Ok(saved)
@@ -72,23 +70,28 @@ index d2b308fc..3a8d08cc 100644
 +
 +/// Reads a processor's state and says nothing: also a keeper reads it so, in
 +/// a process whose threads may have left any lock held.
-+pub fn read_processor(
++pub fn read_processor(vcpu: &VcpuFd, host: &Host, step: impl FnMut(&'static str)) -> anyhow::Result<saved::Processor> {
++    read_processor_as(vcpu, host, crate::vm::InSmm::Refused, step).map(|(cpu, _)| cpu)
++}
++
++fn read_processor_as(
 +    vcpu: &VcpuFd,
 +    host: &Host,
++    in_smm: crate::vm::InSmm,
 +    mut step: impl FnMut(&'static str),
-+) -> anyhow::Result<saved::Processor> {
++) -> anyhow::Result<(saved::Processor, bool)> {
      let mp_state = vcpu.get_mp_state()?;
      step("mp_state");
      let regs = vcpu.get_regs()?;
-@@ -150,11 +165,6 @@ pub fn save_processor(vcpu: &VcpuFd, host: &Host) -> anyhow::Result<saved::Proce
-     let mut events = vcpu.get_vcpu_events()?;
-     nmi_cut_short(&mut events);
-     step("events");
+@@ -351,11 +371,6 @@ pub fn save_processor_as(
+             }
+         }
+     }
 -    tracing::debug!(
 -        steps_us = took.join(" "),
 -        msrs = msrs.len(),
 -        "a processor's state is read"
 -    );
-     Ok(saved::Processor {
-         cpuid: cpuid.as_slice().iter().map(bytes).collect(),
-         mp_state: bytes(&mp_state),
+     Ok((
+         saved::Processor {
+             cpuid: cpuid.as_slice().iter().map(bytes).collect(),

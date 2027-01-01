@@ -136,17 +136,17 @@ static int make(void *arg)
 	making->pid = make_user(born, kept, CLONE_FILES | SIGCHLD);
 	wear(own);
 	kthread_unuse_mm(kept->mm);
-	complete(&making->done);
-	return 0;
+	kthread_complete_and_exit(&making->done, 0);
 }
 
-/* Ends, and the descriptors with it, which nobody else may have. */
+/* Ends, and the descriptors with it, which nobody else may have. The module is
+ * not to be unloaded before the last instruction of this is run. */
 static int bury(void *files)
 {
 	struct files_struct *own = wear(files);
 
 	atomic_dec(&own->count); /* init's, which never ends */
-	return 0;
+	module_put_and_kthread_exit(0);
 }
 
 /* Under the lock. What is freed here may sleep. */
@@ -161,9 +161,12 @@ static void drop(struct kept *kept)
 	if (current->files == kept->files) {
 		atomic_dec(&kept->files->count);
 	} else {
-		struct task_struct *task = kthread_run(bury, kept->files, "ninelives-bury");
+		struct task_struct *task;
 
-		WARN_ON(IS_ERR(task));
+		__module_get(THIS_MODULE);
+		task = kthread_run(bury, kept->files, "ninelives-bury");
+		if (WARN_ON(IS_ERR(task)))
+			module_put(THIS_MODULE);
 	}
 	mmput(kept->mm);
 	put_cred(kept->cred);

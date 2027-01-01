@@ -132,6 +132,23 @@ def main():
     one.read(8)
     one.close()
 
+    if Path("/dev/ninelives").exists():
+        # It asks by itself, and writes down what it gets: what is attached through virtax ends with virtax.
+        vx("machine", "exec", asks, "--", "python3", "-c",
+           "import subprocess, sys; subprocess.Popen(['python3', '-c', *sys.argv[1:]], stdin=subprocess.DEVNULL,"
+           " stdout=open('/var/tmp/said', 'w'), stderr=subprocess.STDOUT, start_new_session=True)", ASKS, at, "3600")
+        time.sleep(5)
+        says = f"vx machine exec {asks} -- tail -n"
+        one = Session(given.folder / "all.cast", "every process of virtax killed at once")
+        one.run("pgrep -l virtax | cut -d' ' -f2 | sort | uniq -c", after=2)
+        one.run(f"{says} 2 /var/tmp/said", after=2)
+        one.run('for g in /sys/fs/cgroup/system.slice/virtax*.service; do echo 1 > $g/cgroup.kill; done', after=1)
+        one.run(f"ninelives history {short} | tail -n 3", after=2)
+        one.run(f"until {says} 14 /var/tmp/said 2> /dev/null; do sleep 1; done", after=4)
+        one.run(f"vx machine exec {machine} -- uptime", after=2)
+        one.close()
+        vx("machine", "exec", asks, "--", "pkill", "python3")
+
     five = [short]
     for number in range(1, 5):
         disk = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", f"web-{number}")

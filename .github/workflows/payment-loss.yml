@@ -1,0 +1,68 @@
+name: payment owner loss
+on:
+  pull_request:
+    paths: ['experiments/payment_loss.py', 'experiments/replay_payments.py', '.github/workflows/payment-loss.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults: { run: { shell: bash } }
+concurrency: { group: "payments-${{ github.ref }}", cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - id: built
+        uses: actions/cache@v5
+        with:
+          path: out
+          key: vmm-${{ hashFiles('tools/release', 'tools/build', 'patches/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
+          tools/build test
+      - uses: actions/upload-artifact@v6
+        with: { name: virtax-vmm, path: out/virtax-vmm, retention-days: 14 }
+  ledger:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [held, control]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with: { name: virtax-vmm, path: out }
+      - run: |
+          test -c /dev/kvm
+          chmod +x out/virtax-vmm
+          strip -o out/virtax-vmm.new out/virtax-vmm
+          tools/one-server
+      - if: matrix.mode == 'held'
+        run: |
+          sudo apt-get install -qqy "linux-headers-$(uname -r)" >/dev/null
+          sudo ./ninelives hold
+      - run: |
+          sudo ./ninelives install out/virtax-vmm
+          sleep 3
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 experiments/payment_loss.py "${{ matrix.mode }}"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: 'payments-${{ matrix.mode }}', path: payment-loss.json }
+  reconcile:
+    needs: ledger
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with: { pattern: payments-*, path: reports }
+      - run: |
+          for mode in held control; do
+            mv "reports/payments-$mode/payment-loss.json" "reports/$mode.json"
+          done
+          python3 experiments/replay_payments.py reports

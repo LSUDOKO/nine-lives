@@ -28,7 +28,7 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Nine Lives $GITHUB_REF_NAME" --notes-file - \
             out/virtax-vmm out/ninelives out/SHA256SUMS out/NOTICE.md out/LICENSE <<'NOTES'
-          virtax-vmm of virtax 0.1.25 with Nine Lives, for x86-64 Linux, and the operator's tool.
+          virtax-vmm of virtax 0.1.30 with Nine Lives, for x86-64 Linux, and the operator's tool.
 
               sudo ./ninelives install virtax-vmm
 

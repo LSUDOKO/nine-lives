@@ -13,7 +13,7 @@ cannot be raised at the takeover is raised once it can.
  2 files changed, 30 insertions(+), 2 deletions(-)
 
 diff --git a/worker/vmm/src/vm/interrupts.rs b/worker/vmm/src/vm/interrupts.rs
-index ccf1fb49..ce5ce392 100644
+index 27eaa11a..4727cdf0 100644
 --- a/worker/vmm/src/vm/interrupts.rs
 +++ b/worker/vmm/src/vm/interrupts.rs
 @@ -556,7 +556,10 @@ impl Msix {
@@ -38,7 +38,7 @@ index ccf1fb49..ce5ce392 100644
          self.sync(state);
          Ok(())
      }
-@@ -821,6 +827,27 @@ mod gsi_tests {
+@@ -824,6 +830,27 @@ mod gsi_tests {
          assert_eq!(u64::from_le_bytes(bits), 0, "and is no longer pending");
      }
  
@@ -66,7 +66,7 @@ index ccf1fb49..ce5ce392 100644
      /// A vector masked and unmasked, by itself or with its whole function,
      /// with nothing raised meanwhile, raises nothing; one never masked is
      /// raised as it always was.
-@@ -893,7 +920,7 @@ mod gsi_tests {
+@@ -896,7 +923,7 @@ mod gsi_tests {
          assert!(saved.vectors[0].pending, "it is saved pending");
          drop(msix);
          let restored = Msix::new(routes.clone(), 1, 0).expect("msix");
@@ -76,10 +76,10 @@ index ccf1fb49..ce5ce392 100644
          mask_first(&restored, false);
          assert!(seen.came(), "unmasked, it arrives");
 diff --git a/worker/vmm/src/vm/virtio/mod.rs b/worker/vmm/src/vm/virtio/mod.rs
-index ba776c83..d9beb5b1 100644
+index fbf2020f..7712c4b1 100644
 --- a/worker/vmm/src/vm/virtio/mod.rs
 +++ b/worker/vmm/src/vm/virtio/mod.rs
-@@ -1097,6 +1097,7 @@ impl Transport {
+@@ -1125,6 +1125,7 @@ impl Transport {
                  .msix
                  .as_ref()
                  .with_context(|| format!("the state of {name} has no interrupts"))?,
