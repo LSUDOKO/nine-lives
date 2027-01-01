@@ -1,0 +1,89 @@
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+##[group]Run . ~/virtax/env
+. ~/virtax/env
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm.new
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+##[endgroup]
+│ Waiting for the disk dsk_e766baf32748c694317b…
+│ Waiting for the disk dsk_4c7007fc4633c2e53077…
+│ Creating machine mch_16966c8a4e208d85019a
+│ Creating machine mch_4624149528b85d912638
+│ Waiting for the disk dsk_162d795e710f9945b440…
+│ Creating machine mch_d425e31770be42031544
+│ Waiting for the disk dsk_b5dd1896d2a99c1ff976…
+│ Creating machine mch_6ced6c95f4b6a4fd17ea
+│ Waiting for the disk dsk_3ab231ac5bae92520552…
+│ Creating machine mch_ea0f64de2d1e91e7e186
+│ Waiting for the disk dsk_5fdf0003da868f5942df…
+│ Creating machine mch_ebd956db9e1a47ab4918
+│ Waiting for the disk dsk_8dfa85e47a2f9a18a3ae…
+│ Creating machine mch_a359af47a0437f81a418
+$ ninelives install --anyway out/virtax-vmm.new
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew --dry-run --json mch_16966c8a4e208d85019a mch_d425e31770be42031544 mch_6ced6c95f4b6a4fd17ea mch_ea0f64de2d1e91e7e186 mch_ebd956db9e1a47ab4918 mch_a359af47a0437f81a418
+["mch_16966c8a4e208d85019a", "mch_d425e31770be42031544", "mch_6ced6c95f4b6a4fd17ea", "mch_ea0f64de2d1e91e7e186", "mch_ebd956db9e1a47ab4918", "mch_a359af47a0437f81a418"]
+$ ninelives renew mch_16966c8a4e208d85019a
+ninelives: another Nine Lives operation is in progress
+$ ninelives renew --limit 1 --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 mch_16966c8a4e208d85019a mch_d425e31770be42031544 mch_6ced6c95f4b6a4fd17ea mch_ea0f64de2d1e91e7e186 mch_ebd956db9e1a47ab4918 mch_a359af47a0437f81a418
+mch_16966c8a4e208d85019a: life 2, stood still for 12.492 ms
+mch_16966c8a4e208d85019a: replacement and keeper observed, handoff_ns=19285308
+mch_16966c8a4e208d85019a: guest check passed on the same boot, ready_ns=235669240
+$ ninelives renew --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 --canary mch_16966c8a4e208d85019a@2 mch_d425e31770be42031544 mch_6ced6c95f4b6a4fd17ea mch_ea0f64de2d1e91e7e186 mch_ebd956db9e1a47ab4918 mch_a359af47a0437f81a418
+ninelives: mch_16966c8a4e208d85019a: after guest check failed (vx exit 34), check vx access and /opt/nine-ready
+$ ninelives renew --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 --canary mch_16966c8a4e208d85019a@2 mch_d425e31770be42031544 mch_6ced6c95f4b6a4fd17ea mch_ea0f64de2d1e91e7e186 mch_ebd956db9e1a47ab4918 mch_a359af47a0437f81a418
+canary mch_16966c8a4e208d85019a life 2 verified
+mch_d425e31770be42031544: life 2, stood still for 20.627 ms
+mch_d425e31770be42031544: replacement and keeper observed, handoff_ns=23141005
+mch_d425e31770be42031544: guest check passed on the same boot, ready_ns=533603838
+canary mch_16966c8a4e208d85019a life 2 verified
+mch_6ced6c95f4b6a4fd17ea: life 2, stood still for 30.198 ms
+mch_6ced6c95f4b6a4fd17ea: replacement and keeper observed, handoff_ns=34014849
+mch_6ced6c95f4b6a4fd17ea: guest check passed on the same boot, ready_ns=11150376680
+ninelives: mch_6ced6c95f4b6a4fd17ea exceeded readiness budget of 10000 ms. Remaining machines left alone
+$ ninelives status
+MACHINE                   LIFE  MONITOR  KEEPER  LAST DEATH        STOOD STILL  BUILD
+mch_16966c8a4e208d85019a  2     7801     7828    renewed 30 s ago  12.5 ms      installed
+mch_4624149528b85d912638  1     7358     7419    never             -            before
+mch_d425e31770be42031544  2     7883     7924    renewed 16 s ago  20.6 ms      installed
+mch_6ced6c95f4b6a4fd17ea  2     7948     7992    renewed 11 s ago  30.2 ms      installed
+mch_ea0f64de2d1e91e7e186  1     7518     7604    never             -            before
+mch_ebd956db9e1a47ab4918  1     7606     7667    never             -            before
+mch_a359af47a0437f81a418  1     7668     7742    never             -            before
+mch_16966c8a4e208d85019a 
+ up 38.330 s, the service answered in 0.020 s, the synced write took 0.001 s
+up 38.572 s, the service answered in 0.021 s, the synced write took 0.005 s
+up 40.507 s, the service answered in 0.005 s, the synced write took 11.561 s
+up 55.486 s, the service answered in 0.006 s, the synced write took 1.812 s
+
+68.53 48.25
+
+mch_d425e31770be42031544 
+ up 38.072 s, the service answered in 0.023 s, the synced write took 0.001 s
+up 38.471 s, the service answered in 0.003 s, the synced write took 0.001 s
+up 50.282 s, the service answered in 0.023 s, the synced write took 0.004 s
+
+66.55 53.23
+
+mch_6ced6c95f4b6a4fd17ea 
+ up 52.153 s, the service answered in 0.023 s, the synced write took 0.004 s
+up 54.293 s, the service answered in 0.022 s, the synced write took 10.906 s
+
+65.32 40.68
+
+cat: can't open '/tmp/nine-ready.took': No such file or directory
+mch_ea0f64de2d1e91e7e186 
+ 
+63.93 59.02
+
+cat: can't open '/tmp/nine-ready.took': No such file or directory
+mch_ebd956db9e1a47ab4918 
+ 
+62.40 28.54
+
+cat: can't open '/tmp/nine-ready.took': No such file or directory
+mch_a359af47a0437f81a418 
+ 
+60.67 36.61
+
+renewal stopped early, skipping the broken-build trial
+##[error]Process completed with exit code 1.

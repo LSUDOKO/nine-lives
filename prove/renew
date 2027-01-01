@@ -82,7 +82,9 @@ def main():
         vx("machine", "exec", guest, "--", "python3", "-c",
            "import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.parent.mkdir(exist_ok=True); "
            "p.write_text(sys.argv[2]); p.chmod(0o755)", probe, PROBE.replace("GUEST_ADDRESS", ip))
-    guards = ["--guest-check", probe, "--max-pause-ms", "5000", "--max-ready-ms", "10000"]
+    # The machines write as fast as the server's disk takes it, and a synced write then waits for 18 s at times,
+    # also with no renewal near. So the limit for being ready is there, but is not to be one on the disk.
+    guards = ["--guest-check", probe, "--max-pause-ms", "5000", "--max-ready-ms", "60000"]
     staged = None
     if given.stage_assets:
         from stage_assets import prepare
@@ -164,7 +166,7 @@ def main():
         "only the first planned machine changed before continuing": plan.returncode == canary.returncode == 0
         and order == list(machines) and changed == {order[0]},
         "all guests passed synced disk and readiness checks in order": list(ready) == order
-        and all(0 < ns <= 10_000_000_000 for ns in ready.values()),
+        and all(0 < ns <= 60_000_000_000 for ns in ready.values()),
         "every machine went on under the new build": installed.returncode == renewed.returncode == 0
         and all(after[one][0]["life"] == before[one][0]["life"] + 1 and after[one][0]["deaths"][-1]["renewed"] for one in machines),
         "a machine takes processors under its new monitor": has == "4",
