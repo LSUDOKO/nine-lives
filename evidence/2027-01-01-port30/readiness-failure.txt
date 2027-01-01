@@ -1,0 +1,16 @@
+2027-01-01T07:58:44.8183183Z mch_840bc0a12997456524c2: life 2, stood still for 24.314 ms
+2027-01-01T07:58:44.8183827Z mch_840bc0a12997456524c2: replacement and keeper observed, handoff_ns=27915257
+2027-01-01T07:58:44.8184535Z mch_840bc0a12997456524c2: guest check passed on the same boot, ready_ns=2357583686
+2027-01-01T07:58:44.8185970Z mch_b4ec2b96f07aa1485e25: life 2, stood still for 19.370 ms
+2027-01-01T07:58:44.8186760Z mch_b4ec2b96f07aa1485e25: replacement and keeper observed, handoff_ns=22067217
+2027-01-01T07:58:44.8187752Z mch_b4ec2b96f07aa1485e25: guest check passed on the same boot, ready_ns=11844511076
+2027-01-01T07:58:44.8188608Z ninelives: mch_b4ec2b96f07aa1485e25 exceeded readiness budget of 10000 ms. Remaining machines left alone
+2027-01-01T07:58:44.8652254Z MACHINE                   LIFE  MONITOR  KEEPER  LAST DEATH        STOOD STILL  BUILD
+2027-01-01T07:58:44.8653314Z renewal stopped early, skipping the broken-build trial
+2027-01-01T07:58:44.8654039Z mch_e936cbaf6b6ea40c119b  2     7809     7838    renewed 33 s ago  14.2 ms      installed
+2027-01-01T07:58:44.8654992Z mch_b088516f87d6dc89dcb7  1     7352     7414    never             -            before
+2027-01-01T07:58:44.8655739Z mch_840bc0a12997456524c2  2     7889     7913    renewed 26 s ago  24.3 ms      installed
+2027-01-01T07:58:44.8656475Z mch_b4ec2b96f07aa1485e25  2     7960     7983    renewed 11 s ago  19.4 ms      installed
+2027-01-01T07:58:44.8657239Z mch_6ce17221755c1e362dfc  1     7539     7620    never             -            before
+2027-01-01T07:58:44.8658439Z mch_7965b606eaf4ecce1bf9  1     7622     7684    never             -            before
+2027-01-01T07:58:44.8659165Z mch_8be18de311dec0c5a982  1     7685     7749    never             -            before
