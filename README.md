@@ -27,12 +27,13 @@
   <a href="docs/design.md"><b>Design</b></a> ·
   <a href="docs/paper/nine-lives.pdf"><b>Paper (v0.3.0)</b></a> ·
   <a href="docs/paper/nine-lives-deck.pdf"><b>Deck</b></a> ·
-  <a href="evidence"><b>Evidence</b></a>
+  <a href="evidence"><b>Evidence</b></a> ·
+  <a href="https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives"><b>The change, as a fork of virtax</b></a>
 </p>
 
 **One sweep of `cgroup.kill` ends every process that virtax runs on a server: the worker, the storage server, the control node, the ingress, and each machine's monitor and keeper. Nothing of virtax is left. 16.9 to 37.1 ms later both machines on it run again: same memory, same boot, same TCP connection.** Done 10 times in a row, with 96,489 answers in order, none lost, and 18,363 disk writes read back right.
 
-Nine Lives is a change to virtax's own monitor, the process that a virtual machine lives in: twelve patches for virtax 0.1.30 and a small kernel module. On stock virtax a machine dies with its monitor. Here somebody always keeps what KVM needs to go on, and a new monitor takes the machine up where it stood, on the same server, tens of milliseconds later.
+Nine Lives is a change to virtax's own monitor, the process that a virtual machine lives in: twelve patches for virtax 0.1.30 ([read them in a fork of virtax](https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives)) and a small kernel module. On stock virtax a machine dies with its monitor. Here somebody always keeps what KVM needs to go on, and a new monitor takes the machine up where it stood, on the same server, tens of milliseconds later.
 
 <p align="center">
   <img src="docs/media/all.gif" alt="Terminal recording. A list of every virtax process on the server. Then one line kills them all by their control groups. The machine is in life 7 and had stood still for 28.8 ms. The client's count of answers goes on over the same connection, and uptime says that the machine has been up for 2 minutes." width="100%">
@@ -73,7 +74,7 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 | 2 min | [On a real server](#on-a-real-server) | 500 machines killed at once, with no hypervisor under them |
 | 5 min | [`kernel/ninelives.c`](kernel/ninelives.c), 357 lines | How a process is made in the memory of a dead one |
 | 5 min | [docs/design.md](docs/design.md) | The keeper, the journal, and the write in the middle |
-| 5 min | [`patches/`](patches) | Twelve commits on virtax 0.1.30, each with one purpose |
+| 5 min | [The fork of virtax](https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives), or [`patches/`](patches) | Twelve commits on virtax 0.1.30, each with one purpose |
 | 5 min | [Death at 26 places](#death-at-each-of-26-places) | Why "at any instruction" is more than luck |
 | 2 min | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | A fault of virtax that these proofs found, confirmed and fixed in 0.1.24 |
 | 2 min | [The replay](https://nine-lives.adoranto737.workers.dev/runs) | Each of 9,100 deaths and the answers around it |
@@ -810,7 +811,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 | Path | What is there |
 | --- | --- |
-| [`patches/`](patches) | The change to virtax, as twelve commits |
+| [`patches/`](patches) | The change to virtax, as twelve commits. The same twelve are on the branch `nine-lives` of [a fork](https://github.com/LSUDOKO/virtax) |
 | [`kernel/`](kernel) | The optional kernel module, under GPL-2.0 |
 | [`ninelives`](ninelives) | The operator's tool |
 | [`try`](try) | The whole thing on an empty server |
