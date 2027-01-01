@@ -25,7 +25,7 @@ thing it did to a device was done once.
  create mode 100644 worker/vmm/src/lives/points.rs
 
 diff --git a/worker/vmm/Cargo.toml b/worker/vmm/Cargo.toml
-index c791eaba..508cda1a 100644
+index 1879f76e..b4ff506b 100644
 --- a/worker/vmm/Cargo.toml
 +++ b/worker/vmm/Cargo.toml
 @@ -48,6 +48,8 @@ tonic-prost-build.workspace = true
@@ -152,7 +152,7 @@ index 6521e21e..848544c0 100644
      Ok(())
  }
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
-index 72c3ed62..9bc18c7e 100644
+index 9d32bdeb..72b66051 100644
 --- a/worker/vmm/src/lives/mod.rs
 +++ b/worker/vmm/src/lives/mod.rs
 @@ -16,6 +16,8 @@ mod book;
@@ -181,8 +181,8 @@ index 72c3ed62..9bc18c7e 100644
 +
  /// What the keeper needs of a machine besides the journal.
  struct Machine {
-     vm: Arc<VmFd>,
-@@ -144,7 +157,9 @@ pub fn begin(
+     buses: Arc<crate::vm::vcpu::Buses>,
+@@ -147,7 +160,9 @@ pub fn begin(
          still: still.clone(),
      });
      keeper::wanted();
@@ -192,7 +192,7 @@ index 72c3ed62..9bc18c7e 100644
      debug_assert!(before.is_null(), "a monitor has one machine at a time");
      let life = Life(());
      heir::taken_on();
-@@ -190,6 +205,7 @@ fn ended_by() -> Option<proto::Write> {
+@@ -193,6 +208,7 @@ fn ended_by() -> Option<proto::Write> {
  pub fn answers(value: u64) {
      if on() {
          book::answers(value);
@@ -200,7 +200,7 @@ index 72c3ed62..9bc18c7e 100644
      }
  }
  
-@@ -223,15 +239,19 @@ pub fn processors_told(processors: &[u32]) {
+@@ -226,15 +242,19 @@ pub fn processors_told(processors: &[u32]) {
  pub fn serving(id: usize) {
      if on() {
          book::begin(id);
@@ -452,10 +452,10 @@ index 00000000..95b1b42e
 +    }
 +}
 diff --git a/worker/vmm/src/lives/snapshot.rs b/worker/vmm/src/lives/snapshot.rs
-index 84deed1f..cff2de9b 100644
+index f0a3b109..b9e00879 100644
 --- a/worker/vmm/src/lives/snapshot.rs
 +++ b/worker/vmm/src/lives/snapshot.rs
-@@ -97,6 +97,10 @@ pub fn take(machine: &Machine, envelope: &proto::Envelope) -> anyhow::Result<Sna
+@@ -102,6 +102,10 @@ pub fn take(machine: &Machine, envelope: &proto::Envelope) -> anyhow::Result<Sna
      };
      let mut plugs = proto::Plugs::decode(read(book::SLOTS_TOLD))?;
      plugs.processors = proto::Plugs::decode(read(book::PROCESSORS_TOLD))?.processors;
@@ -467,10 +467,10 @@ index 84deed1f..cff2de9b 100644
          && !unserved.contains(&end)
      {
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index e1438730..7cfcb3a5 100644
+index 34cd0ffa..d8fb4e7e 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
-@@ -761,6 +761,7 @@ impl Orders {
+@@ -915,6 +915,7 @@ impl Orders {
          }))
          .await
          .context("the machine cannot be built again")?;
@@ -479,10 +479,10 @@ index e1438730..7cfcb3a5 100644
              held.boots = boots.saturating_sub(1);
          }
 diff --git a/worker/vmm/src/vm/arch/x86_64/mod.rs b/worker/vmm/src/vm/arch/x86_64/mod.rs
-index 9dbb0bd3..122cb7e4 100644
+index a293734f..34a43f1d 100644
 --- a/worker/vmm/src/vm/arch/x86_64/mod.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/mod.rs
-@@ -278,6 +278,12 @@ pub fn devices(
+@@ -314,6 +314,12 @@ pub fn devices(
          shared(legacy::Power::new(endings.clone())),
      );
      ports.insert(u64::from(layout::CLOCK), 2, clock);
@@ -496,10 +496,10 @@ index 9dbb0bd3..122cb7e4 100644
      ports.insert(u64::from(layout::PCI_PORTS), 8, configuration);
      memory.insert(layout::ECAM, layout::ECAM_SIZE, ecam);
 diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
-index fbc4f254..e1860a89 100644
+index fdaab56f..3ce15807 100644
 --- a/worker/vmm/src/vm/mod.rs
 +++ b/worker/vmm/src/vm/mod.rs
-@@ -1450,6 +1450,9 @@ impl Built {
+@@ -1613,6 +1613,9 @@ impl Built {
              crate::lives::clock(lock(&clock).index());
              lock(&root).journal();
              let plugs = crate::lives::plugs();
@@ -509,15 +509,15 @@ index fbc4f254..e1860a89 100644
              presence.go_on(&plugs.processors);
              hotplug.go_on(plugs.up, plugs.down, plugs.events)?;
              crate::lives::unserved(&buses);
-@@ -1460,6 +1463,7 @@ impl Built {
+@@ -1623,6 +1626,7 @@ impl Built {
                  interrupt.write(1)?;
              }
              gate.set(wanted);
 +            crate::lives::point("heir.running");
          }
          steps.mark("started");
-         if how == How::Carried {
-@@ -1534,6 +1538,7 @@ impl Built {
+         if how != How::Booted {
+@@ -1693,6 +1697,7 @@ impl Built {
          }
          steps.mark("told");
          steps.log(how.said());
@@ -525,7 +525,7 @@ index fbc4f254..e1860a89 100644
          Ok(Vm {
              _life: life,
              paused_us: std::sync::atomic::AtomicU64::new(0),
-@@ -1607,7 +1612,9 @@ impl Prepared {
+@@ -1795,7 +1800,9 @@ impl Prepared {
              );
          }
          self.0.steps.mark("joined");
@@ -536,18 +536,18 @@ index fbc4f254..e1860a89 100644
              true => Wanted::Pause,
              false => Wanted::Run,
 diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
-index 16e1115b..1b7bd687 100644
+index bd50cf08..95141be4 100644
 --- a/worker/vmm/src/vm/virtio/vhost_user.rs
 +++ b/worker/vmm/src/vm/virtio/vhost_user.rs
-@@ -648,6 +648,7 @@ impl VhostUserBlock {
-         self.link = Some(link);
+@@ -772,6 +772,7 @@ impl VhostUserBlock {
+         self.joined(link);
          self.lease = Some(lease);
          self.in_flight = None;
 +        crate::lives::point("disk.joined");
          Ok(())
      }
  
-@@ -1051,6 +1052,7 @@ impl Backend for VhostUserBlock {
+@@ -1242,6 +1243,7 @@ impl Backend for VhostUserBlock {
          let (Some(before), Some(link)) = (self.before.take(), &self.link) else {
              return false;
          };

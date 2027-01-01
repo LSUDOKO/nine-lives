@@ -329,7 +329,7 @@ index 226bfd3f..efe798f9 100644
      ON.store(true, Ordering::Release);
      Ok(())
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
-index 4715584f..4c2190f4 100644
+index c6a27510..6389da4d 100644
 --- a/worker/vmm/src/lives/mod.rs
 +++ b/worker/vmm/src/lives/mod.rs
 @@ -13,6 +13,7 @@
@@ -349,7 +349,7 @@ index 4715584f..4c2190f4 100644
  pub use keeper::enable;
  
  /// What an exit is marked as once it is served: no reason KVM ever gives.
-@@ -142,12 +143,19 @@ pub fn begin(
+@@ -145,12 +146,19 @@ pub fn begin(
      keeper::wanted();
      let before = MACHINE.swap(Box::into_raw(machine), Ordering::AcqRel);
      debug_assert!(before.is_null(), "a monitor has one machine at a time");
@@ -371,10 +371,10 @@ index 4715584f..4c2190f4 100644
          let machine = MACHINE.swap(std::ptr::null_mut(), Ordering::AcqRel);
          if !machine.is_null() {
 diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
-index a479e9ab..e1438730 100644
+index 5e3dfbe8..34cd0ffa 100644
 --- a/worker/vmm/src/orders.rs
 +++ b/worker/vmm/src/orders.rs
-@@ -1459,6 +1459,9 @@ impl vmm_server::Vmm for Orders {
+@@ -1648,6 +1648,9 @@ impl vmm_server::Vmm for Orders {
              };
              let reply = busy(held);
              shared.publish(&holding);

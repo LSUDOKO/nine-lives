@@ -23,7 +23,7 @@ The targeted proof reached 237 of 240 attempted injections, covering all 26 site
 
 From the repository root run `python3 evidence/2027-01-01-port30/replay.py`. This checks the events, elapsed times, storage process changes, stopped controls, site totals and payment ledger and requires the reported checks for stream, renewal and upgrade to pass. Each artifacts.tsv records the IDs and hashes of the downloaded ZIPs. Only the compressed JSON is committed.
 
-For live testing, use the [port workflow](../../.github/workflows/port30.yml) on disposable runners. The supported release pin is unchanged. To build locally on a disposable Linux checkout with the [build prerequisites](../../tools/build), run `ports/0.1.30/build`. It writes to `.build/port30/out`. Use a matching Virtax installation. To try the second keeper in a separate disposable checkout, append `benchmarks/dual.diff` once to `ports/0.1.30/monitor.diff` before building. Do not apply it over a separate kernel-rescue patch.
+For live testing, use the [port workflow](https://github.com/LSUDOKO/nine-lives/blob/68be7f7/.github/workflows/port30.yml) on disposable runners. These runs are of the port as it was then. Since 1 January 2027 the release series in `patches/` is this port, as eleven commits. To build locally on a disposable Linux checkout with the [build prerequisites](../../tools/build), run `ports/0.1.30/build`. It writes to `.build/port30/out`. Use a matching Virtax installation. To try the second keeper in a separate disposable checkout, append `benchmarks/dual.diff` once to `ports/0.1.30/monitor.diff` before building. Do not apply it over a separate kernel-rescue patch.
 
 ## Do earlier TCP retries help the application?
 
