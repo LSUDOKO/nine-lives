@@ -59,3 +59,5 @@ The [corrected workflow](https://github.com/LSUDOKO/nine-lives/actions/runs/5310
 ## What crossed a version boundary?
 
 The upgrade arm started six machines under the published [Nine Lives v0.3.0 monitor](https://github.com/LSUDOKO/nine-lives/blob/v0.3.0/tools/release), based on Virtax 0.1.25, on a host running 0.1.30. It switched them to the 0.1.30 monitor, back to the previous monitor and forward again. The recorded checks found no guest restart or lost block. The repeat recorded a maximum standstill of 121.976 ms and a maximum of 517.096 ms through guest verification. The canary also blocked a deliberately unhealthy rollout. This tests compatible monitor replacement on the same host. It does not establish compatibility for every nested CPU state or a specific security fix.
+
+The [renewal rerun](https://github.com/LSUDOKO/nine-lives/actions/runs/53108978486/job/164462736162) used the same build and limits. All six guests passed. The slowest readiness check took 469.551 ms including handoff. The repeat30 renewal JSON comes from that rerun. A successful repeat does not explain the earlier outlier.
