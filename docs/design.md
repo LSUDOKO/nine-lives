@@ -160,7 +160,7 @@ its own code a keeper begins. From then on:
    process there with `user_mode_thread`, as the kernel itself makes init. The process has the
    monitor's credentials, and its first instruction is the one the monitor named.
 4. It sets its thread-local storage, goes back into the monitor's control group, takes on the
-   monitor's limits, and is the keeper. All that follows is as after any other death.
+   monitor's limits and file mask, and is the keeper. All that follows is as after any other death.
 
 The keeper lets go of the memory when its work is done. It is the module's only promise that needs a
 program to keep it, so there is a bound: after eight keepers that died in one memory it is let go of.
