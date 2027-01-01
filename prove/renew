@@ -82,8 +82,8 @@ def main():
         vx("machine", "exec", guest, "--", "python3", "-c",
            "import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.parent.mkdir(exist_ok=True); "
            "p.write_text(sys.argv[2]); p.chmod(0o755)", probe, PROBE.replace("GUEST_ADDRESS", ip))
-    # The machines write as fast as the server's disk takes it, and a synced write then waits for 18 s at times,
-    # also with no renewal near. So the limit for being ready is there, but is not to be one on the disk.
+    # The machines write as fast as the server's disk takes it, and a synced write then waits for up to 18 s, and
+    # for 9.7 s in a machine that was not renewed yet. So the limit for being ready is there, but is not to be one on the disk.
     guards = ["--guest-check", probe, "--max-pause-ms", "5000", "--max-ready-ms", "60000"]
     staged = None
     if given.stage_assets:

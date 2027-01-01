@@ -3,7 +3,7 @@
 
 [**A real server with no hypervisor under it: 15,915 deaths, all survived**](2027-01-01-real-server), [what it showed](../docs/real-server.md)
 
-[One new monitor at a time: 12,400 rounds of kills that tear the recovery](2027-01-01-one-at-a-time) · [The two failures before it](2027-01-01-torn-timeout)
+[One new monitor at a time: 12,400 rounds of kills that tear the recovery](2027-01-01-one-at-a-time) · [The two failures before it](2027-01-01-torn-timeout) · [A renewal that a slow disk stopped](2027-01-01-slow-disk)
 
 [Every process killed at once, with the kernel module](2027-01-01-held) · [A run that a jumping clock failed](2027-01-01-clocks) · [Machines that went on outside their control group](2027-01-01-outside)
 [Fixed-rate request backlog during kills and renewals](2026-12-31-arrivals)
