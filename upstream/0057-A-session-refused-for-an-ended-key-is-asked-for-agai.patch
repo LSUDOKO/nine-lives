@@ -1,0 +1,86 @@
+From a888e31bba457c1a76fb40feb276baf68808b930 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:21:24 +0000
+Subject: [PATCH] A session refused for an ended key is asked for again each
+ second
+
+---
+ worker/storage/bucket/harness/tests/host.rs | 33 +++++++++++++++++++++
+ worker/storage/bucket/src/client.rs         |  6 +++-
+ 2 files changed, 38 insertions(+), 1 deletion(-)
+
+diff --git a/worker/storage/bucket/harness/tests/host.rs b/worker/storage/bucket/harness/tests/host.rs
+index c78fab55..e4a9cb20 100644
+--- a/worker/storage/bucket/harness/tests/host.rs
++++ b/worker/storage/bucket/harness/tests/host.rs
+@@ -146,6 +146,39 @@ async fn a_directory_bucket_s_session_is_asked_for_with_the_host_s_key() {
+     );
+ }
+ 
++/// A session refused because the host's key has ended is asked for again
++/// each second while the store refuses, never over and over at once, and is
++/// made once the host has a new key.
++#[tokio::test]
++async fn a_session_refused_for_an_ended_key_is_asked_for_again_each_second() {
++    let metadata = Metadata::start(Duration::from_secs(3600))
++        .await
++        .expect("metadata");
++    let store = Store::directory(Duration::from_secs(2));
++    taking_host_keys(&store);
++    let domain = Endpoint::zonal(BUCKET, REGION).expect("a name").host;
++    let (at, task) = store.serve_named(Some(&domain)).await.expect("served");
++    std::mem::forget(task);
++    let _client = client(at, Service::S3Express, Provider::host(metadata.at()))
++        .await
++        .expect("a session asked for with the host's key");
++    store.end_key(&key_of(0).0);
++    let before = store.requests();
++    tokio::time::sleep(Duration::from_secs(5)).await;
++    let asked = store.requests() - before;
++    assert!(
++        (2..=6).contains(&asked),
++        "a session asked for {asked} times in five seconds"
++    );
++    assert_eq!(store.sessions_made(), 1, "the ended key makes none");
++    metadata.rotate(true);
++    let by = Instant::now() + Duration::from_secs(15);
++    while store.sessions_made() < 2 {
++        assert!(Instant::now() < by, "no session with the host's new key");
++        tokio::time::sleep(Duration::from_millis(100)).await;
++    }
++}
++
+ #[tokio::test]
+ async fn an_append_cut_after_the_store_took_it_is_ours() {
+     let store = Store::directory(Duration::from_secs(300));
+diff --git a/worker/storage/bucket/src/client.rs b/worker/storage/bucket/src/client.rs
+index 51eb5911..910227b7 100644
+--- a/worker/storage/bucket/src/client.rs
++++ b/worker/storage/bucket/src/client.rs
+@@ -986,6 +986,7 @@ async fn sessions(
+     send: watch::Sender<Credentials>,
+     mut expires: Timestamp,
+ ) {
++    let mut asked = tokio::time::Instant::now();
+     loop {
+         let left = Timestamp::now().duration_until(expires);
+         let left = match left.is_negative() {
+@@ -995,11 +996,14 @@ async fn sessions(
+         let wait = left.saturating_sub(SESSION_EARLY).min(left / 2);
+         tokio::select! {
+             () = tokio::time::sleep(wait.max(SESSION_AGAIN)) => {}
+-            () = renew.notified() => {}
++            // Never sooner than SESSION_AGAIN after the last ask: a session
++            // refused as its key has ended wakes this again itself.
++            () = renew.notified() => tokio::time::sleep_until(asked + SESSION_AGAIN).await,
+         }
+         let Some(inner) = inner.upgrade() else {
+             return;
+         };
++        asked = tokio::time::Instant::now();
+         match inner.session().await {
+             Ok((credentials, until)) => {
+                 send.send_replace(credentials);
+-- 
+2.43.0
+

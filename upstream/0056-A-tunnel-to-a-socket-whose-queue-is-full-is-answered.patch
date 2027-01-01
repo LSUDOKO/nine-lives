@@ -1,0 +1,223 @@
+From 146c6490705f8796ebbc9b19fe9fa0929d5b73b9 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 20:39:18 +0000
+Subject: [PATCH] A tunnel to a socket whose queue is full is answered within
+ the patience of one to a port
+
+Init connected to a unix socket with no limit: a service that takes no more
+connections kept the tunnel, and one of init's threads, for as long as it
+stood, also after the caller had gone.
+---
+ guest/init/src/tunnel.rs   |  26 ++++++-
+ guest/init/tests/tunnel.rs | 137 +++++++++++++++++++++++++++++++++++++
+ 2 files changed, 160 insertions(+), 3 deletions(-)
+
+diff --git a/guest/init/src/tunnel.rs b/guest/init/src/tunnel.rs
+index a7ae5625..7334c53c 100644
+--- a/guest/init/src/tunnel.rs
++++ b/guest/init/src/tunnel.rs
+@@ -93,6 +93,10 @@ fn unreachable(error: &io::Error) -> Status {
+             nothing_listens()
+         }
+         Errno::ENAMETOOLONG => too_long(),
++        Errno::EAGAIN => Status::unavailable(format!(
++            "no answer from the socket within {} seconds",
++            PATIENCE.as_secs()
++        )),
+         _ => Status::unavailable(format!("cannot connect there: {error}")),
+     }
+ }
+@@ -101,6 +105,23 @@ fn too_long() -> Status {
+     Status::invalid_argument("the socket's name is longer than a socket can be named")
+ }
+ 
++/// A connection to the socket at `name`, waited for no longer than
++/// [`PATIENCE`]: a listener whose queue is full keeps a connect waiting, and
++/// the kernel holds that wait to the socket's own time to send (EAGAIN).
++fn connected(name: &Path) -> io::Result<std::os::unix::net::UnixStream> {
++    use nix::sys::socket::{AddressFamily, SockFlag, SockType, UnixAddr, sockopt};
++    let socket = nix::sys::socket::socket(
++        AddressFamily::Unix,
++        SockType::Stream,
++        SockFlag::SOCK_CLOEXEC,
++        None,
++    )?;
++    let patience = nix::sys::time::TimeVal::new(PATIENCE.as_secs().cast_signed(), 0);
++    nix::sys::socket::setsockopt(&socket, sockopt::SendTimeout, &patience)?;
++    nix::sys::socket::connect(socket.as_raw_fd(), &UnixAddr::new(name)?)?;
++    Ok(socket.into())
++}
++
+ pub struct Socket {
+     pub directory: OwnedFd,
+     pub name: Vec<u8>,
+@@ -131,7 +152,7 @@ impl Socket {
+     }
+ 
+     fn connect(&self) -> io::Result<UnixStream> {
+-        let stream = self.within(|name| std::os::unix::net::UnixStream::connect(name))?;
++        let stream = self.within(connected)?;
+         stream.set_nonblocking(true)?;
+         UnixStream::from_std(stream)
+     }
+@@ -354,8 +375,7 @@ async fn connect_as(
+             }
+             (Spot::Socket(path), Some(root)) => {
+                 let (_, name) = entered(root, &path)?;
+-                std::os::unix::net::UnixStream::connect(Path::new(OsStr::from_bytes(&name)))
+-                    .map(Made::Unix)
++                connected(Path::new(OsStr::from_bytes(&name))).map(Made::Unix)
+             }
+             (Spot::Socket(_), None) => Err(io::Error::from_raw_os_error(libc::ENOENT)),
+         })
+diff --git a/guest/init/tests/tunnel.rs b/guest/init/tests/tunnel.rs
+index 43f4d747..75a9728f 100644
+--- a/guest/init/tests/tunnel.rs
++++ b/guest/init/tests/tunnel.rs
+@@ -217,6 +217,143 @@ async fn a_tunnel_to_a_socket_at_a_path_carries_bytes_both_ways() {
+     drop(running);
+ }
+ 
++/// The seconds init takes to answer a tunnel to a place that takes no
++/// connection now, up to 20.
++async fn unanswered(channel: Channel, to: Place, r#as: Option<String>) -> String {
++    let (send, receive) = mpsc::channel(16);
++    send.send(TunnelRequest {
++        to: Some(to),
++        sent: None,
++        r#as,
++        halves: None,
++    })
++    .await
++    .expect("the tunnel takes its request");
++    let begun = std::time::Instant::now();
++    let answer = tokio::time::timeout(
++        std::time::Duration::from_secs(20),
++        InitClient::new(channel).tunnel(ReceiverStream::new(receive)),
++    )
++    .await;
++    let took = begun.elapsed().as_secs();
++    match answer {
++        Ok(Ok(_)) => "connected".to_owned(),
++        Ok(Err(status)) => format!("{:?} after {took} s: {}", status.code(), status.message()),
++        Err(_) => format!("no answer in {took} s"),
++    }
++}
++
++/// Fills the queue of `listener`, made to hold one connection, with
++/// connections of `family` to `at`: the next one waits.
++fn filled(
++    listener: &impl std::os::fd::AsFd,
++    family: nix::sys::socket::AddressFamily,
++    at: &dyn nix::sys::socket::SockaddrLike,
++) -> Vec<std::os::fd::OwnedFd> {
++    use nix::sys::socket::{Backlog, SockFlag, SockType, connect, listen, socket};
++    use std::os::fd::AsRawFd;
++    listen(listener, Backlog::new(0).expect("a queue of one")).expect("it listens");
++    (0..4)
++        .map(|_| {
++            let waits =
++                socket(family, SockType::Stream, SockFlag::SOCK_NONBLOCK, None).expect("a socket");
++            let _ = connect(waits.as_raw_fd(), at);
++            waits
++        })
++        .collect()
++}
++
++/// A service that takes no more connections, its queue full, keeps a tunnel
++/// to its socket waiting no longer than one to its port.
++#[tokio::test]
++async fn a_tunnel_to_a_socket_whose_queue_is_full_is_answered_as_one_to_a_port_is() {
++    use nix::sys::socket::{AddressFamily, SockaddrIn, UnixAddr};
++    let directory = tempfile::tempdir().expect("a directory for the socket");
++    let path = directory.path().join("busy.sock");
++    let socket = std::os::unix::net::UnixListener::bind(&path).expect("a socket to listen on");
++    let _socket = filled(
++        &socket,
++        AddressFamily::Unix,
++        &UnixAddr::new(&path).expect("a socket's address"),
++    );
++    let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("a port to listen on");
++    let port = tcp.local_addr().expect("a bound port").port();
++    let _port = filled(
++        &tcp,
++        AddressFamily::Inet,
++        &SockaddrIn::new(127, 0, 0, 1, port),
++    );
++    let assets = assets();
++    let (running, channel) = start(&assets).await;
++    let (uid, _) = me();
++    let (to_the_port, to_the_socket, as_a_user) = tokio::join!(
++        unanswered(channel.clone(), to_port(port), None),
++        unanswered(channel.clone(), to_socket(&path), None),
++        unanswered(channel.clone(), to_socket(&path), Some(uid.to_string())),
++    );
++    println!("a port:               {to_the_port}");
++    println!("a socket:             {to_the_socket}");
++    println!("a socket, as a user:  {as_a_user}");
++    for said in [to_the_port, to_the_socket, as_a_user] {
++        assert!(said.starts_with("Unavailable after 10 s"), "{said}");
++    }
++    drop(running);
++}
++
++/// The tunnels a caller gave up on leave nothing of init's waiting for good:
++/// a socket that answers is still reached after more of them than init has
++/// threads for.
++#[tokio::test]
++async fn tunnels_given_up_to_a_full_socket_leave_the_others_reached() {
++    use nix::sys::socket::{AddressFamily, UnixAddr};
++    let directory = tempfile::tempdir().expect("a directory for the sockets");
++    let busy = directory.path().join("busy.sock");
++    let socket = std::os::unix::net::UnixListener::bind(&busy).expect("a socket to listen on");
++    let _socket = filled(
++        &socket,
++        AddressFamily::Unix,
++        &UnixAddr::new(&busy).expect("a socket's address"),
++    );
++    let well = directory.path().join("well.sock");
++    let listener = tokio::net::UnixListener::bind(&well).expect("a socket to listen on");
++    tokio::spawn(async move {
++        while let Ok((stream, _)) = listener.accept().await {
++            tokio::spawn(shout(stream));
++        }
++    });
++    let assets = assets();
++    let (running, channel) = start(&assets).await;
++    let second = std::time::Duration::from_secs(1);
++    let given_up: Vec<_> = (0..520)
++        .map(|_| {
++            let (channel, busy) = (channel.clone(), to_socket(&busy));
++            tokio::spawn(async move {
++                let _ = tokio::time::timeout(second, tunnel(channel, busy, &[])).await;
++            })
++        })
++        .collect();
++    for one in given_up {
++        one.await.expect("a caller gives up");
++    }
++    let begun = std::time::Instant::now();
++    let came = tokio::time::timeout(second * 20, tunnel(channel, to_socket(&well), &[b"hi"])).await;
++    println!(
++        "the other socket, after 520 tunnels given up: {} after {} s",
++        if came.is_ok() {
++            "answered"
++        } else {
++            "no answer"
++        },
++        begun.elapsed().as_secs()
++    );
++    assert_eq!(
++        came.expect("the other socket is reached")
++            .expect("the tunnel works"),
++        b"HI"
++    );
++    drop(running);
++}
++
+ fn nothing_listens(status: &tonic::Status) {
+     assert_eq!(status.code(), Code::NotFound, "{status:?}");
+     let detail: NothingListens =
+-- 
+2.43.0
+

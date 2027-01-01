@@ -1,0 +1,7 @@
+# virtax main at 8b14ca6b, with the mend (upstream/0032)
+
+$ cargo test -q -p virtax-worker --bins a_name_server_that_cannot_answer_is_passed_over_for_the_next
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1262 filtered out; finished in 0.00s
+

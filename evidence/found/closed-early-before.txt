@@ -1,0 +1,32 @@
+# virtax main at 068ff2b7, as it is, with the new tests
+
+# in a network namespace of its own with one address, so that the test's registry is reached at an address that is not loopback
+$ cargo test -q -p virtax-images closes
+running 3 tests
+tests::a_url_whose_server_closes_the_connection_with_no_answer_is_busy --- FAILED
+tests::made::a_disk_from_a_url_whose_server_closes_two_connections_first_is_made --- FAILED
+served_tests::a_registry_that_closes_the_connection_with_no_answer_is_busy_not_no_such_image --- FAILED
+failures:
+---- tests::a_url_whose_server_closes_the_connection_with_no_answer_is_busy stdout ----
+thread 'tests::a_url_whose_server_closes_the_connection_with_no_answer_is_busy' (26454) panicked at worker/images/src/tests.rs:524:5:
+Err(Unreadable { url: "http://127.0.0.1:45965/disk.raw", reason: "Get \"http://127.0.0.1:45965/disk.raw\": EOF" })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+---- tests::made::a_disk_from_a_url_whose_server_closes_two_connections_first_is_made stdout ----
+thread 'tests::made::a_disk_from_a_url_whose_server_closes_two_connections_first_is_made' (26455) panicked at worker/images/src/tests.rs:848:10:
+the layer is made: Url(Unreadable { url: "http://127.0.0.1:33097/disk.raw", reason: "Get \"http://127.0.0.1:33097/disk.raw\": EOF" })
+---- served_tests::a_registry_that_closes_the_connection_with_no_answer_is_busy_not_no_such_image stdout ----
+thread 'served_tests::a_registry_that_closes_the_connection_with_no_answer_is_busy_not_no_such_image' (26453) panicked at worker/images/src/served_tests.rs:868:5:
+Err(NoSuchImage { image: ImageName("10.77.0.2:44351/test/image:latest"), reason: "Get \"http://10.77.0.2:44351/v2/test/image/manifests/latest\": EOF" })
+failures:
+    served_tests::a_registry_that_closes_the_connection_with_no_answer_is_busy_not_no_such_image
+    tests::a_url_whose_server_closes_the_connection_with_no_answer_is_busy
+    tests::made::a_disk_from_a_url_whose_server_closes_two_connections_first_is_made
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 101 filtered out; finished in 1.48s
+error: test failed, to rerun pass `-p virtax-images --lib`
+
+$ cd worker/images && go test -run TestANameServer .
+--- FAIL: TestANameServerThatFailsForNowIsPassingAndNoSuchNameIsNot (0.82s)
+    passing_test.go:58: SERVFAIL: passing is false, want true: Get "https://registry.example/v2/": dial tcp: lookup registry.example on 10.255.255.53:53: server misbehaving
+FAIL
+FAIL	github.com/boxd-sh/virtax/worker/images	0.828s
+FAIL

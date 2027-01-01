@@ -1,0 +1,19 @@
+machine mch_a3318af4ba1e880ca656 at 10.64.0.2, monitor 7419, lives {'machine': 'mch_a3318af4ba1e880ca656', 'monitor': 7419, 'keeper': 7526, 'life': 1, 'deaths': []}
+waiting for client greeting and clock samples
+the machine did not come back from kill 3, of its torn
+collecting final client response
+{"kills": 3, "survived": 2, "standstill_ms": {"p50": 16.95, "p99": 16.95, "max": 16.95}, "waited_ms": {"p50": 72.71, "p99": 72.71, "max": 72.71}, "disk_ms": {"p50": 16.483, "p99": 16.483, "max": 16.483}}
+320 questions, the slowest took 72.71 ms; None steps counted; {'writes': None, 'reads': None, 'wrong': None, 'errors': None}; its phase is stopped; broken: after 21.7 s: timed out
+life 4: 81 descriptors, 1552 KiB of its own, stood still for 12.838 ms
+life 7: 81 descriptors, 1532 KiB of its own, stood still for 16.95 ms
+ ok  a later life has no more descriptors than an earlier one
+FAIL every kill was survived
+ ok  no monitor hung
+FAIL the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+ ok  its disk went on after the last kill
+FAIL the same boot
+FAIL the count in its memory is right
+FAIL every block of its disk read back as written
+##[error]Process completed with exit code 1.

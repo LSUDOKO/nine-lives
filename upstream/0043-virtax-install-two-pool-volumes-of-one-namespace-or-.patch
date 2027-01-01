@@ -1,0 +1,121 @@
+From 7a8c67ee94b1199cd6d90e9da585a69ca1dd97ee Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 16:35:00 +0000
+Subject: [PATCH] virtax-install: two pool volumes of one namespace or one file
+ are refused
+
+---
+ installer/src/bucket_tests.rs | 51 +++++++++++++++++++++++++++++++++++
+ installer/src/spec.rs         | 30 +++++++++++++++++++++
+ 2 files changed, 81 insertions(+)
+
+diff --git a/installer/src/bucket_tests.rs b/installer/src/bucket_tests.rs
+index 944720b4..ae8ae115 100644
+--- a/installer/src/bucket_tests.rs
++++ b/installer/src/bucket_tests.rs
+@@ -632,3 +632,54 @@ fn a_gcs_prefix_with_an_empty_part_is_refused_and_an_s3_one_is_not() {
+             .unwrap_or_else(|_| panic!("an S3 prefix {written:?} is as released"));
+     }
+ }
++
++/// Two pool volumes that are one NVMe namespace, or one file, would write over each other as two buckets with one
++/// prefix would: the cluster hands out the places of each by its name alone.
++#[test]
++fn two_pool_volumes_of_one_namespace_or_one_file_are_refused() {
++    let target = "\n[worker.storage.target]\npaths = [\"10.0.0.10:4420\"]\nsubsystem = \"nqn.2024-08.example:block\"\nhost_nqn = \"nqn.2014-08.example:worker-0\"\nhost_id = \"00000000-0000-4000-8000-000000000002\"\n";
++    let namespace =
++        |name: &str, nguid: &str| format!("\n[worker.storage.pools.{name}]\nnguid = \"{nguid}\"\n");
++    let file = |name: &str, file: &str| {
++        format!("\n[worker.storage.pools.{name}]\nfile = \"{file}\"\nsize = \"64GiB\"\n")
++    };
++    let of = |pools: String| parsed(&format!("{CONTROL}{}", worker("worker-0", 2, &pools)));
++    let one = "00000000-0000-4000-8000-0000000000aa";
++    let other = "00000000-0000-4000-8000-0000000000bb";
++    let mut taken = Vec::new();
++    for (what, first, second, apart) in [
++        (
++            "one namespace",
++            format!("{target}{}", namespace("fast", one)),
++            namespace("large", "000000000000400080000000000000AA"),
++            namespace("large", other),
++        ),
++        (
++            "one file",
++            file("fast", "/srv/pool.img"),
++            file("large", "/srv/pool.img"),
++            file("large", "/srv/large.img"),
++        ),
++    ] {
++        assert!(
++            of(format!("{first}{apart}")).is_ok(),
++            "{what}: two volumes apart"
++        );
++        match of(format!("{first}{second}")) {
++            Ok(_) => taken.push(what),
++            Err(refused) => {
++                let said = refused.to_string();
++                assert!(
++                    said.contains("'fast'")
++                        && said.contains("'large'")
++                        && said.contains("write over each other"),
++                    "{said}"
++                );
++            }
++        }
++    }
++    assert!(
++        taken.is_empty(),
++        "taken, pools 'fast' and 'large' being {taken:?}"
++    );
++}
+diff --git a/installer/src/spec.rs b/installer/src/spec.rs
+index 20380860..28c015ee 100644
+--- a/installer/src/spec.rs
++++ b/installer/src/spec.rs
+@@ -944,6 +944,7 @@ impl ClusterSpec {
+         }
+ 
+         check_file_pools(&self.worker)?;
++        check_apart(&self.worker)?;
+         check_buckets(&self.worker)?;
+         check_machines_block(self, &[])?;
+         check_evpn(self)?;
+@@ -1435,6 +1436,35 @@ fn check_file_pools(workers: &[WorkerNode]) -> Result<()> {
+     )
+ }
+ 
++/// Two pool volumes of one worker that are one NVMe namespace or one file are refused, as two buckets that meet are:
++/// the cluster hands out the places of each volume by its name alone, so they would write over each other.
++fn check_apart(workers: &[WorkerNode]) -> Result<()> {
++    for node in workers {
++        let mut first: BTreeMap<(&str, PathBuf), &str> = BTreeMap::new();
++        for (name, pool) in &node.storage.pools {
++            let is = match pool {
++                StoragePoolSpec::Namespace { nguid, .. } => {
++                    let field = format!("storage.pools.{name}.nguid");
++                    let hex = normalize_uuid_hex(nguid, &field, &node.name)?;
++                    ("the NVMe namespace", PathBuf::from(hex))
++                }
++                StoragePoolSpec::File { file, .. } => ("the file", PathBuf::from(file)),
++                StoragePoolSpec::Bucket { .. } | StoragePoolSpec::GcsBucket { .. } => continue,
++            };
++            if let Some(other) = first.get(&is) {
++                bail!(
++                    "worker '{}' pool volumes '{other}' and '{name}' are both {} {}, so they would write over each other: give each one of its own",
++                    node.name,
++                    is.0,
++                    is.1.display()
++                );
++            }
++            first.insert(is, name);
++        }
++    }
++    Ok(())
++}
++
+ fn check_move_still(still: Option<f64>, at_most: Option<f64>) -> Result<()> {
+     for (name, given) in [
+         ("cluster.move_still", still),
+-- 
+2.43.0
+

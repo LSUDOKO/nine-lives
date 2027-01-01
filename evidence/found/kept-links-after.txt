@@ -1,0 +1,38 @@
+# virtax main at 7fe5cd00, with the mend (upstream/0030)
+
+# busybase: an image of one static busybox and links to it; ln is called as /bin/busybox ln
+
+$ cat Dockerfile
+FROM busybase:1
+RUN mkdir /app && echo old > /app/tool && ln /app/tool /app/tool-1.0
+RUN echo new > /app/tool
+$ docker run --rm replaced sh -c 'for f in /app/*; do echo "$f: $(cat $f)"; done'
+/app/tool: new
+/app/tool-1.0: old
+# the disk virtax makes of the same layers
+converted
+$ debugfs -R 'cat /app/tool' disk
+new
+$ debugfs -R 'cat /app/tool-1.0' disk
+old
+
+$ cat Dockerfile
+FROM busybase:1
+RUN mkdir /app && echo old > /app/tool && ln /app/tool /app/tool-1.0
+RUN rm /app/tool
+$ docker run --rm removed sh -c 'for f in /app/*; do echo "$f: $(cat $f)"; done'
+/app/tool-1.0: old
+# the disk virtax makes of the same layers
+converted
+$ debugfs -R 'cat /app/tool' disk
+/app/tool: File not found by ext2_lookup 
+$ debugfs -R 'cat /app/tool-1.0' disk
+old
+
+$ cd worker/images && go test -count=1 -v -run 'TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName|TestAKeptLink' .
+=== RUN   TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName
+--- PASS: TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName (0.00s)
+=== RUN   TestAKeptLinkDoesNotCountItsLayerTwice
+--- PASS: TestAKeptLinkDoesNotCountItsLayerTwice (0.00s)
+PASS
+ok  	github.com/boxd-sh/virtax/worker/images	0.008s

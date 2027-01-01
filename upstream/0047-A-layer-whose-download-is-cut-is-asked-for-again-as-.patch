@@ -1,0 +1,176 @@
+From 440ffbba63dda916d7a2acec275830d9a22fdb4d Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:45:02 +0000
+Subject: [PATCH] A layer whose download is cut is asked for again, as a URL's
+ body is
+
+---
+ worker/images/images.go           | 28 +++++++++++++++++--
+ worker/images/src/served_tests.rs | 46 ++++++++++++++++++++++++++++++-
+ worker/images/src/tests.rs        | 22 +++++++++++++++
+ 3 files changed, 93 insertions(+), 3 deletions(-)
+
+diff --git a/worker/images/images.go b/worker/images/images.go
+index 48a69471..2d548733 100644
+--- a/worker/images/images.go
++++ b/worker/images/images.go
+@@ -261,11 +261,12 @@ func fetch(ctx context.Context, reference name.Reference, username, password str
+ }
+ 
+ // asking is how the registry of reference is asked: through the reach's
+-// transport, which notes a busy answer's Retry-After, with the credential.
++// transport, which notes a busy answer's Retry-After and tells a body cut
++// short from a layer that ends too early, with the credential.
+ func asking(ctx context.Context, reference name.Reference, username, password string, r *reach) []remote.Option {
+ 	return []remote.Option{
+ 		remote.WithContext(ctx),
+-		remote.WithTransport(keptFor(notingRetryAfter{r.transport()}, reference, username != "" || password != "", r.anyTokenHost)),
++		remote.WithTransport(keptFor(tellingCuts{notingRetryAfter{r.transport()}}, reference, username != "" || password != "", r.anyTokenHost)),
+ 		remote.WithAuth(authenticator(username, password)),
+ 	}
+ }
+@@ -611,6 +612,29 @@ func (c *cutShort) Error() string {
+ 
+ func (c *cutShort) Unwrap() error { return c.err }
+ 
++// tellingCuts is a transport whose answers' bodies end in a cutShort when
++// their connection is cut: a tar or a gzip that stops too early ends in the
++// same io.ErrUnexpectedEOF, and asking again mends only the first.
++type tellingCuts struct{ inner http.RoundTripper }
++
++func (t tellingCuts) RoundTrip(request *http.Request) (*http.Response, error) {
++	response, err := t.inner.RoundTrip(request)
++	if err == nil && response.Body != nil {
++		response.Body = cutTold{response.Body}
++	}
++	return response, err
++}
++
++type cutTold struct{ io.ReadCloser }
++
++func (c cutTold) Read(b []byte) (int, error) {
++	n, err := c.ReadCloser.Read(b)
++	if err == io.ErrUnexpectedEOF {
++		err = &cutShort{err}
++	}
++	return n, err
++}
++
+ // unnamed is err with the URL it names, if any, said as shown says it: a
+ // URL's query may carry a signature, and a reason is kept on the record.
+ func unnamed(err error) error {
+diff --git a/worker/images/src/served_tests.rs b/worker/images/src/served_tests.rs
+index 0bf2b850..82ddfc34 100644
+--- a/worker/images/src/served_tests.rs
++++ b/worker/images/src/served_tests.rs
+@@ -158,6 +158,9 @@ struct Serving {
+     retry_after: Option<&'static str>,
+     /// Whether a HEAD's answer leaves out the manifest's digest.
+     head_without_digest: bool,
++    /// The blob whose downloads are cut half way, the connection closed, and
++    /// how many of them are.
++    cut: Option<(String, Arc<std::sync::atomic::AtomicUsize>)>,
+ }
+ 
+ impl Serving {
+@@ -263,8 +266,20 @@ fn serve_with(
+                     body.len()
+                 );
+                 let _ = stream.write_all(head.as_bytes());
++                let cut = method == "GET"
++                    && serving.cut.as_ref().is_some_and(|(blob, left)| {
++                        *blob == digest
++                            && left
++                                .try_update(
++                                    std::sync::atomic::Ordering::SeqCst,
++                                    std::sync::atomic::Ordering::SeqCst,
++                                    |left| left.checked_sub(1),
++                                )
++                                .is_ok()
++                    });
+                 if method != "HEAD" {
+-                    let _ = stream.write_all(&body);
++                    let whole = body.len();
++                    let _ = stream.write_all(&body[..if cut { whole / 2 } else { whole }]);
+                 }
+             });
+         }
+@@ -309,6 +324,24 @@ pub(crate) fn served_busy(
+     (image, ImageDigest::new(digest))
+ }
+ 
++/// As [`served`], of one layer, whose first `cuts` downloads end half way,
++/// the connection closed.
++pub(crate) fn served_cut(cuts: usize) -> (ImageName, ImageDigest) {
++    let layer = Layer::tar(a_tar_of(&[7; 64 << 10]));
++    let serving = Serving {
++        cut: Some((sha256(&layer.bytes), Arc::new(cuts.into()))),
++        ..Serving::default()
++    };
++    let (manifest, digest, blobs) = manifest_of(a_config(), vec![layer], architecture());
++    let image = serve_with(
++        vec![(digest.clone(), MANIFEST, manifest)],
++        blobs,
++        |_| None,
++        serving,
++    );
++    (image, ImageDigest::new(digest))
++}
++
+ /// A registry's too-many-requests, as Docker Hub words it.
+ pub(crate) fn too_many_requests() -> (&'static str, Vec<u8>) {
+     (
+@@ -452,6 +485,17 @@ fn a_layer_whose_tar_stops_inside_a_file_is_no_such_image_even_with_its_right_di
+     );
+ }
+ 
++#[test]
++fn a_layer_whose_download_is_cut_is_busy_not_no_such_image() {
++    let (image, digest) = served_cut(1);
++    let failed = converted(&image, &digest);
++    assert!(
++        matches!(&failed, Err(ImageError::Busy { reason, .. }) if reason.contains("the body ended before its length")),
++        "{failed:?}"
++    );
++    converted(&image, &digest).expect("the same image converts when asked again");
++}
++
+ #[test]
+ fn a_layer_that_claims_gzip_and_is_not_gzip_is_not_unpacked_either() {
+     let mut bytes = vec![0x1f, 0x8b];
+diff --git a/worker/images/src/tests.rs b/worker/images/src/tests.rs
+index 66f345df..e30c4068 100644
+--- a/worker/images/src/tests.rs
++++ b/worker/images/src/tests.rs
+@@ -941,6 +941,28 @@ mod made {
+         waited_for(&made.waits, "429 Too Many Requests");
+     }
+ 
++    #[test]
++    fn a_disk_from_an_image_whose_layer_is_cut_twice_as_it_comes_is_made_and_said_why_it_waited() {
++        let (image, digest) = crate::served_tests::served_cut(2);
++        let Reach::Public(public) = crate::served_tests::known(&image) else {
++            unreachable!("the registry is reached as public");
++        };
++        let made = made_reaching(
++            &Source::Image {
++                image,
++                digest,
++                credentials: None,
++                size: 256 * MIB,
++                architecture: Architecture::of_this_host(),
++            },
++            &public,
++        );
++
++        assert!(made.made.says.is_some_and(|says| says.args == ["/hello"]));
++        clean(&made.read);
++        waited_for(&made.waits, "the body ended before its length");
++    }
++
+     #[test]
+     fn a_disk_from_a_url_whose_server_answers_unavailable_twice_is_made_and_said_why_it_waited() {
+         let served: Vec<u8> = (0..1 << 20).map(|at: u32| (at % 251) as u8).collect();
+-- 
+2.43.0
+

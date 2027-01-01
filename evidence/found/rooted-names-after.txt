@@ -1,0 +1,50 @@
+# virtax main at 7fe5cd00, with the mend (upstream/0031)
+
+# app: an image that ko 0.17.1 built, with two files in its kodata, greeting and sample
+$ tar tPf the layer of its kodata
+/var
+/var/run
+/var/run/ko
+/var/run/ko/greeting
+/var/run/ko/sample
+
+$ docker run --rm --entrypoint sh app -c 'cd /var/run/ko; for f in *; do echo "$f: $(cat $f)"; done'
+greeting: hello from the ko image
+sample: a sample
+# the disk virtax makes of the same layers
+converted
+$ debugfs -R 'cat /var/run/ko/greeting' disk
+hello from the ko image
+$ debugfs -R 'cat /var/run/ko/sample' disk
+a sample
+
+$ cat Dockerfile
+FROM app
+COPY greeting /var/run/ko/greeting
+$ docker run --rm --entrypoint sh replaced -c 'cd /var/run/ko; for f in *; do echo "$f: $(cat $f)"; done'
+greeting: hello from my own layer
+sample: a sample
+# the disk virtax makes of the same layers
+converted
+$ debugfs -R 'cat /var/run/ko/greeting' disk
+hello from my own layer
+$ debugfs -R 'cat /var/run/ko/sample' disk
+a sample
+
+$ cat Dockerfile
+FROM app
+RUN rm /var/run/ko/sample
+$ docker run --rm --entrypoint sh removed -c 'cd /var/run/ko; for f in *; do echo "$f: $(cat $f)"; done'
+greeting: hello from the ko image
+# the disk virtax makes of the same layers
+converted
+$ debugfs -R 'cat /var/run/ko/greeting' disk
+hello from the ko image
+$ debugfs -R 'cat /var/run/ko/sample' disk
+/var/run/ko/sample: File not found by ext2_lookup 
+
+$ cd worker/images && go test -count=1 -v -run 'TestANameWrittenFromTheRootIsTheSameFile' .
+=== RUN   TestANameWrittenFromTheRootIsTheSameFile
+--- PASS: TestANameWrittenFromTheRootIsTheSameFile (0.00s)
+PASS
+ok  	github.com/boxd-sh/virtax/worker/images	0.008s

@@ -142,10 +142,46 @@ death in between would leave a machine that is said to run and does nothing.
 A machine whose state was given out, to move or to sleep, does not outlive its monitor until it is
 resumed. It may already run elsewhere.
 
+## When nobody is left
+
+One kill may take both: of their control group, or the kernel's own when the host is short of
+memory, which ends every process that shares the monitor's memory. Then the machine's processors
+are still KVM's, but KVM answers only the memory (the kernel's `mm`) that made the machine, and no
+process has that memory any more. None can join it either: `clone(CLONE_VM)` shares the caller's own.
+
+[`kernel/ninelives.c`](../kernel/ninelives.c) is a small module for that. Before the monitor makes
+its keeper, it asks the module to hold its memory and its table of descriptors, and says where in
+its own code a keeper begins. From then on:
+
+1. The module has a reference to both. What the last process leaves as it dies is not taken apart:
+   KVM's machine, its processors, the taps, the listening socket and the journal are all as they were.
+2. It waits on the ends of the monitor and of the keeper. It acts only when both are gone.
+3. A thread of the kernel takes that memory on (`kthread_use_mm`) and the descriptors, and makes a
+   process there with `user_mode_thread`, as the kernel itself makes init. The process has the
+   monitor's credentials, and its first instruction is the one the monitor named.
+4. It sets its thread-local storage, goes back into the monitor's control group, takes on the
+   monitor's limits and file mask, and is the keeper. All that follows is as after any other death.
+
+The keeper lets go of the memory when its work is done. It is the module's only promise that needs a
+program to keep it, so there is a bound: after eight keepers that died in one memory it is let go of.
+
+The kernel takes the private pages of a process that it killed for want of memory, but gives
+it two seconds to end by itself first. The new keeper reads the machine within milliseconds.
+
+A keeper that is killed in the middle of its work is followed by another in the same way, so it
+leaves what it cannot learn twice: KVM says an unserved write once, and a monitor may have been
+started already. The next keeper first takes the machine's state away from that monitor, by the same
+compare-and-swap that would have given it. Either it has the machine, or it never will.
+
+Three things of the kernel are not meant for modules. `user_mode_thread` is not exported, and is
+found with a kprobe. A table of descriptors is worn by a thread for as long as it makes the process.
+And the module has to be built for the kernel that runs, as virtax's own has. Without the module
+all is as it was: a machine ends when both are killed.
+
 ## What ends a machine still
 
-- The monitor and its keeper killed in the same instant.
-- The kernel's out-of-memory killer, which kills all that share a memory.
+- Without the module: the monitor and its keeper killed in the same instant, and with that the
+  kernel's out-of-memory killer.
 - The host's kernel.
 - Nine monitors in a row that live less than 250 ms each: then the machine itself is what
   kills them.

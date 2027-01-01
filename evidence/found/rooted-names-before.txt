@@ -1,0 +1,50 @@
+# virtax main at 7fe5cd00, as it is
+
+# app: an image that ko 0.17.1 built, with two files in its kodata, greeting and sample
+$ tar tPf the layer of its kodata
+/var
+/var/run
+/var/run/ko
+/var/run/ko/greeting
+/var/run/ko/sample
+
+$ docker run --rm --entrypoint sh app -c 'cd /var/run/ko; for f in *; do echo "$f: $(cat $f)"; done'
+greeting: hello from the ko image
+sample: a sample
+# the disk virtax makes of the same layers
+converted
+$ debugfs -R 'cat /var/run/ko/greeting' disk
+hello from the ko image
+$ debugfs -R 'cat /var/run/ko/sample' disk
+a sample
+
+$ cat Dockerfile
+FROM app
+COPY greeting /var/run/ko/greeting
+$ docker run --rm --entrypoint sh replaced -c 'cd /var/run/ko; for f in *; do echo "$f: $(cat $f)"; done'
+greeting: hello from my own layer
+sample: a sample
+# the disk virtax makes of the same layers
+no such image: REGISTRY/test/image:latest: making a disk of the image failed in the image library, in words not said (*errors.errorString)
+
+$ cat Dockerfile
+FROM app
+RUN rm /var/run/ko/sample
+$ docker run --rm --entrypoint sh removed -c 'cd /var/run/ko; for f in *; do echo "$f: $(cat $f)"; done'
+greeting: hello from the ko image
+# the disk virtax makes of the same layers
+converted
+$ debugfs -R 'cat /var/run/ko/greeting' disk
+hello from the ko image
+$ debugfs -R 'cat /var/run/ko/sample' disk
+a sample
+
+$ cd worker/images && go test -count=1 -v -run 'TestANameWrittenFromTheRootIsTheSameFile' .
+=== RUN   TestANameWrittenFromTheRootIsTheSameFile
+    merge_test.go:211: the disk holds /app/a=new app/a=old app/gone=gone app=/, not app/a=new app=/
+    merge_test.go:212: the disk holds /app/a=old /app/gone=gone /app=/ app/a=new, not app/a=new app=/
+    merge_test.go:213: the disk holds /app/a=new /app=/ app/a=old app/gone=gone app=/, not app/a=new app=/
+--- FAIL: TestANameWrittenFromTheRootIsTheSameFile (0.00s)
+FAIL
+FAIL	github.com/boxd-sh/virtax/worker/images	0.008s
+FAIL

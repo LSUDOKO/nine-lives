@@ -1,0 +1,72 @@
+From 663696878311fa8da27e420107495ec6d6665420 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 08:35:25 +0000
+Subject: [PATCH] virtax-install: a host that cannot be reached is said in
+ ssh's words, whatever was to be sent
+
+---
+ installer/src/ssh.rs | 34 ++++++++++++++++++++++++++++------
+ 1 file changed, 28 insertions(+), 6 deletions(-)
+
+diff --git a/installer/src/ssh.rs b/installer/src/ssh.rs
+index 6e8dc231..56024c5e 100644
+--- a/installer/src/ssh.rs
++++ b/installer/src/ssh.rs
+@@ -378,12 +378,12 @@ pub async fn run_stdin(target: &str, remote_cmd: &str, stdin_data: &[u8]) -> Res
+         .spawn()
+         .with_context(|| format!("failed to spawn ssh for {target}"))?;
+ 
+-    if let Some(mut stdin) = child.stdin.take() {
+-        stdin
+-            .write_all(stdin_data)
+-            .await
+-            .with_context(|| format!("failed to stream stdin over ssh to {target}"))?;
+-    }
++    // An ssh that ends early closes its input: why it did is in what it says,
++    // so that is read first.
++    let sent = match child.stdin.take() {
++        Some(mut stdin) => stdin.write_all(stdin_data).await,
++        None => Ok(()),
++    };
+ 
+     let output = child
+         .wait_with_output()
+@@ -400,6 +400,7 @@ pub async fn run_stdin(target: &str, remote_cmd: &str, stdin_data: &[u8]) -> Res
+             stderr.trim()
+         );
+     }
++    sent.with_context(|| format!("failed to stream stdin over ssh to {target}"))?;
+     Ok(CommandOutput { stdout })
+ }
+ 
+@@ -575,6 +576,27 @@ mod tests {
+         assert_eq!(used, ["controlmaster false"], "Windows' ssh shares none");
+     }
+ 
++    /// What ssh says of a host it cannot reach is what the run says, however
++    /// much was to be sent there: ssh ends without reading what does not fit
++    /// in its pipe, as the node installer does not.
++    #[cfg(unix)]
++    #[tokio::test]
++    async fn a_host_that_cannot_be_reached_is_said_in_ssh_s_words_whatever_was_to_be_sent() {
++        let script = include_str!("../node/install-node.sh");
++        for sent in ["true\n", script] {
++            let error = super::run_stdin("ssh://127.0.0.1:1", "sh -s", sent.as_bytes())
++                .await
++                .err()
++                .expect("no ssh answers on port 1");
++            let said = format!("{error:#}");
++            assert!(
++                said.contains("Connection refused"),
++                "{} bytes to send: {said}",
++                sent.len()
++            );
++        }
++    }
++
+     #[cfg(unix)]
+     mod sockets {
+         use std::os::unix::fs::PermissionsExt;
+-- 
+2.43.0
+

@@ -1,6 +1,6 @@
 # Found in virtax on the way
 
-25 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading) and then [fifteen more](#fifteen-more-found-by-reading) that came from reading its code.
+63 faults of virtax itself: four that the proofs met, and [six](#six-more-found-by-reading), [fifteen](#fifteen-more-found-by-reading), [four](#four-more-found-by-reading), [two](#two-more-found-by-reading), [two](#two-more-in-how-an-images-layers-are-merged), [two](#two-more-name-servers-and-long-names), [two](#two-more-in-the-typescript-sdk), [two](#two-more-of-the-command-line), [two](#two-more-of-the-installer), [two](#two-more-of-a-single-node), [two](#two-more-of-the-storage-pools), [one](#one-more-of-the-network-fabric), [two](#two-more-of-the-certificates), [two](#two-more-of-the-worker), [two](#two-more-of-the-telemetry-and-the-guest), [two](#two-more-an-images-layers-and-the-command-line), [two](#two-more-the-installers-input-and-a-full-tunnel), [two](#two-more-a-closed-connection-and-a-full-queue), [two](#two-more-a-session-storm-and-a-busy-listing), [two](#two-more-the-python-sdk-and-the-host-services) and [one more](#one-more-a-byte-order-mark) that came from reading its code.
 
 Of the four, the proofs met three on 0.1.22, and all three are in 0.1.23 as well. The fourth was met on 0.1.23, by killing the storage server too. All were reported, and virtax fixed all four in 0.1.24:
 
@@ -128,3 +128,174 @@ In virtax 0.1.25, and on `main` at 5d1c5bb3. Each has a test that fails on virta
 | A machine started from a point, or renamed, loses every other 127.0.0.1 line of its /etc/hosts | [before](../evidence/found/hosts-names-lost-before.txt), [after](../evidence/found/hosts-names-lost-after.txt), [picture](media/found/found-hosts-names-lost.png) | [0021](../upstream/0021-Init-renames-only-the-machine-s-own-line-in-etc-host.patch) | [#2855](https://github.com/boxd-sh/virtax/issues/2855) |
 | virtax.worker.cpu.busy counts the time spent running machines twice: a host that is half idle is shown as 67% busy | [before](../evidence/found/cpu-guest-twice-before.txt), [after](../evidence/found/cpu-guest-twice-after.txt), [picture](media/found/found-cpu-guest-twice.png) | [0022](../upstream/0022-The-time-a-worker-s-processors-run-machines-is-count.patch) | [#2856](https://github.com/boxd-sh/virtax/issues/2856) |
 | Certificates for example.com and &#42;.example.com that are issued at the same time by dns-01: the first to be proven deletes the other's proof | [before](../evidence/found/proof-wiped-before.txt), [after](../evidence/found/proof-wiped-after.txt), [picture](media/found/found-proof-wiped.png) | [0023](../upstream/0023-Keep-another-certificate-s-proof-under-a-shared-name.patch) | [#2857](https://github.com/boxd-sh/virtax/issues/2857) |
+
+## Four more, found by reading
+
+In virtax 0.1.26, and on `main` at 0fc8f664. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container without KVM. None was tried on a cluster that runs, and each report says what was not tried.
+
+| The fault | The runs | The mend | The report |
+| --- | --- | --- | --- |
+| One byte in /etc/passwd that is not UTF-8 hides every user of the machine from exec | [before](../evidence/found/passwd-latin1-before.txt), [after](../evidence/found/passwd-latin1-after.txt), [picture](media/found/found-passwd-latin1.png) | [0024](../upstream/0024-A-byte-in-etc-passwd-that-is-not-UTF-8-hides-no-user.patch) | [#2990](https://github.com/boxd-sh/virtax/issues/2990) |
+| vx machine fs read --output /dev/null, run as root, replaces /dev/null with a regular file | [before](../evidence/found/read-output-before.txt), [after](../evidence/found/read-output-after.txt), [picture](media/found/found-read-output.png) | [0025](../upstream/0025-vx-machine-fs-read-output-writes-to-a-device-or-a-pi.patch) | [#2991](https://github.com/boxd-sh/virtax/issues/2991) |
+| scp -O to a gateway hangs after a file that the client could not read whole | [before](../evidence/found/scp-no-answer-before.txt), [after](../evidence/found/scp-no-answer-after.txt), [picture](media/found/found-scp-no-answer.png) | [0026](../upstream/0026-A-gateway-answers-scp-after-a-file-its-client-could-.patch) | [#2992](https://github.com/boxd-sh/virtax/issues/2992) |
+| scp -O -r of a directory without write permission through a gateway leaves out all that is in it, for a user other than root | [before](../evidence/found/scp-read-only-before.txt), [after](../evidence/found/scp-read-only-after.txt), [picture](media/found/found-scp-read-only.png) | [0027](../upstream/0027-A-gateway-gives-a-directory-received-by-scp-its-mode.patch) | [#2993](https://github.com/boxd-sh/virtax/issues/2993) |
+
+## Two more, found by reading
+
+In virtax 0.1.26, and on `main` at 8b6ae71f. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container without KVM. Neither was tried on a cluster that runs, and each report says what was not tried.
+
+| The fault | The runs | The mend | The report |
+| --- | --- | --- | --- |
+| SFTP through a gateway changes names that are not UTF-8: scp makes one file of two and says nothing, and cannot fetch what it lists | [before](../evidence/found/sftp-names-before.txt), [after](../evidence/found/sftp-names-after.txt), [picture](media/found/found-sftp-names.png) | [0028](../upstream/0028-SFTP-takes-and-gives-a-name-that-is-not-UTF-8-as-it-.patch) | [#3022](https://github.com/boxd-sh/virtax/issues/3022) |
+| A directory that an image's layer removes and makes again keeps the old files on the machine's disk: opaque whiteouts are not kept to | [before](../evidence/found/opaque-layer-before.txt), [after](../evidence/found/opaque-layer-after.txt), [picture](media/found/found-opaque-layer.png) | [0029](../upstream/0029-A-directory-an-image-s-layer-empties-holds-nothing-o.patch) | [#3023](https://github.com/boxd-sh/virtax/issues/3023) |
+
+## Two more, in how an image's layers are merged
+
+In virtax 0.1.26, and on `main` at 7fe5cd00. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container without KVM. No machine was started from the disks, and each report says what was not tried.
+
+| The fault | The runs | The mend | The report |
+| --- | --- | --- | --- |
+| A file with two names in an image loses its content on the machine's disk when a later layer removes or replaces one of them | [before](../evidence/found/kept-links-before.txt), [after](../evidence/found/kept-links-after.txt), [picture](media/found/found-kept-links.png) | [0030](../upstream/0030-A-hard-link-keeps-its-file-when-a-later-layer-takes-.patch) | [#3046](https://github.com/boxd-sh/virtax/issues/3046) |
+| An image that replaces a file of a ko image gets no disk, and one that removes a file gets it back: "/app/x" and "app/x" are two files to the layer merge | [before](../evidence/found/rooted-names-before.txt), [after](../evidence/found/rooted-names-after.txt), [picture](media/found/found-rooted-names.png) | [0031](../upstream/0031-A-name-an-image-s-layer-writes-from-the-root-is-the-.patch) | [#3047](https://github.com/boxd-sh/virtax/issues/3047) |
+
+## Two more: name servers and long names
+
+In virtax 0.1.24 to 0.1.26, and on `main` at 8b14ca6b. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container without KVM. No machine was started, and each report says what was not tried.
+
+| The fault | The runs | The mend | The report |
+| --- | --- | --- | --- |
+| A name server that answers SERVFAIL or REFUSED ends a machine's lookup: the next one of name_servers is never asked | [before](../evidence/found/next-name-server-before.txt), [after](../evidence/found/next-name-server-after.txt), [picture](media/found/found-next-name-server.png) | [0032](../upstream/0032-A-name-server-that-says-it-cannot-answer-is-passed-o.patch) | [#3063](https://github.com/boxd-sh/virtax/issues/3063) |
+| A file whose name is near the longest cannot be saved by vx machine fs read --output, nor told to a machine: File name too long | [before](../evidence/found/long-names-before.txt), [after](../evidence/found/long-names-after.txt), [picture](media/found/found-long-names.png) | [0033](../upstream/0033-A-file-of-the-longest-name-is-read-into-a-file-and-t.patch) | [#3064](https://github.com/boxd-sh/virtax/issues/3064) |
+
+## Two more, in the TypeScript SDK
+
+In virtax 0.1.24 to 0.1.26, and on `main` at 8b14ca6b. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container against the SDK's own fake server. No real cluster was asked, and each report says what was not tried.
+
+| The fault | The runs | The mend | The report |
+| --- | --- | --- | --- |
+| TypeScript SDK: a signal aborted just after the call is made is not seen: followed logs and an exec never end, and a move is sent all the same | [before](../evidence/found/aborted-as-it-opens-before.txt), [after](../evidence/found/aborted-as-it-opens-after.txt), [picture](media/found/found-aborted-as-it-opens.png) | [0034](../upstream/0034-A-call-given-up-before-it-is-sent-is-not-sent-and-wh.patch) | [#3084](https://github.com/boxd-sh/virtax/issues/3084) |
+| TypeScript SDK: a device given no name takes one that another device was given, so the machine is refused: name-twice | [before](../evidence/found/device-names-before.txt), [after](../evidence/found/device-names-after.txt), [picture](media/found/found-device-names.png) | [0035](../upstream/0035-A-device-given-no-name-at-a-machine-s-making-takes-n.patch) | [#3085](https://github.com/boxd-sh/virtax/issues/3085) |
+
+## Two more of the command line
+
+In virtax 0.1.24 to 0.1.27, and on `main` at e03ca435; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container against a stand-in for the control node. No real cluster was asked.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| `vx machine call`, `logs`, `tunnel`, `fs read` and `fs list` do nothing on Ctrl-C until their answer begins | [before](../evidence/found/interrupted-early-before.txt), [after](../evidence/found/interrupted-early-after.txt), [picture](media/found/found-interrupted-early.png) | [0036](../upstream/0036-An-interrupt-ends-vx-also-before-the-answer-to-its-c.patch) | [#3097](https://github.com/boxd-sh/virtax/issues/3097) |
+| `vx machine tunnel --listen` ends a local connection cleanly when its tunnel breaks, so half a download looks whole | [before](../evidence/found/tunnel-broken-before.txt), [after](../evidence/found/tunnel-broken-after.txt), [picture](media/found/found-tunnel-broken.png) | [0037](../upstream/0037-A-tunnel-that-breaks-resets-the-connection-vx-carrie.patch) | [#3098](https://github.com/boxd-sh/virtax/issues/3098) |
+
+## Two more of the installer
+
+In virtax 0.1.24 to 0.1.27, and on `main` at 4598eeee; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No real host was installed.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| `virtax-install` judges each file pool alone, so two that together take the room a worker keeps free get no warning | [before](../evidence/found/pools-together-before.txt), [after](../evidence/found/pools-together-after.txt), [picture](media/found/found-pools-together.png) | [0038](../upstream/0038-virtax-install-the-file-pools-on-the-layers-file-sys.patch) | [#3114](https://github.com/boxd-sh/virtax/issues/3114) |
+| `virtax-install` says "Broken pipe" in place of ssh's own reason when a host cannot be reached at the install step | [before](../evidence/found/ssh-says-why-before.txt), [after](../evidence/found/ssh-says-why-after.txt), [picture](media/found/found-ssh-says-why.png) | [0039](../upstream/0039-virtax-install-a-host-that-cannot-be-reached-is-said.patch) | [#3115](https://github.com/boxd-sh/virtax/issues/3115) |
+
+## Two more of a single node
+
+In virtax 0.1.24 to 0.1.27, and on `main` at 14030a01; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No real host was installed, and no real firewall was on.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| On a single node, the firewall lines `virtax-install` gives leave out the console's port, and the API's when it is not 7400 | [before](../evidence/found/firewall-lines-before.txt), [after](../evidence/found/firewall-lines-after.txt), [picture](media/found/found-firewall-lines.png) | [0040](../upstream/0040-virtax-install-a-single-node-s-firewall-lines-let-in.patch) | [#3123](https://github.com/boxd-sh/virtax/issues/3123) |
+| `virtax-install` takes a single node whose console or API listens on a port the ingress node takes, where it is never reached from outside | [before](../evidence/found/console-port-before.txt), [after](../evidence/found/console-port-after.txt), [picture](media/found/found-console-port.png) | [0041](../upstream/0041-virtax-install-a-single-node-s-console-and-API-liste.patch) | [#3124](https://github.com/boxd-sh/virtax/issues/3124) |
+
+## Two more of the storage pools
+
+In virtax 0.1.24 to 0.1.27, and on `main` at b9c4dfc9; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No real NVMe target was reached.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| `virtax-install` takes one pool name for two NVMe namespaces on two workers, which it refuses for buckets | [before](../evidence/found/one-name-two-namespaces-before.txt), [after](../evidence/found/one-name-two-namespaces-after.txt), [picture](media/found/found-one-name-two-namespaces.png) | [0042](../upstream/0042-virtax-install-one-pool-name-is-one-NVMe-namespace-o.patch) | [#3132](https://github.com/boxd-sh/virtax/issues/3132) |
+| Two pools that are one NVMe namespace or one file are taken, and the cluster hands out the same bytes twice | [before](../evidence/found/one-volume-twice-before.txt), [after](../evidence/found/one-volume-twice-after.txt), [the harm](../evidence/found/one-volume-twice-shown.txt), [picture](media/found/found-one-volume-twice.png) | [0043](../upstream/0043-virtax-install-two-pool-volumes-of-one-namespace-or-.patch) | [#3133](https://github.com/boxd-sh/virtax/issues/3133) |
+
+## One more of the network fabric
+
+In virtax 0.1.24 to 0.1.28, and on `main` at 9e51d3f8; the tests ran on `main`, the versions are by reading. It has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No real switch was run.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| A fabric link whose BFD check failed once carries nothing ever after when the switch comes back without BFD, and is said to be up | [before](../evidence/found/failed-check-stays-before.txt), [after](../evidence/found/failed-check-stays-after.txt), [picture](media/found/found-failed-check-stays.png) | [0044](../upstream/0044-A-link-s-failed-check-ends-with-the-session-it-faile.patch) | [#3139](https://github.com/boxd-sh/virtax/issues/3139) |
+
+## Two more of the certificates
+
+In virtax 0.1.24 to 0.1.28, and on `main` at 13e7bffd; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No cluster was installed and no real ACME authority was asked.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| Python 3.13 and later refuse every certificate of the cluster's own CA: "Missing Authority Key Identifier" | [before](../evidence/found/signed-by-whom-before.txt), [after](../evidence/found/signed-by-whom-after.txt), [the SDK's check](../evidence/found/signed-by-whom-sdk.txt), [picture](media/found/found-signed-by-whom.png) | [0045](../upstream/0045-A-certificate-of-the-cluster-s-own-CA-says-which-key.patch) | [#3154](https://github.com/boxd-sh/virtax/issues/3154) |
+| An ACME authority that is only busy makes the cluster throw its order away, and order the certificate again | [before](../evidence/found/busy-authority-before.txt), [after](../evidence/found/busy-authority-after.txt), [picture](media/found/found-busy-authority.png) | [0046](../upstream/0046-An-ACME-order-is-kept-while-its-authority-is-only-bu.patch) | [#3155](https://github.com/boxd-sh/virtax/issues/3155) |
+
+## Two more of the worker
+
+In virtax 0.1.24 to 0.1.28, and on `main` at 31cb8ea8; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No cluster was installed and no real registry was asked.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| A layer download that is cut fails the disk for good as "no such image", where the same cut of a URL is asked again | [before](../evidence/found/cut-layer-before.txt), [after](../evidence/found/cut-layer-after.txt), [picture](media/found/found-cut-layer.png) | [0047](../upstream/0047-A-layer-whose-download-is-cut-is-asked-for-again-as-.patch) | [#3161](https://github.com/boxd-sh/virtax/issues/3161) |
+| An OpenTelemetry variable that is set and empty stops the worker from starting, telemetry configured or not | [before](../evidence/found/empty-variable-before.txt), [after](../evidence/found/empty-variable-after.txt), [picture](media/found/found-empty-variable.png) | [0048](../upstream/0048-An-empty-OpenTelemetry-variable-is-as-one-not-set.patch) | [#3162](https://github.com/boxd-sh/virtax/issues/3162) |
+
+## Two more of the telemetry and the guest
+
+In virtax 0.1.24 to 0.1.29, and on `main` at ec50929e; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No cluster was installed and no machine was started.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| Every duration is counted in buckets made for milliseconds: the dashboards show a p95 of 4.75 s for calls that take 2 ms | [before](../evidence/found/second-buckets-before.txt), [after](../evidence/found/second-buckets-after.txt), [picture](media/found/found-second-buckets.png) | [0049](../upstream/0049-Durations-told-in-seconds-are-counted-in-buckets-for.patch) | [#3181](https://github.com/boxd-sh/virtax/issues/3181) |
+| A guest service that has not had its config yet when init's library is replaced never gets it | [before](../evidence/found/owed-config-before.txt), [after](../evidence/found/owed-config-after.txt), [picture](media/found/found-owed-config.png) | [0050](../upstream/0050-A-guest-service-not-configured-yet-is-configured-by-.patch) | [#3182](https://github.com/boxd-sh/virtax/issues/3182) |
+
+## Two more: an image's layers and the command line
+
+In virtax 0.1.24 to 0.1.29, and on `main` at 3fc9a517; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No cluster was installed and no machine was started.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| A directory an image's layer removes comes back with its old files when a later layer makes it again: `RUN rm -rf /app`, then `COPY . /app` | [before](../evidence/found/removed-again-before.txt), [after](../evidence/found/removed-again-after.txt), [picture](media/found/found-removed-again.png) | [0051](../upstream/0051-What-a-layer-removes-stays-removed-when-a-layer-abov.patch) | [#3221](https://github.com/boxd-sh/virtax/issues/3221) |
+| In bash, `vx` completes nothing after a `:` or a `=`: `--label env=`, `--block data=` and `--to MACHINE:` get no answer | [before](../evidence/found/bash-words-before.txt), [after](../evidence/found/bash-words-after.txt), [picture](media/found/found-bash-words.png) | [0052](../upstream/0052-vx-completes-the-parts-of-a-word-in-bash.patch) | [#3222](https://github.com/boxd-sh/virtax/issues/3222) |
+
+## Two more: the installer's input and a full tunnel
+
+In virtax 0.1.24 to 0.1.29, and on `main` at 9cb41d2f; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No cluster was installed and no machine was started.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| `virtax-install up` hands its own standard input to ssh: in a `while read` loop over cluster files, only the first cluster is installed | [before](../evidence/found/installer-input-before.txt), [after](../evidence/found/installer-input-after.txt), [picture](media/found/found-installer-input.png) | [0053](../upstream/0053-The-installer-hands-ssh-an-empty-input-never-its-own.patch) | [#3244](https://github.com/boxd-sh/virtax/issues/3244) |
+| `vx machine tunnel --listen` out of open files writes some 290,000 warnings a second and takes a whole processor | [before](../evidence/found/tunnel-full-before.txt), [after](../evidence/found/tunnel-full-after.txt), [picture](media/found/found-tunnel-full.png) | [0054](../upstream/0054-vx-waits-a-moment-before-it-tries-again-to-take-a-co.patch) | [#3245](https://github.com/boxd-sh/virtax/issues/3245) |
+
+## Two more: a closed connection and a full queue
+
+In virtax 0.1.24 to 0.1.29, and on `main` at 068ff2b7; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container. No cluster was installed and no machine was started.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| A server that closes the connection before it answers fails the disk for good, as "no such image" or an unreadable URL; so does a name server's SERVFAIL | [before](../evidence/found/closed-early-before.txt), [after](../evidence/found/closed-early-after.txt), [picture](media/found/found-closed-early.png) | [0055](../upstream/0055-A-connection-closed-with-no-answer-and-a-name-server.patch) | [#3265](https://github.com/boxd-sh/virtax/issues/3265) |
+| A tunnel to a unix socket whose queue is full never ends, and holds a thread of init after the caller has gone: after 520 of them another socket is not reached either | [before](../evidence/found/full-queue-before.txt), [after](../evidence/found/full-queue-after.txt), [picture](media/found/found-full-queue.png) | [0056](../upstream/0056-A-tunnel-to-a-socket-whose-queue-is-full-is-answered.patch) | [#3266](https://github.com/boxd-sh/virtax/issues/3266) |
+
+## Two more: a session storm and a busy listing
+
+In virtax 0.1.24 to 0.1.29, and on `main` at 613ed00a; the tests ran on `main`, the versions are by reading. Each has a test that fails on virtax as it is and passes with the mend, run in a cloud container against virtax's own stand-in store. No cluster was installed and AWS was not asked.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| S3 Express: a session refused because the key has ended is asked for again with no pause: 7,542 times in five seconds against a stand-in store | [before](../evidence/found/session-storm-before.txt), [after](../evidence/found/session-storm-after.txt), [picture](media/found/found-session-storm.png) | [0057](../upstream/0057-A-session-refused-for-an-ended-key-is-asked-for-agai.patch) | [#3293](https://github.com/boxd-sh/virtax/issues/3293) |
+| One SlowDown on the listing at a new bucket pool's first open fails the open: of all its questions only the listing is asked once | [before](../evidence/found/busy-listing-before.txt), [after](../evidence/found/busy-listing-after.txt), [picture](media/found/found-busy-listing.png) | [0058](../upstream/0058-A-listing-of-a-bucket-is-asked-again-to-its-deadline.patch) | [#3294](https://github.com/boxd-sh/virtax/issues/3294) |
+
+## Two more: the Python SDK and the host services
+
+In virtax 0.1.24 to 0.1.29, and on `main` at ffa62d95; the tests ran on `main`, the versions are by reading. Each has tests that fail on virtax as it is and pass with the mend, run in a cloud container. No cluster was installed: the SDK ran against virtax's own fake of its control API.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| Python SDK, blocking client: a command given by `join_again` is waited on for good when it is read once more after its call broke | [before](../evidence/found/joined-hang-before.txt), [after](../evidence/found/joined-hang-after.txt), [picture](media/found/found-joined-hang.png) | [0059](../upstream/0059-A-joined-command-read-after-its-call-broke-ends-in-t.patch) | [#3309](https://github.com/boxd-sh/virtax/issues/3309) |
+| What a host service's program started outlives it: three starts of a service that keeps ending leave three helpers running on the worker | [before](../evidence/found/host-helpers-before.txt), [after](../evidence/found/host-helpers-after.txt), [picture](media/found/found-host-helpers.png) | [0060](../upstream/0060-What-a-host-service-started-is-ended-with-it.patch) | [#3310](https://github.com/boxd-sh/virtax/issues/3310) |
+
+## One more: a byte-order mark
+
+In virtax 0.1.11 to 0.1.29, and on `main` at f8aa223a; the tests ran on `main`, the versions are by reading. Three tests fail on virtax as it is and pass with the mend, run in a cloud container against virtax's own fake of its control API. The console was not opened, and no cluster was installed.
+
+| The fault | The runs | The mend | The report |
+|---|---|---|---|
+| TypeScript SDK and console: a byte-order mark is dropped from a file's text, a listed name and a shown path | [before](../evidence/found/byte-order-mark-before.txt), [after](../evidence/found/byte-order-mark-after.txt), [picture](media/found/found-byte-order-mark.png) | [0061](../upstream/0061-A-byte-order-mark-in-a-file-or-a-name-is-kept.patch) | [#3318](https://github.com/boxd-sh/virtax/issues/3318) |

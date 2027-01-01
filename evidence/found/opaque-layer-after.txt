@@ -1,0 +1,22 @@
+# virtax main at 8b6ae71f, with the mend (upstream/0029)
+$ cat Dockerfile
+# busybase:1 is a static busybox and nothing else
+FROM busybase:1
+RUN mkdir -p /app/sub && echo old > /app/old.conf && echo older > /app/sub/older.conf
+RUN rm -rf /app && mkdir /app && echo new > /app/new.conf
+
+$ docker build -t app . && docker save app | tar x     # the last layer, as Docker 29.10.2 wrote it
+app/
+app/.wh..wh..opq
+app/new.conf
+
+$ docker run --rm app find /app
+/app
+/app/new.conf
+
+$ debugfs -R "ls -p /app" disk      # the disk virtax makes of the same layers
+/app/new.conf
+
+$ cargo test -p virtax-images a_directory_a_layer_empties
+test served_tests::a_directory_a_layer_empties_holds_nothing_of_the_layers_under_it ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 89 filtered out; finished in 0.67s

@@ -1,0 +1,33 @@
+# virtax main at 9cb41d2f, as it is, with the new test
+
+$ cargo test -q -p virtax-install --test the_computer_s_ssh
+test a_host_is_reached_with_the_computer_s_ssh ... ok
+test an_ssh_beside_the_installer_or_in_the_current_directory_is_never_run ... ok
+thread 'main' (22040) panicked at installer/tests/the_computer_s_ssh.rs:310:9:
+assertion `left == right` failed: ssh was handed the installer's own input: ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ControlMaster=auto", "-o", "ControlPersist=60", "-o", "ControlPath=/tmp/virtax-ssh-dhb0Hy/%C", "--", "c1", "echo \"ufw $(sudo -n ufw status 2>/dev/null | head -n 1)\"; sudo -n iptables -S FORWARD 2>/dev/null | sed 's/^/forward /'; sudo -n iptables -S DOCKER-USER 2>/dev/null | sed 's/^/docker-user /'; echo \"firewalld $(sudo -n firewall-cmd --state 2>/dev/null)\""]
+  left: "second.toml\nthird.toml\n"
+ right: ""
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p virtax-install --test the_computer_s_ssh`
+
+# loop.sh, with OpenSSH's own ssh and sshd on this computer, and a stand-in host behind it that answers the looks a run begins with and installs nothing
+$ cat clusters
+c1/cluster.toml
+c2/cluster.toml
+c3/cluster.toml
+
+$ cat loop.sh
+while read -r cluster; do
+    echo "== $cluster"
+    virtax-install up "$cluster"
+done < clusters
+
+$ bash loop.sh
+== c1/cluster.toml
+virtax-install: the cluster file is c1/cluster.toml, and its state is in c1/.virtax-state
+virtax-install: target release r9 (the host module built on each worker from no package: this installer refuses its workers)
+virtax-install: running preflight checks over SSH...
+  ok: ctl-0 (h1)
+2026-12-31T16:35:52.706359Z ERROR virtax_install: ssh command on h1 failed (exit status: 1):
+stdout: 
+stderr: this host is a stand-in: nothing is installed on it

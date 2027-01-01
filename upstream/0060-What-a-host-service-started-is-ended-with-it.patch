@@ -1,0 +1,225 @@
+From 9f537053afb5077d9dca51df8c752d0affa3df2d Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 05:03:48 +0000
+Subject: [PATCH] What a host service started is ended with it
+
+---
+ worker/bin/src/services/host.rs       | 57 +++++++++++++++----
+ worker/bin/src/services/host/tests.rs | 81 +++++++++++++++++++++++++++
+ 2 files changed, 128 insertions(+), 10 deletions(-)
+
+diff --git a/worker/bin/src/services/host.rs b/worker/bin/src/services/host.rs
+index d490045e..fbe8840d 100644
+--- a/worker/bin/src/services/host.rs
++++ b/worker/bin/src/services/host.rs
+@@ -310,6 +310,13 @@ impl Process {
+         }
+     }
+ 
++    fn started(&self) -> Option<u64> {
++        match self {
++            Self::Child(child) => started_at(child.id()),
++            Self::Found { started, .. } => Some(*started),
++        }
++    }
++
+     fn ended(&mut self) -> Option<String> {
+         match self {
+             Self::Child(child) => match child.try_wait() {
+@@ -352,36 +359,59 @@ fn alive(pid: u32, started: u64) -> bool {
+     stat(pid).is_some_and(|stat| stat.started == started && !matches!(stat.state, 'Z' | 'X'))
+ }
+ 
++/// Whether anything of the copy `pid` that started at `started` still runs:
++/// its program, or a process of the group the copy was given, which outlives
++/// its program. A group's number is no other process's while the group has
++/// one left, so a process `pid` that started at another time says that
++/// nothing of the copy is left.
++fn any_alive(pid: u32, started: u64) -> bool {
++    if alive(pid, started) {
++        return true;
++    }
++    if stat(pid).is_some_and(|stat| stat.started != started) {
++        return false;
++    }
++    fs::read_dir("/proc")
++        .into_iter()
++        .flatten()
++        .filter_map(Result::ok)
++        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
++        .filter_map(stat)
++        .any(|stat| stat.group == pid && !matches!(stat.state, 'Z' | 'X'))
++}
++
+ /// Ends a copy as a stop ends a process: its group is asked to end, given
+-/// PATIENCE, and killed if it is still there.
++/// PATIENCE, and killed if any of it is still there, its program ended or
++/// not.
+ fn end(service: &str, pid: u32, started: u64) {
+-    let Some(stat) = stat(pid).filter(|stat| stat.started == started) else {
++    if !any_alive(pid, started) {
+         return;
+-    };
++    }
+     let Ok(raw) = i32::try_from(pid) else {
+         return;
+     };
+     let target = nix::unistd::Pid::from_raw(raw);
++    let alone = stat(pid).is_some_and(|stat| stat.group != pid);
+     let send = |signal| {
+-        let _ = if stat.group == pid {
+-            nix::sys::signal::killpg(target, signal)
+-        } else {
++        let _ = if alone {
+             nix::sys::signal::kill(target, signal)
++        } else {
++            nix::sys::signal::killpg(target, signal)
+         };
+     };
+     send(nix::sys::signal::Signal::SIGTERM);
+     let since = Instant::now();
+-    while alive(pid, started) && since.elapsed() < PATIENCE {
++    while any_alive(pid, started) && since.elapsed() < PATIENCE {
+         std::thread::sleep(Duration::from_millis(50));
+     }
+-    if alive(pid, started) {
++    if any_alive(pid, started) {
+         tracing::warn!(
+             service,
+             pid,
+             "a host service did not end in time; it is killed"
+         );
+         send(nix::sys::signal::Signal::SIGKILL);
+-        while alive(pid, started) && since.elapsed() < PATIENCE * 2 {
++        while any_alive(pid, started) && since.elapsed() < PATIENCE * 2 {
+             std::thread::sleep(Duration::from_millis(50));
+         }
+     }
+@@ -623,6 +653,7 @@ impl Hosts {
+                 mut unchecked,
+             }) = running
+             {
++                let copy = (process.pid(), process.started());
+                 let since = Instant::now();
+                 let mut compared_at = Instant::now();
+                 let mut recheck = RECHECK;
+@@ -689,13 +720,19 @@ impl Hosts {
+                     // its pid file holds once the new one is ready to start.
+                     continue;
+                 };
+-                let _ = fs::remove_file(&place.pid);
+                 tracing::warn!(
+                     service = name,
+                     pid = process.pid(),
+                     ended,
+                     "a host service ended; it is started again"
+                 );
++                // What its program started and left behind goes before the
++                // next copy comes: it may hold the service's address.
++                if let (pid, Some(started)) = copy {
++                    let name = name.clone();
++                    let _ = tokio::task::spawn_blocking(move || end(&name, pid, started)).await;
++                }
++                let _ = fs::remove_file(&place.pid);
+                 if since.elapsed() >= STEADY {
+                     pause = FIRST_PAUSE;
+                 }
+diff --git a/worker/bin/src/services/host/tests.rs b/worker/bin/src/services/host/tests.rs
+index 0e0c4493..1e37443e 100644
+--- a/worker/bin/src/services/host/tests.rs
++++ b/worker/bin/src/services/host/tests.rs
+@@ -14,6 +14,10 @@ echo "$(ulimit -Sl) $(ulimit -Hl)" > "$OUT/memlock.$$"
+ if [ -n "$KEEP" ]; then echo "$$" >> "$VIRTAX_DATA/kept"; fi
+ if [ -n "$SETUID" ]; then "$SETUID" -u > "$OUT/setuid.$$" 2>&1; fi
+ if [ -n "$FUSE" ]; then mkdir "$OUT/m.$$"; python3 "$FUSE" "$OUT/m.$$" > "$OUT/fuse.$$" 2>&1; fi
++if [ -n "$HELPER" ]; then
++    (trap "$HELPER" TERM; echo "$(exec sh -c 'echo $PPID')" > "$OUT/.helper.$$"; mv "$OUT/.helper.$$" "$OUT/helper.$$"; while :; do sleep 0.1; done) &
++    while [ ! -e "$OUT/helper.$$" ]; do sleep 0.01; done
++fi
+ printf '%s\n' "$@" > "$OUT/.args.$$"
+ mv "$OUT/.args.$$" "$OUT/args.$$"
+ if [ -n "$END" ]; then exit 3; fi
+@@ -2706,3 +2710,80 @@ async fn as_root_a_service_reaches_what_is_its_own_and_no_other_user_enters_its_
+     );
+     stop.cancel();
+ }
++
++impl Trial {
++    /// The process each copy's program started beside itself, in the order
++    /// they are said, killed when the test ends.
++    fn helpers(&self) -> Helpers {
++        let said = self.started("helper");
++        Helpers(said.iter().map(|pid| pid.trim().parse().unwrap()).collect())
++    }
++}
++
++struct Helpers(Vec<u32>);
++
++impl Drop for Helpers {
++    fn drop(&mut self) {
++        for pid in &self.0 {
++            kill(*pid);
++        }
++    }
++}
++
++async fn all_end(pids: &[u32], within: Duration) -> Vec<u32> {
++    let since = Instant::now();
++    loop {
++        let left: Vec<u32> = pids.iter().copied().filter(|pid| runs(*pid)).collect();
++        if left.is_empty() || since.elapsed() > within {
++            return left;
++        }
++        tokio::time::sleep(Duration::from_millis(50)).await;
++    }
++}
++
++/// A copy whose program ends while a process it started runs on is ended
++/// whole before the next is started: what is left of it may hold the
++/// service's address, and nothing else would end it.
++#[tokio::test]
++async fn what_a_host_service_started_ends_with_it_before_it_is_started_again() {
++    let trial = Trial::new();
++    trial.secret(b"s");
++    let stop = CancellationToken::new();
++    trial
++        .hosts()
++        .keep(&[trial.service(r#", END = "yes", HELPER = "exit""#)], &stop);
++    trial.until_ran(3).await;
++    stop.cancel();
++    let helpers = trial.helpers();
++    let left = all_end(&helpers.0[..], Duration::from_secs(3)).await;
++    assert!(
++        left.len() <= 1,
++        "{} copies were started, and what {} of them started runs still: {left:?}",
++        helpers.0.len(),
++        left.len()
++    );
++}
++
++/// A service no longer listed is ended whole: a process its program started
++/// that does not end when asked is killed after the patience, as the program
++/// itself is.
++#[tokio::test]
++async fn what_a_host_service_started_is_killed_after_the_patience_too() {
++    let trial = Trial::new();
++    trial.secret(b"s");
++    let old = trial
++        .started_by_a_worker_before(&trial.service(r#", HELPER = "echo asked > /dev/null""#))
++        .await;
++    let helpers = trial.helpers();
++    assert!(runs(helpers.0[0]));
++    let again = CancellationToken::new();
++    trial.hosts().keep(&[], &again);
++    until_ended(old).await;
++    let left = all_end(&helpers.0, PATIENCE * 2).await;
++    again.cancel();
++    assert!(
++        left.is_empty(),
++        "the service's program is ended, and {left:?}, which it started, runs on {:?} later",
++        PATIENCE * 2
++    );
++}
+-- 
+2.43.0
+

@@ -1,0 +1,192 @@
+From 920a85e352d85acd6107a7134eb2477495e440fe Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:24:40 +0000
+Subject: [PATCH] A tunnel that breaks resets the connection vx carries for it,
+ and never ends it
+
+---
+ cli/src/inside.rs          |  17 ++++-
+ cli/tests/tunnel_broken.rs | 134 +++++++++++++++++++++++++++++++++++++
+ 2 files changed, 148 insertions(+), 3 deletions(-)
+ create mode 100644 cli/tests/tunnel_broken.rs
+
+diff --git a/cli/src/inside.rs b/cli/src/inside.rs
+index 195eab8d..0c9a866a 100644
+--- a/cli/src/inside.rs
++++ b/cli/src/inside.rs
+@@ -497,9 +497,21 @@ async fn carry(
+                 }
+             }
+         }
++        Ok(())
+     };
+     let down = async move {
+-        while let Some(chunk) = answers.message().await? {
++        loop {
++            let chunk = match answers.message().await {
++                Ok(Some(chunk)) => chunk,
++                Ok(None) => break,
++                Err(status) => {
++                    // The tunnel broke, which is no end: the connection is
++                    // reset, as the machine's end is when this side is cut.
++                    let _ = writer.as_ref().set_zero_linger();
++                    writer.forget();
++                    return Err(status.into());
++                }
++            };
+             // The machine's end has ended what it sends: so does this
+             // connection's, and what it still sends goes on.
+             if chunk.ended {
+@@ -513,8 +525,7 @@ async fn carry(
+         let _ = writer.shutdown().await;
+         Ok::<_, Failure>(())
+     };
+-    let ((), carried) = tokio::join!(up, down);
+-    carried
++    tokio::try_join!(up, down).map(|_| ())
+ }
+ 
+ impl Tunnel {
+diff --git a/cli/tests/tunnel_broken.rs b/cli/tests/tunnel_broken.rs
+new file mode 100644
+index 00000000..c49168dc
+--- /dev/null
++++ b/cli/tests/tunnel_broken.rs
+@@ -0,0 +1,134 @@
++use std::net::{Ipv4Addr, SocketAddr};
++use std::process::Stdio;
++use std::time::Duration;
++
++use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
++use tokio::net::{TcpListener, TcpStream};
++use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
++use tonic::codegen::BoxStream;
++use tonic::{Request, Response, Status, Streaming, async_trait};
++use virtax_control_api::inside as i;
++
++#[derive(Clone)]
++struct Fake;
++
++fn bytes(bytes: &[u8]) -> i::Chunk {
++    i::Chunk {
++        bytes: bytes.to_vec(),
++        ended: false,
++        cut: false,
++    }
++}
++
++#[async_trait]
++impl i::inside_server::Inside for Fake {
++    /// As init with halves: `half`, and then the service's end, said,
++    /// on port 80; on any other port the tunnel breaks.
++    async fn tunnel(
++        &self,
++        request: Request<Streaming<i::TunnelRequest>>,
++    ) -> Result<Response<BoxStream<i::Chunk>>, Status> {
++        let mut sent = request.into_inner();
++        let ends = matches!(
++            sent.message().await?.and_then(|first| first.request),
++            Some(i::tunnel_request::Request::Start(i::TunnelStart {
++                to: Some(i::tunnel_start::To::Port(i::Port { port: 80, .. })),
++                ..
++            }))
++        );
++        let (send, answers) = tokio::sync::mpsc::channel(2);
++        tokio::spawn(async move {
++            let _ = send.send(Ok(bytes(b"half"))).await;
++            tokio::time::sleep(Duration::from_millis(200)).await;
++            let last = if ends {
++                Ok(i::Chunk {
++                    ended: true,
++                    ..bytes(b"")
++                })
++            } else {
++                Err(Status::unavailable("the connection broke"))
++            };
++            let _ = send.send(last).await;
++            while let Ok(Some(_)) = sent.message().await {}
++        });
++        Ok(Response::new(Box::pin(ReceiverStream::new(answers))))
++    }
++}
++
++const API: Ipv4Addr = Ipv4Addr::new(127, 86, 0, 1);
++
++async fn serve() {
++    let listener = TcpListener::bind(SocketAddr::from((API, 7400)))
++        .await
++        .expect("a loopback address to listen on");
++    tokio::spawn(
++        tonic::transport::Server::builder()
++            .add_service(i::inside_server::InsideServer::new(Fake))
++            .serve_with_incoming(TcpListenerStream::new(listener)),
++    );
++}
++
++/// What a connection to `vx machine tunnel --listen` for `port` reads until
++/// it is over, how it is over, and what vx says of it within a second while
++/// the connection is still held.
++async fn read_through(port: &str, listen: SocketAddr) -> (String, String, String) {
++    let home = std::env::temp_dir().join("vx-tunnel-broken");
++    let mut vx = tokio::process::Command::new(env!("CARGO_BIN_EXE_vx"))
++        .args(["machine", "tunnel", "m-1", port, "--listen"])
++        .arg(listen.to_string())
++        .env("VIRTAX_API", API.to_string())
++        .env("VIRTAX_API_KEY", "secret")
++        .env("HOME", &home)
++        .env("LOCALAPPDATA", &home)
++        .stdout(Stdio::null())
++        .stderr(Stdio::piped())
++        .kill_on_drop(true)
++        .spawn()
++        .expect("vx runs");
++    let mut said = BufReader::new(vx.stderr.take().expect("its standard error")).lines();
++    said.next_line().await.expect("vx says that it listens");
++    let mut connection = TcpStream::connect(listen).await.expect("vx listens");
++    let mut read = Vec::new();
++    let over = tokio::time::timeout(Duration::from_secs(10), connection.read_to_end(&mut read))
++        .await
++        .expect("the connection is over");
++    let over = match over {
++        Ok(_) => "a clean end".to_owned(),
++        Err(error) => format!("{:?}", error.kind()),
++    };
++    let warned = tokio::time::timeout(Duration::from_secs(1), said.next_line())
++        .await
++        .ok()
++        .and_then(|line| line.expect("its standard error is read"))
++        .unwrap_or_else(|| "nothing".to_owned());
++    drop(connection);
++    let _ = vx.kill().await;
++    (String::from_utf8_lossy(&read).into_owned(), over, warned)
++}
++
++/// A tunnel that breaks while the machine still sends is a failure to the
++/// connection it carries, never an end: what came is not all there was.
++#[tokio::test(flavor = "multi_thread")]
++async fn a_tunnel_that_breaks_resets_the_connection_it_carries_and_never_ends_it() {
++    serve().await;
++    let ended = read_through("80", "127.86.0.2:7612".parse().unwrap()).await;
++    println!(
++        "the service ends: read {:?}, then {}, vx says {}",
++        ended.0, ended.1, ended.2
++    );
++    let broken = read_through("81", "127.86.0.2:7613".parse().unwrap()).await;
++    println!(
++        "the tunnel breaks: read {:?}, then {}, vx says {}",
++        broken.0, broken.1, broken.2
++    );
++    assert_eq!(
++        (ended.0.as_str(), ended.1.as_str()),
++        ("half", "a clean end")
++    );
++    assert_eq!(broken.1, "ConnectionReset", "a broken tunnel is no end");
++    assert!(
++        broken.2.contains("a tunnel failed"),
++        "vx says so: {}",
++        broken.2
++    );
++}
+-- 
+2.43.0
+

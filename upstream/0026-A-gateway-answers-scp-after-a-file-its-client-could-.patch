@@ -1,0 +1,77 @@
+From 3d1fa801cdbb4a010a7489c8c795d8fff09d6a5a Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 10:28:49 +0000
+Subject: [PATCH 26/27] A gateway answers scp after a file its client could not
+ read whole
+
+---
+ ingress/bin/src/gateway/scp.rs | 46 ++++++++++++++++++++++++++++++----
+ 1 file changed, 41 insertions(+), 5 deletions(-)
+
+diff --git a/ingress/bin/src/gateway/scp.rs b/ingress/bin/src/gateway/scp.rs
+index bfad4893..c5325cad 100644
+--- a/ingress/bin/src/gateway/scp.rs
++++ b/ingress/bin/src/gateway/scp.rs
+@@ -492,13 +492,12 @@ where
+                         Ok(()) => self.timed(&path, timed).await,
+                         failed => failed,
+                     };
++                    // After a warning too: the client waits for an answer
++                    // to every file.
+                     match (written, sent) {
+-                        (Ok(()), Ack::Ready) => self.ready().await?,
+-                        (Err(failed), Ack::Ready) => {
+-                            self.complain(&path, &failed.to_string()).await?;
+-                        }
+-                        (_, Ack::Warning) => {}
+                         (_, Ack::Fatal) => return Err(Broken),
++                        (Ok(()), _) => self.ready().await?,
++                        (Err(failed), _) => self.complain(&path, &failed.to_string()).await?,
+                     }
+                 }
+             }
+@@ -1160,4 +1159,41 @@ mod tests {
+         );
+         assert_eq!(serving.await.unwrap(), 1);
+     }
++
++    /// OpenSSH's scp waits for an answer after every file it sends, also
++    /// after one it said a warning of: it could not read all of it.
++    #[tokio::test]
++    async fn a_file_the_client_could_not_read_whole_is_answered_and_the_next_is_received() {
++        let root = tempfile::tempdir().unwrap();
++        std::fs::create_dir(root.path().join("in")).unwrap();
++        let init = init(root.path());
++        let (client, server) = tokio::io::duplex(1 << 16);
++        let (server_reads, server_writes) = tokio::io::split(server);
++        let scp = parse("scp -d -t /in").unwrap();
++        let serving =
++            tokio::spawn(async move { serve(&init, scp, server_reads, server_writes).await });
++        let (mut reads, mut writes) = tokio::io::split(client);
++        let mut byte = [0u8; 1];
++        reads.read_exact(&mut byte).await.unwrap();
++        for sent in [
++            &b"C0644 5 log\n"[..],
++            b"he\0\0\0\x01scp: log: Broken pipe\n",
++            b"C0644 3 next\n",
++            b"xyz\0",
++        ] {
++            writes.write_all(sent).await.unwrap();
++            let said = String::from_utf8_lossy(sent).into_owned();
++            tokio::time::timeout(
++                std::time::Duration::from_secs(5),
++                reads.read_exact(&mut byte),
++            )
++            .await
++            .unwrap_or_else(|_| panic!("no answer within 5 s after {said:?}"))
++            .unwrap();
++            assert_eq!(byte, [0], "after {said:?}");
++        }
++        writes.shutdown().await.unwrap();
++        assert_eq!(serving.await.unwrap(), 1);
++        assert_eq!(std::fs::read(root.path().join("in/next")).unwrap(), b"xyz");
++    }
+ }
+-- 
+2.43.0
+

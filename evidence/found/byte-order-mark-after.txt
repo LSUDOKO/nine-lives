@@ -1,0 +1,27 @@
+# virtax main at f8aa223a, with the mend (upstream/0061-A-byte-order-mark-in-a-file-or-a-name-is-kept.patch)
+
+$ cd sdk/typescript && bun test test/byte-order-mark.test.ts
+bun test v1.4.5 (a7733435c)
+
+ 2 pass
+ 0 fail
+ 3 expect() calls
+Ran 2 tests across 1 file. [176.00ms]
+
+$ cd console/spa && bun test tests/file-words.test.ts
+bun test v1.4.5 (a7733435c)
+
+ 1 pass
+ 0 fail
+ 1 expect() calls
+Ran 1 test across 1 file. [111.00ms]
+
+# all tests
+$ cd sdk/typescript && bun test
+(fail) a closed client holds nothing open, in bun, whatever it was still trying to reach [26.76ms]
+(fail) a proxy that will not reach the API is said, by where it is and what it answered, never with its credentials [3004.92ms]
+ 337 pass
+ 2 fail
+$ cd console/spa && bun test
+ 254 pass
+ 0 fail

@@ -1,0 +1,14 @@
+# virtax main at 613ed00a, as it is, with the new test
+
+$ cargo test -q -p virtax-bucket-harness --test host a_session_refused
+running 1 test
+a_session_refused_for_an_ended_key_is_asked_for_again_each_second --- FAILED
+failures:
+---- a_session_refused_for_an_ended_key_is_asked_for_again_each_second stdout ----
+thread 'a_session_refused_for_an_ended_key_is_asked_for_again_each_second' (13956) panicked at worker/storage/bucket/harness/tests/host.rs:169:5:
+a session asked for 7542 times in five seconds
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    a_session_refused_for_an_ended_key_is_asked_for_again_each_second
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 5.01s
+error: test failed, to rerun pass `-p virtax-bucket-harness --test host`

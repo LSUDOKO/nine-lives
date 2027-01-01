@@ -1,0 +1,16 @@
+# virtax main at e03ca435, as it is, with the new test
+
+$ cargo test -q -p virtax-cli --test interrupted_early -- --nocapture
+running 1 test
+vx machine call m-1 backup /backup.Backup/Run, interrupted: still running 5 s after
+vx machine logs m-1, interrupted: still running 5 s after
+vx machine tunnel m-1 80, interrupted: still running 5 s after
+vx machine fs read m-1 /srv/dump.sql, interrupted: still running 5 s after
+vx machine fs list m-1 /srv, interrupted: still running 5 s after
+thread 'an_interrupt_ends_vx_before_the_answer_begins' (12130) panicked at cli/tests/interrupted_early.rs:124:5:
+not ended by an interrupt: ["call m-1 backup /backup.Backup/Run", "logs m-1", "tunnel m-1 80", "fs read m-1 /srv/dump.sql", "fs list m-1 /srv"]
+an_interrupt_ends_vx_before_the_answer_begins --- FAILED
+failures:
+failures:
+    an_interrupt_ends_vx_before_the_answer_begins
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.08s

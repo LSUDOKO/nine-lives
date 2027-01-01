@@ -16,4 +16,4 @@ To go back:
 sudo ./ninelives undo
 ```
 
-To build the monitor yourself, run `tools/build`. It fetches virtax's source at its release, checks the commit, and applies the four patches.
+To build the monitor yourself, run `tools/build`. It fetches virtax's source at its release, checks the commit, and applies the patches.

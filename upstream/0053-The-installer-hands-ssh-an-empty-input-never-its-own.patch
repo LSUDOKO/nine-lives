@@ -1,0 +1,142 @@
+From 58664369a9f2b60e2eaa9035a56d988e31ef4b0e Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:27:50 +0000
+Subject: [PATCH] The installer hands ssh an empty input, never its own
+
+---
+ installer/src/ssh.rs                  |  2 +
+ installer/tests/the_computer_s_ssh.rs | 81 +++++++++++++++++++++++++++
+ 2 files changed, 83 insertions(+)
+
+diff --git a/installer/src/ssh.rs b/installer/src/ssh.rs
+index ef6013de..ab618228 100644
+--- a/installer/src/ssh.rs
++++ b/installer/src/ssh.rs
+@@ -343,12 +343,14 @@ pub struct CommandOutput {
+     pub stdout: String,
+ }
+ 
++/// Runs `remote_cmd` on `target`, its input empty: never the installer's own, which may be a list a script still reads.
+ pub async fn run(target: &str, remote_cmd: &str) -> Result<CommandOutput> {
+     let output = Command::new(client())
+         .args(base_args()?)
+         .arg("--")
+         .arg(target)
+         .arg(remote_cmd)
++        .stdin(Stdio::null())
+         .output()
+         .await
+         .with_context(|| format!("failed to spawn ssh for {target}"))?;
+diff --git a/installer/tests/the_computer_s_ssh.rs b/installer/tests/the_computer_s_ssh.rs
+index 4ccf0232..0362c291 100644
+--- a/installer/tests/the_computer_s_ssh.rs
++++ b/installer/tests/the_computer_s_ssh.rs
+@@ -14,6 +14,8 @@ use std::process::{Command, ExitCode};
+ 
+ const INSTALLER: &str = env!("CARGO_BIN_EXE_virtax-install");
+ const CALLS: &str = "VIRTAX_TEST_SSH_CALLS";
++/// Set, the stand-in's host answers the looks a run begins with, and refuses what comes after.
++const LOOKED_AT: &str = "VIRTAX_TEST_SSH_LOOKED_AT";
+ const REFUSED: &str = "ssh: connect to host c1 port 22: Connection refused";
+ 
+ fn main() -> ExitCode {
+@@ -25,6 +27,8 @@ fn main() -> ExitCode {
+     println!("test a_host_is_reached_with_the_computer_s_ssh ... ok");
+     an_ssh_beside_the_installer_or_in_the_current_directory_is_never_run();
+     println!("test an_ssh_beside_the_installer_or_in_the_current_directory_is_never_run ... ok");
++    what_waits_on_the_installer_s_input_is_never_handed_to_ssh();
++    println!("test what_waits_on_the_installer_s_input_is_never_handed_to_ssh ... ok");
+     ExitCode::SUCCESS
+ }
+ 
+@@ -53,6 +57,18 @@ fn stand_in() -> ExitCode {
+             .to_string(),
+     )
+     .expect("which stand-in was run is written");
++    if std::env::var_os(LOOKED_AT).is_some() {
++        let script = String::from_utf8_lossy(&input);
++        for (look, answer) in [
++            ("passwordless sudo", "host 0123 4567\nmemory 8388608"),
++            ("echo fresh", "fresh"),
++        ] {
++            if script.contains(look) {
++                println!("{answer}");
++                return ExitCode::SUCCESS;
++            }
++        }
++    }
+     let _ = writeln!(std::io::stderr(), "{REFUSED}");
+     ExitCode::from(255)
+ }
+@@ -236,3 +252,68 @@ fn an_ssh_beside_the_installer_or_in_the_current_directory_is_never_run() {
+         );
+     }
+ }
++
++/// A script that reads a list of clusters and runs the installer for each keeps its list: an ssh the installer has
++/// nothing to send is given an empty input, never the installer's own.
++fn what_waits_on_the_installer_s_input_is_never_handed_to_ssh() {
++    let dir = tempfile::tempdir().expect("a directory");
++    let bin = dir.path().join("bin");
++    let recorded = dir.path().join("calls");
++    std::fs::create_dir_all(&bin).expect("the test is set up");
++    std::fs::create_dir_all(&recorded).expect("the test is set up");
++    let ssh = bin.join(format!("ssh{}", std::env::consts::EXE_SUFFIX));
++    std::fs::copy(std::env::current_exe().expect("this program"), &ssh)
++        .expect("the stand-in is put on PATH");
++    let cluster = dir.path().join("cluster.toml");
++    std::fs::write(
++        &cluster,
++        format!(
++            "[release]\nurl = \"{}\"\nversion = \"r9\"\n\n[[control]]\nname = \"ctl-0\"\nssh = \"c1\"\nat = \"10.0.0.1\"\n",
++            release()
++        ),
++    )
++    .expect("a cluster file");
++    let list = dir.path().join("clusters");
++    std::fs::write(&list, "second.toml\nthird.toml\n").expect("the clusters still to do");
++    let mut waiting = std::fs::File::open(&list).expect("the list");
++    let path = std::env::join_paths(std::iter::once(bin.clone()).chain(std::env::split_paths(
++        &std::env::var_os("PATH").unwrap_or_default(),
++    )))
++    .expect("a PATH");
++    let output = Command::new(INSTALLER)
++        .arg("up")
++        .arg(&cluster)
++        .env("PATH", path)
++        .env(CALLS, &recorded)
++        .env(LOOKED_AT, "1")
++        .env("NO_COLOR", "1")
++        .stdin(waiting.try_clone().expect("the same open list"))
++        .output()
++        .expect("the installer runs");
++    let said = format!(
++        "{}{}",
++        String::from_utf8_lossy(&output.stdout),
++        String::from_utf8_lossy(&output.stderr)
++    );
++    let given: Vec<_> = calls(&recorded)
++        .into_iter()
++        .filter(|(args, _)| {
++            args.last()
++                .is_some_and(|command| !command.ends_with("sh -s"))
++        })
++        .collect();
++    assert!(
++        !given.is_empty(),
++        "a command with no input of its own was run: {said}"
++    );
++    for (args, input) in &given {
++        assert_eq!(
++            String::from_utf8_lossy(input),
++            "",
++            "ssh was handed the installer's own input: {args:?}"
++        );
++    }
++    let mut left = String::new();
++    waiting.read_to_string(&mut left).expect("the list reads");
++    assert_eq!(left, "second.toml\nthird.toml\n", "what waited is left");
++}
+-- 
+2.43.0
+

@@ -1,0 +1,105 @@
+From b182860a00f4719d1fd3354f9c6b2a33f0b5d374 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 16:34:43 +0000
+Subject: [PATCH] virtax-install: one pool name is one NVMe namespace on every
+ worker
+
+---
+ installer/src/bucket_tests.rs | 41 +++++++++++++++++++++++++++++++++++
+ installer/src/spec.rs         | 26 ++++++++++++++++++++++
+ 2 files changed, 67 insertions(+)
+
+diff --git a/installer/src/bucket_tests.rs b/installer/src/bucket_tests.rs
+index 944720b4..2e719d6f 100644
+--- a/installer/src/bucket_tests.rs
++++ b/installer/src/bucket_tests.rs
+@@ -339,6 +339,47 @@ fn one_pool_name_a_bucket_on_one_worker_and_not_on_another_is_refused() {
+     );
+ }
+ 
++/// One pool name is one volume in the whole cluster, whatever it is in: an NVMe namespace under `data` on one worker
++/// and another namespace under it on another is refused. One NGUID written two ways is one namespace.
++#[test]
++fn one_pool_name_for_two_nvme_namespaces_on_two_workers_is_refused() {
++    let namespace = |host: u8, nguid: &str| {
++        worker(
++            &format!("worker-{host}"),
++            host,
++            &format!(
++                "\n[worker.storage.target]\npaths = [\"10.0.0.10:4420\"]\nsubsystem = \"nqn.2024-08.example:block\"\nhost_nqn = \"nqn.2014-08.example:worker-{host}\"\nhost_id = \"00000000-0000-4000-8000-00000000000{host}\"\n\n[worker.storage.pools.data]\nnguid = \"{nguid}\"\n"
++            ),
++        )
++    };
++    let one = "00000000-0000-4000-8000-0000000000aa";
++    let other = "00000000-0000-4000-8000-0000000000bb";
++    let two = |second: &str| {
++        parsed(&format!(
++            "{CONTROL}{}{}",
++            namespace(2, one),
++            namespace(3, second)
++        ))
++    };
++    for same in [one, "000000000000400080000000000000AA"] {
++        assert!(two(same).is_ok(), "{same} is the same namespace");
++    }
++    match two(other) {
++        Ok(_) => {
++            panic!("taken: pool 'data' is namespace {one} on worker-2 and {other} on worker-3")
++        }
++        Err(refused) => {
++            let said = refused.to_string();
++            assert!(
++                said.contains("pool 'data'")
++                    && said.contains("worker 'worker-2'")
++                    && said.contains("worker 'worker-3'"),
++                "{said}"
++            );
++        }
++    }
++}
++
+ /// `store = "s3"` names the store a bucket is in, and a bucket with no store named is the same volume: the file is
+ /// taken either way, and every node's configuration is given the same bytes, with no store in them.
+ #[test]
+diff --git a/installer/src/spec.rs b/installer/src/spec.rs
+index 20380860..3f37f4b4 100644
+--- a/installer/src/spec.rs
++++ b/installer/src/spec.rs
+@@ -1249,8 +1249,34 @@ fn check_store(node: &str, pool_name: &str, pool: &StoragePoolSpec) -> Result<()
+     }
+ }
+ 
++/// The same of an NVMe namespace: every worker that names a pool `NAME` one names the same, whichever paths of the
++/// target it reaches it by.
++fn check_one_namespace(workers: &[WorkerNode]) -> Result<()> {
++    let mut first: BTreeMap<&str, (&str, String)> = BTreeMap::new();
++    for node in workers {
++        for (name, pool) in &node.storage.pools {
++            let StoragePoolSpec::Namespace { nguid, .. } = pool else {
++                continue;
++            };
++            let hex =
++                normalize_uuid_hex(nguid, &format!("storage.pools.{name}.nguid"), &node.name)?;
++            let (earlier, was) = first
++                .entry(name)
++                .or_insert_with(|| (node.name.as_str(), hex.clone()));
++            if *was != hex {
++                bail!(
++                    "pool '{name}' is the NVMe namespace {was} on worker '{earlier}' and {hex} on worker '{}': the cluster holds one pool volume by each name, so every worker names it alike; give the pool the same nguid on every worker, or give the other a name of its own",
++                    node.name
++                );
++            }
++        }
++    }
++    Ok(())
++}
++
+ fn check_buckets(workers: &[WorkerNode]) -> Result<()> {
+     check_one_volume(workers)?;
++    check_one_namespace(workers)?;
+     let mut volumes: BTreeMap<&str, (&str, &str, String)> = BTreeMap::new();
+     for node in workers {
+         for (name, pool) in &node.storage.pools {
+-- 
+2.43.0
+

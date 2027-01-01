@@ -1,0 +1,26 @@
+# virtax main at 8b14ca6b, as it is, with the new test (sdk/typescript)
+
+$ bun test --timeout 120000 test/device-names.test.ts
+test/device-names.test.ts:
+33 |     const { request } = server.calls.filter((call) => call.method === "Machine.Create").at(-1)!;
+34 |     const sent = (request as { devices: { net?: { name: string }; block?: { name: string } }[] }).devices.map((device) => (device.net ?? device.block)!.name);
+35 |     const given = devices.map((device) => device.name || `a ${device.kind} with no name`);
+36 |     if (sent.join() !== names.join()) wrong.push(`given ${given.join(", ")}: sent ${sent.join(", ")}, not ${names.join(", ")}`);
+37 |   }
+38 |   expect(wrong).toEqual([]);
+                     ^
+error: expect(received).toEqual(expected)
+- []
++ [
++   "given net1, a net with no name: sent net1, net1, not net1, net2",
++   "given a net with no name, net0: sent net0, net0, not net1, net0",
++   "given block1, a block with no name: sent block1, block1, not block1, block2",
++   "given net2, a net with no name, a net with no name: sent net2, net1, net2, not net2, net1, net3",
++ ]
+- Expected  - 1
++ Received  + 6
+      at <anonymous> (/home/user/boxd-sh/virtax/sdk/typescript/test/device-names.test.ts:38:17)
+(fail) a device given no name at a machine's making never takes a name another was given [43.27ms]
+ 0 pass
+ 1 fail
+ 1 expect() calls

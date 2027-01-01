@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kills the monitor of a machine that works, again and again, with SIGKILL.
 
-    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|heir|young|crash|storage|both|mixed] [--cpus N] [--memory SIZE] [--fill MIB] [--out FILE]
+    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|heir|young|crash|storage|both|group|oom|torn|mixed] [--cpus N] [--memory SIZE] [--fill MIB] [--out FILE]
 
 Two machines are made: one counts, writes its disk and answers; the other asks it
 over one TCP connection. Only what holds the first one is killed. It says what
@@ -14,7 +14,12 @@ the machine lost, which is to be nothing, and exits with 1 if it was more.
     young    the monitor, and then the new monitor within 3 ms of having the machine
     crash    the monitor, by a signal that a program gets for a fault of its own
     storage  the monitor and the storage server at once, with writes of the disk in flight
-    both     keeper and monitor at once, which is to end the machine
+    both     the keeper and then the monitor. Without the kernel module that ends the machine;
+             with it (ninelives hold) this and the next three are to be survived
+    group    the control group that only these two are in, which the kernel kills as one
+    oom      the kernel's own killer of a host short of memory, which ends all that share the memory
+    torn     the monitor, and then at some instant of its work the keeper, and the next keeper, and
+             the monitor that they had started
 """
 import argparse, json, os, random, signal, subprocess, sys, threading, time
 from pathlib import Path
@@ -22,7 +27,7 @@ from contextlib import nullcontext
 
 import storage_trial
 
-from lab import alive, here, keepers, lives, pair, vx
+from lab import RUN, alive, here, keepers, lives, pair, vx
 
 
 def held(pid):
@@ -36,6 +41,8 @@ def held(pid):
 
 # How long a command of this proof is waited for. One that hangs fails the proof, and the job still keeps its logs.
 WAITED = 120
+# The control group of the machine that is killed, and of no other.
+ALONE = Path("/sys/fs/cgroup/ninelives-alone")
 
 
 def synchronize(client):
@@ -67,13 +74,41 @@ def end(machine, said, target, pid, server):
         except ProcessLookupError:
             pass
         return None
+    if target in ("group", "oom"):
+        # By themselves: systemd stops the worker when a process of its group is ended for want of memory.
+        ALONE.mkdir(exist_ok=True)
+        for one in (said["monitor"], said["keeper"]):
+            (ALONE / "cgroup.procs").write_text(str(one))
+        if set(map(int, (ALONE / "cgroup.procs").read_text().split())) != {said["monitor"], said["keeper"]}:
+            raise RuntimeError("the group is not of these two")
+    if target == "oom":
+        # Both have one memory, and the kernel ends every process that has it.
+        Path(f"/proc/{said['monitor']}/oom_score_adj").write_text("1000")
+        Path("/proc/sysrq-trigger").write_text("f")
+    if target == "group":
+        (ALONE / "cgroup.kill").write_text("1")
     if target in ("keeper", "both"):
         os.kill(said["keeper"], signal.SIGKILL)
     if target == "storage":
         storage_trial.inject(server[1])
-    if target != "keeper":
+    if target not in ("keeper", "group", "oom"):
         os.kill(said["monitor"], random.choice([signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGABRT]) if target == "crash" else signal.SIGKILL)
     dead = {said["monitor"]}
+    if target == "torn":
+        # The keeper at its work, sometimes the monitor that it had started too, and sometimes the next keeper.
+        for one in (said["keeper"], None)[:random.randint(1, 2)]:
+            time.sleep(random.uniform(0, 0.012))
+            at_work = [one] if one and alive(one) else keepers_at_work()
+            for keeper in at_work[:1]:
+                try:
+                    started = Path(f"/proc/{keeper}/task/{keeper}/children").read_text().split()
+                    os.kill(keeper, signal.SIGKILL)
+                    said["torn"] = said.get("torn", 0) + 1
+                    if started and random.random() < 0.5:
+                        os.kill(int(started[0]), signal.SIGKILL)
+                        dead.add(int(started[0]))
+                except OSError:
+                    pass
     if target == "heir":
         children = Path(f"/proc/{said['keeper']}/task/{said['keeper']}/children")
         while time.monotonic() < until:
@@ -104,6 +139,27 @@ def end(machine, said, target, pid, server):
     return None
 
 
+def where(machine):
+    """The file that says the machine's lives: each new monitor makes it anew."""
+    for path in Path(RUN).glob("**/*.lives"):
+        if json.loads(path.read_text())["machine"] == machine:
+            return path
+    return None
+
+
+def keepers_at_work():
+    """The keepers whose monitor is dead: the one machine that is killed here is the only one that has such."""
+    found = []
+    for path in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            name, rest = path.read_text().split("(", 1)[1].rsplit(")", 1)
+            if name == "virtax-keeper" and not Path(f"/proc/{rest.split()[1]}/comm").read_text().startswith("virtax-vmm"):
+                found.append(int(path.parent.name))
+        except (OSError, IndexError):
+            pass
+    return found
+
+
 def disks(killed, said):
     """Notes how long after the last kill the disk went on, if it did: later than its machine."""
     if killed and said and said["deaths"] and killed[-1].get("life") == said["life"] and said["deaths"][-1]["disks_us"]:
@@ -120,7 +176,7 @@ def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("--kills", type=int, default=100)
     ask.add_argument("--every", type=float, default=0.4)
-    ask.add_argument("--target", choices=["monitor", "keeper", "heir", "young", "crash", "storage", "both", "mixed"], default="monitor")
+    ask.add_argument("--target", choices=["monitor", "keeper", "heir", "young", "crash", "storage", "both", "group", "oom", "torn", "mixed"], default="monitor")
     ask.add_argument("--out", type=Path, default=Path("kills.json"))
     ask.add_argument("--seed", type=int, default=9)
     ask.add_argument("--cpus", type=int, default=2)
@@ -140,7 +196,7 @@ def main():
 
     # A monitor that is killed young counts as a short life, and nine of those in a
     # row are the end: the next has to live for longer.
-    least = 0.3 if given.target in ("young", "mixed") else 0
+    least = 0.3 if given.target in ("young", "torn", "mixed") else 0
     client = subprocess.Popen(["vx", "machine", "exec", asks, "--", "python3", "-c", (here / "guest/client.py").read_text(),
                                address, "86400"], text=True, stdout=subprocess.PIPE)
     print("waiting for client greeting and clock samples", flush=True)
@@ -167,6 +223,8 @@ def main():
             restarted = storage_trial.start(previous=server[0])
             entry.update(storage_pid=server[0], replacement_pid=restarted)
         entry["survived"] = bool(now)
+        if target == "torn":
+            entry["keepers_killed_at_work"] = said.get("torn", 0)
         if now and target != "keeper":
             death = now["deaths"][-1]
             entry.update(standstill_ms=death["standstill_us"] / 1000, failed=death["failed"], life=now["life"])
@@ -232,6 +290,8 @@ def main():
         **({"the memory that was filled reads back as written": same} if given.fill else {}),
         "a later life has no more descriptors than an earlier one": len(some) < 2 or max(one["descriptors"] for one in some[1:]) <= some[0]["descriptors"] + 30,
         "every kill was survived": lost is None and len(killed) == given.kills,
+        **({"most kills met a keeper at its work": 2 * sum(one["keepers_killed_at_work"] > 0 for one in killed) > len(killed)} if given.target == "torn" else {}),
+        "no other user may write the file that says its lives": not Path(journal).stat().st_mode & 0o022 if (journal := where(machine)) else False,
         "no monitor hung": all(one.get("standstill_ms", 0) < 5000 for one in killed),
         "the TCP connection held, no answer lost, repeated or out of order": not client_said["broken"],
         "the standstill is counted from the kill": given.target == "crash" or not noticed or noticed[len(noticed) // 2] < 1,

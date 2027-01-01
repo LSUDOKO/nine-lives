@@ -1,0 +1,194 @@
+From c25874454d74b24b69eb1113f8c739d1132bf732 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 16:24:57 +0000
+Subject: [PATCH] A hard link keeps its file when a later layer takes its other
+ name
+
+A layer holds a file with two names as one file and a hard link to it.
+When a layer above removes or replaces the name that has the bytes, the
+merge left them out and kept the link: a link to a file that is not there,
+for which no disk was made, or a link to the file that came in its place,
+so that both names held the new one. A container keeps the old file under
+the name that was not touched.
+
+What such a file holds is now written under the first of its links that
+stay, from a second reading of its layer, and the rest are links to that.
+Only a layer with such a link is read twice. The second reading is held to
+the diff id and to the most as the first is, and counted apart from it.
+---
+ worker/images/merge.go      | 81 +++++++++++++++++++++++++++++++++++--
+ worker/images/merge_test.go | 42 +++++++++++++++++++
+ 2 files changed, 119 insertions(+), 4 deletions(-)
+
+diff --git a/worker/images/merge.go b/worker/images/merge.go
+index a0e29bca..14c63fcd 100644
+--- a/worker/images/merge.go
++++ b/worker/images/merge.go
+@@ -59,6 +59,12 @@ func merge(img v1.Image, w io.Writer) error {
+ 		// What this layer makes opaque hides only the layers below it: kept
+ 		// aside until the whole layer is read.
+ 		opaquedHere := map[string]bool{}
++		// The files this layer has that a layer above hides, and the hard
++		// links to them that stay, by the file's name: what such a file holds
++		// is given to its first link, from a second reading of the layer.
++		hidden := map[string]bool{}
++		orphans := map[string][]string{}
++		written := map[string]bool{}
+ 		files := tar.NewReader(from)
+ 		for {
+ 			header, err := files.Next()
+@@ -94,16 +100,21 @@ func merge(img v1.Image, w io.Writer) error {
+ 			if header.Typeflag == tar.TypeDir {
+ 				name = header.Name
+ 			}
+-			if _, ok := taken[name]; ok {
+-				continue
+-			}
+-			if under(taken, name) || within(opaqued, name) {
++			if _, ok := taken[name]; ok || under(taken, name) || within(opaqued, name) {
++				if header.Typeflag == tar.TypeReg && !removed && !written[name] {
++					hidden[name] = true
++				}
+ 				continue
+ 			}
+ 			taken[name] = removed || header.Typeflag != tar.TypeDir
+ 			if removed {
+ 				continue
+ 			}
++			if to := filepath.Clean(header.Linkname); header.Typeflag == tar.TypeLink && hidden[to] {
++				orphans[to] = append(orphans[to], name)
++				continue
++			}
++			written[name] = true
+ 			if err := out.WriteHeader(header); err != nil {
+ 				return err
+ 			}
+@@ -113,6 +124,11 @@ func merge(img v1.Image, w io.Writer) error {
+ 				}
+ 			}
+ 		}
++		if len(orphans) > 0 {
++			if err := adopt(layers[i], orphans, out); err != nil {
++				return err
++			}
++		}
+ 		for dir := range opaquedHere {
+ 			opaqued[dir] = true
+ 		}
+@@ -120,6 +136,63 @@ func merge(img v1.Image, w io.Writer) error {
+ 	return nil
+ }
+ 
++// adopt reads `layer` again for the files `orphans` names, and writes each
++// under the first name of its links, with the rest of them as links to that.
++// The second reading is checked as the first was, and counted apart from it,
++// so that an image is not refused for bytes counted twice.
++func adopt(layer v1.Layer, orphans map[string][]string, out *tar.Writer) error {
++	again := &checks{}
++	if checked, ok := layer.(*checkedLayer); ok {
++		again.most = checked.checks.most
++		second := *checked
++		second.checks = again
++		layer = &second
++	}
++	from, err := layer.Uncompressed()
++	if err != nil {
++		return fmt.Errorf("reading layer contents: %w", err)
++	}
++	if err := adopted(tar.NewReader(from), orphans, out); err != nil {
++		from.Close()
++		return err
++	}
++	if err := from.Close(); err != nil {
++		return err
++	}
++	return again.wrong()
++}
++
++func adopted(files *tar.Reader, orphans map[string][]string, out *tar.Writer) error {
++	for len(orphans) > 0 {
++		header, err := files.Next()
++		if err != nil {
++			return fmt.Errorf("reading tar: %w", err)
++		}
++		name := filepath.Clean(header.Name)
++		links := orphans[name]
++		if header.Typeflag != tar.TypeReg || len(links) == 0 {
++			continue
++		}
++		delete(orphans, name)
++		header.Name = links[0]
++		header.Format = tar.FormatPAX
++		if err := out.WriteHeader(header); err != nil {
++			return err
++		}
++		if _, err := io.CopyN(out, files, header.Size); err != nil {
++			return err
++		}
++		header.Typeflag, header.Linkname, header.Size = tar.TypeLink, links[0], 0
++		for _, link := range links[1:] {
++			header.Name = link
++			if err := out.WriteHeader(header); err != nil {
++				return err
++			}
++		}
++	}
++	return nil
++}
++
+ // under says whether a directory above `name` was taken as hiding what is
+ // under it: removed, or replaced by something not a directory.
+ func under(taken map[string]bool, name string) bool {
+diff --git a/worker/images/merge_test.go b/worker/images/merge_test.go
+index 282c15fd..ba3bfe82 100644
+--- a/worker/images/merge_test.go
++++ b/worker/images/merge_test.go
+@@ -200,3 +200,45 @@ func TestAWhiteoutThatNamesNoSiblingRemovesNothing(t *testing.T) {
+ 		"app": "/", "app/a": "a", "app/sub": "/", "app/sub/b": "b",
+ 	})
+ }
++
++// A file with two names, one of which a later layer removes or replaces,
++// keeps what it holds under the other: the link does not go with the name
++// its layer's tar happens to give the bytes by.
++func TestAHardLinkKeepsItsFileWhenALaterLayerTakesTheOtherName(t *testing.T) {
++	below := layerOf(t, entry{name: "app/"}, entry{name: "app/tool", text: "old"},
++		entry{name: "app/tool-1", link: "app/tool"}, entry{name: "app/tool-1.0", link: "app/tool"})
++	removed := layerOf(t, entry{name: "app/.wh.tool"})
++	same(t, files(t, below, removed), map[string]string{
++		"app": "/", "app/tool-1": "old", "app/tool-1.0": "-> app/tool-1",
++	})
++	replaced := layerOf(t, entry{name: "app/tool", text: "new"})
++	same(t, files(t, below, replaced), map[string]string{
++		"app": "/", "app/tool": "new", "app/tool-1": "old", "app/tool-1.0": "-> app/tool-1",
++	})
++}
++
++// The second reading that a kept link needs is not counted with the first:
++// an image that unpacks to just what a disk takes in is still made.
++func TestAKeptLinkDoesNotCountItsLayerTwice(t *testing.T) {
++	img, err := mutate.AppendLayers(empty.Image,
++		layerOf(t, entry{name: "tool", text: "old"}, entry{name: "tool-1.0", link: "tool"}),
++		layerOf(t, entry{name: ".wh.tool"}))
++	if err != nil {
++		t.Fatal(err)
++	}
++	read := func(most int64) (*checks, error) {
++		from, found, err := extracted(img, most)
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer from.Close()
++		return found, found.ended(from)
++	}
++	found, err := read(0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := read(found.unpacked.Load()); err != nil {
++		t.Errorf("an image of just the most is refused: %v", err)
++	}
++}
+-- 
+2.43.0
+

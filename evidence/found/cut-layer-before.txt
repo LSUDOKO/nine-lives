@@ -1,0 +1,20 @@
+# virtax main at 31cb8ea8, as it is, with the new tests
+# run in a network namespace whose one address is private (10.77.0.2): the tests' registry is http, which is tried at a private address only
+
+$ cargo test -q -p virtax-images cut
+running 3 tests
+test tests::a_url_whose_body_is_cut_short_of_its_length_is_busy ... ok
+test served_tests::a_layer_whose_download_is_cut_is_busy_not_no_such_image ... FAILED
+test tests::made::a_disk_from_an_image_whose_layer_is_cut_twice_as_it_comes_is_made_and_said_why_it_waited ... FAILED
+failures:
+---- served_tests::a_layer_whose_download_is_cut_is_busy_not_no_such_image stdout ----
+thread 'served_tests::a_layer_whose_download_is_cut_is_busy_not_no_such_image' (7339) panicked at worker/images/src/served_tests.rs:492:5:
+Err(NoSuchImage { image: ImageName("10.77.0.2:42715/test/image:latest"), reason: "unexpected EOF" })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+---- tests::made::a_disk_from_an_image_whose_layer_is_cut_twice_as_it_comes_is_made_and_said_why_it_waited stdout ----
+thread 'tests::made::a_disk_from_an_image_whose_layer_is_cut_twice_as_it_comes_is_made_and_said_why_it_waited' (7341) panicked at worker/images/src/tests.rs:810:10:
+the layer is made: Image(NoSuchImage { image: ImageName("10.77.0.2:44967/test/image:latest"), reason: "unexpected EOF" })
+failures:
+    served_tests::a_layer_whose_download_is_cut_is_busy_not_no_such_image
+    tests::made::a_disk_from_an_image_whose_layer_is_cut_twice_as_it_comes_is_made_and_said_why_it_waited
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 92 filtered out; finished in 0.31s

@@ -1,0 +1,14 @@
+# virtax main at 4598eeee, as it is, with the new test
+
+$ cargo test -q -p virtax-install --bin virtax-install two_file_pools_on_the_layers_file_system
+running 1 test
+disk_tests::two_file_pools_on_the_layers_file_system_are_counted_together --- FAILED
+failures:
+---- disk_tests::two_file_pools_on_the_layers_file_system_are_counted_together stdout ----
+thread 'disk_tests::two_file_pools_on_the_layers_file_system_are_counted_together' (1668) panicked at installer/src/disk_tests.rs:339:5:
+40 GiB free, less 16 and 16, is 8 GiB, under the 20 GiB kept: []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    disk_tests::two_file_pools_on_the_layers_file_system_are_counted_together
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 448 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p virtax-install --bin virtax-install`

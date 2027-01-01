@@ -1,0 +1,42 @@
+# virtax main at 31cb8ea8, as it is, with the new test
+
+$ cargo test -q -p virtax-program --all-features an_empty_variable --lib
+running 1 test
+telemetry::tests::an_empty_variable_is_as_one_not_set --- FAILED
+failures:
+---- telemetry::tests::an_empty_variable_is_as_one_not_set stdout ----
+thread 'telemetry::tests::an_empty_variable_is_as_one_not_set' (9109) panicked at program/src/telemetry/mod.rs:199:9:
+no config, OTEL_SDK_DISABLED: invalid OTEL_SDK_DISABLED: expected true or false, got ""
+no config, OTEL_EXPORTER_OTLP_ENDPOINT: invalid telemetry endpoint "": endpoint cannot be empty
+no config, OTEL_EXPORTER_OTLP_PROTOCOL: invalid telemetry protocol "": expected grpc or http/protobuf
+no config, OTEL_TRACES_EXPORTER: invalid OTEL_TRACES_EXPORTER: expected otlp or none, got ""
+no config, OTEL_METRICS_EXPORTER: invalid OTEL_METRICS_EXPORTER: expected otlp or none, got ""
+no config, OTEL_LOGS_EXPORTER: invalid OTEL_LOGS_EXPORTER: expected otlp or none, got ""
+no config, OTEL_TRACES_SAMPLER: invalid OTEL_TRACES_SAMPLER: unknown sampler ""
+no config, OTEL_TRACES_SAMPLER_ARG: invalid OTEL_TRACES_SAMPLER_ARG: not a number: ""
+no config, OTEL_METRIC_EXPORT_INTERVAL: invalid OTEL_METRIC_EXPORT_INTERVAL: expected positive integer milliseconds, got ""
+a config, OTEL_SDK_DISABLED: invalid OTEL_SDK_DISABLED: expected true or false, got ""
+a config, OTEL_EXPORTER_OTLP_ENDPOINT: invalid telemetry endpoint "": endpoint cannot be empty
+a config, OTEL_EXPORTER_OTLP_PROTOCOL: invalid telemetry protocol "": expected grpc or http/protobuf
+a config, OTEL_TRACES_EXPORTER: invalid OTEL_TRACES_EXPORTER: expected otlp or none, got ""
+a config, OTEL_METRICS_EXPORTER: invalid OTEL_METRICS_EXPORTER: expected otlp or none, got ""
+a config, OTEL_LOGS_EXPORTER: invalid OTEL_LOGS_EXPORTER: expected otlp or none, got ""
+a config, OTEL_TRACES_SAMPLER: invalid OTEL_TRACES_SAMPLER: unknown sampler ""
+a config, OTEL_TRACES_SAMPLER_ARG: invalid OTEL_TRACES_SAMPLER_ARG: not a number: ""
+a config, OTEL_METRIC_EXPORT_INTERVAL: invalid OTEL_METRIC_EXPORT_INTERVAL: expected positive integer milliseconds, got ""
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    telemetry::tests::an_empty_variable_is_as_one_not_set
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p virtax-program --lib`
+
+# a worker's program started with an empty variable
+$ virtax-worker --config node.toml
+2026-12-31T04:54:38.854241Z ERROR virtax_program::telemetry::setup: a worker of the cluster is given --kernel
+exit 1
+$ OTEL_SDK_DISABLED= virtax-worker --config node.toml
+error: invalid OTEL_SDK_DISABLED: expected true or false, got ""
+exit 1
+$ OTEL_EXPORTER_OTLP_ENDPOINT= virtax-worker --config node.toml
+error: invalid telemetry endpoint "": endpoint cannot be empty
+exit 1

@@ -1,0 +1,14 @@
+# OpenSSH 9.6p1 at both ends: scp -t runs in the place of the gateway, as nobody
+$ scp -O -r mod m:in/
+exit status: 0
+in2:
+total 4
+drwxr-xr-x 3 nobody nogroup 4096 Dec 29 10:45 mod
+
+in2/mod:
+total 4
+dr-xr-xr-x 2 nobody nogroup 4096 Dec 29 10:45 pkg
+
+in2/mod/pkg:
+total 4
+-r--r--r-- 1 nobody nogroup 2 Dec 29 10:45 a.go

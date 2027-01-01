@@ -1,0 +1,109 @@
+From 34e90b10a1aee1c6c5f60567de9fe7e308082f20 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:21:12 +0000
+Subject: [PATCH] A call given up before it is sent is not sent, and what it
+ follows ends
+
+---
+ sdk/typescript/src/internal/wire.ts           |  6 +-
+ .../test/aborted-as-it-opens.test.ts          | 57 +++++++++++++++++++
+ 2 files changed, 62 insertions(+), 1 deletion(-)
+ create mode 100644 sdk/typescript/test/aborted-as-it-opens.test.ts
+
+diff --git a/sdk/typescript/src/internal/wire.ts b/sdk/typescript/src/internal/wire.ts
+index 48c5ecb5..e4c1fa4f 100644
+--- a/sdk/typescript/src/internal/wire.ts
++++ b/sdk/typescript/src/internal/wire.ts
+@@ -500,6 +500,8 @@ export class Wire {
+       const client = this.#client();
+       const slice = Math.min(waiting.left(), 1_000);
+       const ready = slice > 0 && (await new Promise<boolean>((resolve) => client.waitForReady(Date.now() + slice, (error) => resolve(!error))));
++      // Aborted while the connection was waited for, the call has not been sent and is not.
++      if (signal?.aborted) throw signal.reason;
+       if (ready) return client;
+       if (this.#outside !== undefined && outside.fake === undefined && !probed) {
+         probed = true;
+@@ -828,6 +830,8 @@ export class Wire {
+     try {
+       call = await open();
+       for (;;) {
++        // A signal aborted before its call was open has told no one of it, and tells no one again.
++        if (signal?.aborted) call.cancel();
+         let answered = false;
+         try {
+           for await (const answer of call) {
+@@ -848,7 +852,7 @@ export class Wire {
+         throw error;
+       }
+       if (closedHere?.() && (error as grpc.ServiceError).code === grpc.status.CANCELLED) return;
+-      if (signal?.aborted && (error as grpc.ServiceError).code === grpc.status.CANCELLED) {
++      if (signal?.aborted && (error === signal.reason || (error as grpc.ServiceError).code === grpc.status.CANCELLED)) {
+         if (endsWhenGivenUp) return;
+         throw signal.reason;
+       }
+diff --git a/sdk/typescript/test/aborted-as-it-opens.test.ts b/sdk/typescript/test/aborted-as-it-opens.test.ts
+new file mode 100644
+index 00000000..9d8f8170
+--- /dev/null
++++ b/sdk/typescript/test/aborted-as-it-opens.test.ts
+@@ -0,0 +1,57 @@
++import { afterEach, expect, test } from "bun:test";
++import { connect, type Client } from "virtax";
++import { fake, type Fake } from "../src/testing/fake.js";
++
++let server: Fake | undefined;
++let client: Client | undefined;
++
++afterEach(async () => {
++  await client?.close();
++  await server?.close();
++  client = undefined;
++  server = undefined;
++});
++
++const never = () => new Promise(() => {});
++
++const machine = { id: "mch_m1", shape: { kind: "KIND_OCI", cpus: 1, memory: 1024 ** 3, devices: [] }, phase: "PHASE_RUNNING", wanted: "PHASE_RUNNING", on: "worker-1" };
++
++/** A signal aborted after a call was made and before it was sent, as its connection is waited for, gives the call up as one aborted earlier or later does: what is not sent yet is not sent, and what is followed is over. A command, a tunnel and a guest's service are asked for as they are called, before the signal here. */
++test("a call whose signal is aborted before it is sent is over at once, and is not sent", async () => {
++  server = await fake({
++    "Machine.Names": () => machine,
++    "Machine.Get": () => machine,
++    "Machine.Move": () => machine,
++    "Inside.Logs": never,
++    "Cluster.Leadership": never,
++    "Inside.Exec": never,
++    "Inside.Tunnel": never,
++    "Inside.Call": never,
++  });
++  client = await connect({ endpoint: "api.virtax.example" });
++  await client.machine.setNames("mch_m1", "net0", []);
++  const { machine: machines, cluster } = client;
++  const read = async (output: AsyncIterable<unknown>) => {
++    for await (const _ of output) void _;
++    return "ended";
++  };
++  const calls: [string, string, string[], (signal: AbortSignal) => Promise<unknown>][] = [
++    ["move", "failed: enough", [], (signal) => machines.move("mch_m1", { signal })],
++    ["logs, followed", "ended", [], (signal) => read(machines.logs("mch_m1", { follow: true, signal }))],
++    ["the leader, followed", "ended", [], (signal) => read(cluster.leadership({ signal }))],
++    ["exec", "failed: enough", ["Inside.Exec"], (signal) => machines.exec("mch_m1", ["sleep", "infinity"], { signal })],
++    ["a tunnel, read", "ended", ["Inside.Tunnel"], async (signal) => read((await machines.tunnel("mch_m1", 8080, { signal })).output)],
++    ["a guest's service", "failed: enough", ["Inside.Call"], (signal) => machines.service("mch_m1", "metrics").unary("Read", new Uint8Array(), { signal })],
++  ];
++  const wrong: string[] = [];
++  for (const [what, wanted, may, call] of calls) {
++    const before = server.calls.length;
++    const stop = new AbortController();
++    const ending = call(stop.signal).then((answer) => (answer === "ended" ? "ended" : "answered"), (error: Error) => `failed: ${error.message}`);
++    stop.abort(new Error("enough"));
++    const got = await Promise.race([ending, new Promise((resolve) => setTimeout(() => resolve("still going after 1 s"), 1_000))]);
++    const asked = server.calls.slice(before).map((one) => one.method);
++    if (got !== wanted || asked.some((method) => !may.includes(method))) wrong.push(`${what}: ${got}, not ${wanted}; sent: ${asked.join(", ") || "nothing"}`);
++  }
++  expect(wrong).toEqual([]);
++});
+-- 
+2.43.0
+

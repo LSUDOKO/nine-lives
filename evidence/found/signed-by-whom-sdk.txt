@@ -1,0 +1,6 @@
+# virtax main at 13e7bffd, as it is: the SDK's _certificate(), asked of a server with the same kind of certificate
+
+$ python3.12 signed-by-whom-sdk.py CERTIFICATES sdk/python/src/virtax/_io/aio.py
+Python 3.12: None
+$ python3.13 signed-by-whom-sdk.py CERTIFICATES sdk/python/src/virtax/_io/aio.py
+Python 3.13: untrusted

@@ -1,0 +1,12 @@
+Asset preparation {'images': 1, 'copied': 1, 'elapsed_ns': 1277432853}
+$ ninelives install --anyway out/virtax-vmm
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew --dry-run --json mch_9601c1f1eb86cf5a91bd mch_1565f73e6c1412c79d06 mch_2338d3f0245ecf4467fc mch_694010932cecbd71a563 mch_33b86cd5dd4fc20cecdd mch_78a310c4b38d7ca2fb26
+["mch_9601c1f1eb86cf5a91bd", "mch_1565f73e6c1412c79d06", "mch_2338d3f0245ecf4467fc", "mch_694010932cecbd71a563", "mch_33b86cd5dd4fc20cecdd", "mch_78a310c4b38d7ca2fb26"]
+$ ninelives renew mch_9601c1f1eb86cf5a91bd
+ninelives: another Nine Lives operation is in progress
+$ ninelives renew --limit 1 --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 mch_9601c1f1eb86cf5a91bd mch_1565f73e6c1412c79d06 mch_2338d3f0245ecf4467fc mch_694010932cecbd71a563 mch_33b86cd5dd4fc20cecdd mch_78a310c4b38d7ca2fb26
+ninelives: mch_9601c1f1eb86cf5a91bd: before guest check failed (vx exit 125), check vx access and /opt/nine-ready
+Canary state at refusal: {'steps': 0, 'chain': '6e696e65206c69766573', 'writes': 3772, 'reads': 3772, 'wrong': 0, 'errors': [], 'both': [1852500, '7f9ea2c564a5d7d07fbc300266a9a8e4b34821993846266d1dd7799b1fa56d2c'], 'boot': '140fd114-bbbf-4fe4-85a7-565d13ce8e5a', 'up': 39.82779648, 'answered': 1}
+canary failed, refusing to continue
+##[error]Process completed with exit code 1.

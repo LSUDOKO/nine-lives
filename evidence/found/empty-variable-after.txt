@@ -1,0 +1,26 @@
+# virtax main at 31cb8ea8, with the mend (upstream/0048-An-empty-OpenTelemetry-variable-is-as-one-not-set.patch)
+
+$ cargo test -q -p virtax-program --all-features an_empty_variable --lib
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+$ cargo test -q -p virtax-program --all-features --lib
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s
+
+# a worker's program started with an empty variable
+$ virtax-worker --config node.toml
+2026-12-31T04:56:01.198828Z ERROR virtax_program::telemetry::setup: a worker of the cluster is given --kernel
+exit 1
+$ OTEL_SDK_DISABLED= virtax-worker --config node.toml
+2026-12-31T04:56:01.209661Z ERROR virtax_program::telemetry::setup: a worker of the cluster is given --kernel
+exit 1
+$ OTEL_EXPORTER_OTLP_ENDPOINT= virtax-worker --config node.toml
+2026-12-31T04:56:01.220346Z ERROR virtax_program::telemetry::setup: a worker of the cluster is given --kernel
+exit 1

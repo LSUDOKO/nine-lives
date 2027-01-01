@@ -1,0 +1,53 @@
+# virtax main at 3fc9a517, as it is, with the new test
+# GNU bash, version 5.2.21(1)-release (x86_64-pc-linux-gnu)
+# (the bells and carriage returns bash wrote to its terminal are taken out of this file)
+
+$ cargo test -q -p virtax-cli --test completion -- bash_completes
+running 1 test
+bash_completes_through_the_script --- FAILED
+failures:
+---- bash_completes_through_the_script stdout ----
+thread 'bash_completes_through_the_script' (8805) panicked at cli/tests/completion.rs:684:5:
+assertion `left == right` failed: bind 'set enable-bracketed-paste off'
+source <("$VX_UNDER_TEST" completion bash)
+vx() { echo "was given: $*"; }
+vx completion p	
+vx disk get d-9	
+vx disk from-image nginx --password s-12ab/t	
+vx disk list --label env=p	
+vx disk list --label=env=p	
+vx machine create --block data=d-7	
+vx port route p-1 --to m-5e21:eth1	
+vx port route p-1 --to m-5e21:e	
+vx port route p-1 --to m-5e21:	
+exit
+bash-5.2# bind 'set enable-bracketed-paste off'
+bash-5.2# source <("$VX_UNDER_TEST" completion bash)
+bash-5.2# vx() { echo "was given: $*"; }
+bash-5.2# vx completion powershell 
+was given: completion powershell
+bash-5.2# vx disk get d-91bc 
+was given: disk get d-91bc
+bash-5.2# vx disk from-image nginx --password s-12ab/token 
+was given: disk from-image nginx --password s-12ab/token
+bash-5.2# vx disk list --label env=p
+was given: disk list --label env=p
+bash-5.2# vx disk list --label=env=p
+was given: disk list --label=env=p
+bash-5.2# vx machine create --block data=d-7
+was given: machine create --block data=d-7
+bash-5.2# vx port route p-1 --to m-5e21:eth1
+was given: port route p-1 --to m-5e21:eth1
+bash-5.2# vx port route p-1 --to m-5e21:e
+was given: port route p-1 --to m-5e21:e
+bash-5.2# vx port route p-1 --to m-5e21:--
+was given: port route p-1 --to m-5e21:--
+bash-5.2# exit
+exit
+  left: ["completion powershell", "disk get d-91bc", "disk from-image nginx --password s-12ab/token", "disk list --label env=p", "disk list --label=env=p", "machine create --block data=d-7", "port route p-1 --to m-5e21:eth1", "port route p-1 --to m-5e21:e", "port route p-1 --to m-5e21:--"]
+ right: ["completion powershell", "disk get d-91bc", "disk from-image nginx --password s-12ab/token", "disk list --label env=prod", "disk list --label=env=prod", "machine create --block data=d-7f3a", "port route p-1 --to m-5e21:eth1:", "port route p-1 --to m-5e21:eth", "port route p-1 --to m-5e21:eth"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    bash_completes_through_the_script
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.27s
+error: test failed, to rerun pass `-p virtax-cli --test completion`

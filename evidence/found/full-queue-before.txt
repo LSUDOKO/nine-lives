@@ -1,0 +1,42 @@
+# virtax main at 068ff2b7, as it is, with the new tests; init's own log lines are left out
+
+$ cargo build -q -p virtax-init
+$ cargo test -q -p virtax-init --test tunnel full -- --nocapture --test-threads 1
+running 2 tests
+a port:               Unavailable after 10 s: no answer from 127.0.0.1:42939 within 10 seconds
+a socket:             no answer in 20 s
+a socket, as a user:  no answer in 20 s
+thread 'a_tunnel_to_a_socket_whose_queue_is_full_is_answered_as_one_to_a_port_is' (29395) panicked at guest/init/tests/tunnel.rs:298:9:
+no answer in 20 s
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+a_tunnel_to_a_socket_whose_queue_is_full_is_answered_as_one_to_a_port_is --- FAILED
+the other socket, after 520 tunnels given up: no answer after 20 s
+thread 'tunnels_given_up_to_a_full_socket_leave_the_others_reached' (29410) panicked at guest/init/tests/tunnel.rs:350:14:
+the other socket is reached: Elapsed(())
+tunnels_given_up_to_a_full_socket_leave_the_others_reached --- FAILED
+failures:
+failures:
+    a_tunnel_to_a_socket_whose_queue_is_full_is_answered_as_one_to_a_port_is
+    tunnels_given_up_to_a_full_socket_leave_the_others_reached
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 28 filtered out; finished in 41.76s
+error: test failed, to rerun pass `-p virtax-init --test tunnel`
+
+# all of the package's tests, without the new ones; the same six fail without the mend and with it, in this container (no IPv6, among others)
+$ cargo test -q -p virtax-init --no-fail-fast
+a_tunnel_with_no_address_reaches_what_listens_on_the_ipv6_loopback_alone --- FAILED
+machine::writing::a_file_whose_way_runs_through_a_link_someone_else_put_there_is_not_written --- FAILED
+nets::tests::the_loopback_comes_up_in_a_namespace_of_its_own --- FAILED
+nets::tests::what_the_machine_makes_over_its_nets_is_left_as_it_is_in_a_namespace_of_its_own --- FAILED
+tunnel::no_ipv6::with_no_ipv6_a_port_nothing_listens_on_is_nothing_listens_in_a_namespace_of_its_own --- FAILED
+way::tests::a_link_on_the_way_in_a_directory_someone_other_than_root_can_change_is_not_followed --- FAILED
+test result: FAILED. 288 passed; 5 failed; 89 ignored; 0 measured; 0 filtered out; finished in 40.85s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.40s
+test result: ok. 17 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 9.08s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.65s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.38s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 61.71s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: FAILED. 22 passed; 1 failed; 5 ignored; 0 measured; 0 filtered out; finished in 2.45s

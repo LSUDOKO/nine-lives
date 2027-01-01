@@ -1,0 +1,194 @@
+From 824129be6163cccbdfb24325aa5584a24bd460e2 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:29:13 +0000
+Subject: [PATCH] vx waits a moment before it tries again to take a connection
+ it could not take
+
+---
+ cli/src/inside.rs        |  15 ++++-
+ cli/tests/tunnel_full.rs | 129 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 143 insertions(+), 1 deletion(-)
+ create mode 100644 cli/tests/tunnel_full.rs
+
+diff --git a/cli/src/inside.rs b/cli/src/inside.rs
+index 922d69d1..b817a37e 100644
+--- a/cli/src/inside.rs
++++ b/cli/src/inside.rs
+@@ -507,6 +507,9 @@ fn tunnel_chunk(bytes: Vec<u8>) -> api::TunnelRequest {
+     }
+ }
+ 
++/// How soon a connection to `--listen` that could not be taken is tried again.
++const TAKE_AGAIN: std::time::Duration = std::time::Duration::from_millis(100);
++
+ async fn carry(
+     mut client: InsideClient<Link>,
+     machine: String,
+@@ -691,10 +694,13 @@ impl Tunnel {
+                 self.port, self.machine
+             ),
+         );
++        // Whether it is said already that connections cannot be taken.
++        let mut said = false;
+         loop {
+             tokio::select! {
+                 accepted = listener.accept() => match accepted {
+                     Ok((connection, _)) => {
++                        said = false;
+                         let (client, machine, port) = (client.clone(), self.machine.clone(), self.port);
+                         tokio::spawn(async move {
+                             if let Err(failure) = carry(client, machine, port, connection).await {
+@@ -702,7 +708,14 @@ impl Tunnel {
+                             }
+                         });
+                     }
+-                    Err(error) => out.status(Status::Warning, &format!("a connection could not be taken: {error}")),
++                    // As when vx has no file left for one more: it waits in
++                    // the listener's queue, and is tried again.
++                    Err(error) => {
++                        if !std::mem::replace(&mut said, true) {
++                            out.status(Status::Warning, &format!("a connection could not be taken, and is tried again: {error}"));
++                        }
++                        tokio::time::sleep(TAKE_AGAIN).await;
++                    }
+                 },
+                 _ = interrupt.recv() => return Ok(INTERRUPTED),
+             }
+diff --git a/cli/tests/tunnel_full.rs b/cli/tests/tunnel_full.rs
+new file mode 100644
+index 00000000..9ac9c33e
+--- /dev/null
++++ b/cli/tests/tunnel_full.rs
+@@ -0,0 +1,129 @@
++//! `vx machine tunnel --listen` at its limit of open files: a connection it cannot take is said and tried again after
++//! a moment, not as fast as a processor goes, and is taken once another has ended.
++#![cfg(target_os = "linux")]
++
++use std::net::{Ipv4Addr, SocketAddr};
++use std::process::Stdio;
++use std::time::Duration;
++
++use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
++use tokio::net::{TcpListener, TcpStream};
++use tokio_stream::StreamExt;
++use tokio_stream::wrappers::TcpListenerStream;
++use tonic::codegen::BoxStream;
++use tonic::{Request, Response, Status, Streaming, async_trait};
++use virtax_control_api::inside as i;
++
++/// A machine whose service sends back what it is sent.
++#[derive(Clone)]
++struct Fake;
++
++#[async_trait]
++impl i::inside_server::Inside for Fake {
++    async fn tunnel(
++        &self,
++        request: Request<Streaming<i::TunnelRequest>>,
++    ) -> Result<Response<BoxStream<i::Chunk>>, Status> {
++        let back = request.into_inner().filter_map(|message| {
++            match message.map(|message| message.request) {
++                Ok(Some(i::tunnel_request::Request::Chunk(chunk))) => Some(Ok(chunk)),
++                _ => None,
++            }
++        });
++        Ok(Response::new(Box::pin(back)))
++    }
++}
++
++const API: Ipv4Addr = Ipv4Addr::new(127, 97, 0, 1);
++const LISTENED: SocketAddr =
++    SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::new(127, 97, 0, 2)), 7614);
++/// The open files vx is given, and more connections than that.
++const FILES: usize = 64;
++const CONNECTIONS: usize = 80;
++
++/// The processor time PROCESS has used, in clock ticks.
++fn ticks(process: u32) -> u64 {
++    let stat = std::fs::read_to_string(format!("/proc/{process}/stat")).expect("vx runs");
++    let fields: Vec<&str> = stat
++        .rsplit(") ")
++        .next()
++        .unwrap_or_default()
++        .split(' ')
++        .collect();
++    fields[11].parse::<u64>().expect("user") + fields[12].parse::<u64>().expect("system")
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn a_connection_that_cannot_be_taken_is_tried_again_after_a_moment() {
++    let listener = TcpListener::bind(SocketAddr::from((API, 7400)))
++        .await
++        .expect("a loopback address to listen on");
++    tokio::spawn(
++        tonic::transport::Server::builder()
++            .add_service(i::inside_server::InsideServer::new(Fake))
++            .serve_with_incoming(TcpListenerStream::new(listener)),
++    );
++    let home = std::env::temp_dir().join(format!("vx-tunnel-full-{}", std::process::id()));
++    std::fs::create_dir_all(&home).expect("a home for vx");
++    let mut vx = tokio::process::Command::new("sh")
++        .args(["-c", &format!("ulimit -n {FILES}; exec \"$@\""), "sh"])
++        .arg(env!("CARGO_BIN_EXE_vx"))
++        .args(["machine", "tunnel", "m-1", "80", "--listen"])
++        .arg(LISTENED.to_string())
++        .env("VIRTAX_API", API.to_string())
++        .env("VIRTAX_API_KEY", "secret")
++        .env("HOME", &home)
++        .env("NO_COLOR", "1")
++        .stdin(Stdio::null())
++        .stdout(Stdio::null())
++        .stderr(Stdio::piped())
++        .kill_on_drop(true)
++        .spawn()
++        .expect("vx runs");
++    let process = vx.id().expect("its id");
++    let mut errors = tokio::io::BufReader::new(vx.stderr.take().expect("its errors")).lines();
++    let first = errors.next_line().await.expect("read").expect("a line");
++    assert!(first.contains("Listening on"), "{first}");
++    let refused = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
++    let counted = std::sync::Arc::clone(&refused);
++    tokio::spawn(async move {
++        while let Ok(Some(line)) = errors.next_line().await {
++            if line.contains("could not be taken") {
++                counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++            }
++        }
++    });
++
++    let mut held = Vec::new();
++    for _ in 0..CONNECTIONS {
++        held.push(TcpStream::connect(LISTENED).await.expect("a connection"));
++    }
++    tokio::time::sleep(Duration::from_secs(1)).await;
++    let (said, used) = (
++        refused.load(std::sync::atomic::Ordering::Relaxed),
++        ticks(process),
++    );
++    tokio::time::sleep(Duration::from_secs(3)).await;
++    let said = refused.load(std::sync::atomic::Ordering::Relaxed) - said;
++    let used = ticks(process) - used;
++    println!(
++        "in 3 seconds, with {CONNECTIONS} connections and {FILES} files: {said} warnings, {used} clock ticks of processor time"
++    );
++    assert!(
++        refused.load(std::sync::atomic::Ordering::Relaxed) >= 1,
++        "it is said that a connection waits"
++    );
++
++    // The last waits still; once the others have ended it is carried.
++    let mut last = held.pop().expect("the last");
++    drop(held);
++    last.write_all(b"after").await.expect("sent");
++    let mut back = [0; 5];
++    tokio::time::timeout(Duration::from_secs(10), last.read_exact(&mut back))
++        .await
++        .expect("carried once there is room")
++        .expect("carried");
++    assert_eq!(&back, b"after");
++    let _ = vx.kill().await;
++    assert!(said <= 60, "{said} warnings in 3 seconds");
++}
+-- 
+2.43.0
+

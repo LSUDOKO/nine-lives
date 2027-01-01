@@ -1,0 +1,21 @@
+# virtax main at 068ff2b7, with the mend (upstream/0055-A-connection-closed-with-no-answer-and-a-name-server.patch)
+
+# in a network namespace of its own with one address, so that the test's registry is reached at an address that is not loopback
+$ cargo test -q -p virtax-images closes
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 2.20s
+
+$ cd worker/images && go test -run TestANameServer .
+ok  	github.com/boxd-sh/virtax/worker/images	0.426s
+
+$ go test .
+ok  	github.com/boxd-sh/virtax/worker/images	(cached)
+
+# all of the package's tests; the four that fail are of IPv6, which this container has not, and fail so without the mend too
+$ cargo test -q -p virtax-images
+reach_tests::a_known_registry_never_reaches_such_an_address_embedded_in_an_ipv6_form --- FAILED
+reach_tests::a_known_registry_never_reaches_loopback_link_local_unspecified_or_multicast --- FAILED
+reach_tests::an_address_with_a_zone_is_judged_as_the_address --- FAILED
+reach_tests::a_url_to_any_address_that_is_not_public_fails_before_it_is_dialed --- FAILED
+test result: FAILED. 90 passed; 4 failed; 10 ignored; 0 measured; 0 filtered out; finished in 19.09s

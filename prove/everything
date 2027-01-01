@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Kills every process that virtax has on this server, all at once, again and again.
+
+    sudo -E prove/everything [--rounds N] [--every SECONDS] [--out FILE]
+
+The worker, the storage server, the control node, the ingress, every monitor and
+every keeper are ended by the kernel, a control group at a time. systemd starts
+virtax's services again; nothing starts a machine again but what is left of it.
+Two machines run meanwhile: one counts, writes its disk and answers, and the
+other asks it over one TCP connection. It needs `ninelives hold`.
+"""
+import argparse, json, os, subprocess, sys, time
+from pathlib import Path
+
+from lab import alive, here, lives, pair, vx
+
+GROUPS = Path("/sys/fs/cgroup/system.slice")
+
+
+def groups():
+    return sorted(path for path in GROUPS.glob("virtax*.service") if (path / "cgroup.procs").read_text().split())
+
+
+def running():
+    """Every process of virtax's, by name, with its pid."""
+    found = {}
+    for group in groups():
+        for pid in (group / "cgroup.procs").read_text().split():
+            try:
+                found[int(pid)] = Path(f"/proc/{pid}/comm").read_text().strip()
+            except OSError:
+                pass
+    return found
+
+
+def wait(what, seconds, so, pause=0.01):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        try:
+            if got := so():
+                return got
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        time.sleep(pause)
+    print(f"waited {seconds} s in vain: {what}", flush=True)
+    return None
+
+
+def within(machine, *words):
+    return vx("machine", "exec", machine, "--", *words, stderr=subprocess.DEVNULL)
+
+
+def main():
+    ask = argparse.ArgumentParser()
+    ask.add_argument("--rounds", type=int, default=10)
+    ask.add_argument("--every", type=float, default=5)
+    ask.add_argument("--out", type=Path, default=Path("everything.json"))
+    given = ask.parse_args()
+    if not Path("/dev/ninelives").exists():
+        sys.exit("the kernel module is not loaded: ninelives hold")
+
+    machine, _, asks, address, _ = pair(f"all-{os.getpid()}")
+    both = {"the one that answers": machine, "the one that asks": asks}
+    # It asks by itself: what runs in a command that is attached would end with the worker.
+    vx("machine", "exec", asks, "--", "python3", "-c",
+       "import subprocess, sys; open('/var/tmp/client.py', 'w').write(sys.argv[1]);"
+       "subprocess.Popen(['python3', '/var/tmp/client.py', sys.argv[2], '86400'], stdin=subprocess.DEVNULL,"
+       " stdout=open('/var/tmp/said', 'w'), stderr=subprocess.STDOUT, start_new_session=True)",
+       (here / "guest/client.py").read_text(), address)
+    time.sleep(3)
+    rounds = []
+    for number in range(1, given.rounds + 1):
+        before = {name: lives(one) for name, one in both.items()}
+        killed = running()
+        at = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
+        for group in groups():
+            (group / "cgroup.kill").write_text("1")
+        took = (time.clock_gettime_ns(time.CLOCK_MONOTONIC) - at) / 1e6
+        wait("the end of what was killed", 10, lambda: not any(alive(pid) for pid in killed))
+        entry = dict(round=number, killed=sorted(killed.values()), took_ms=round(took, 3), machines={})
+        for name, one in both.items():
+            now = wait(f"the next life of {name}", 20, lambda: (said := lives(one)) and said["life"] > before[name]["life"] and alive(said["monitor"]) and said)
+            entry["machines"][name] = now and dict(life=now["life"], standstill_ms=round((now["deaths"][-1]["at_ns"] - at) / 1e6 + now["deaths"][-1]["standstill_us"] / 1000, 3))
+        rounds.append(entry)
+        print(json.dumps(entry), flush=True)
+        if not all(entry["machines"].values()):
+            break
+        # systemd waits longer before each start: the next kill is to find virtax at work, not on its way.
+        entry["virtax_back"] = bool(wait("virtax to reach into both machines", 180, lambda: all(within(one, "echo", "here") for one in both.values()), 1))
+        entry["virtax_back_s"] = round((time.clock_gettime_ns(time.CLOCK_MONOTONIC) - at) / 1e9, 1)
+        entry["phases"] = [json.loads(vx("machine", "get", one, "--json"))["phase"] for one in both.values()] if entry["virtax_back"] else []
+        print(f"virtax is back after {entry['virtax_back_s']} s; the machines are {entry['phases']}", flush=True)
+        if not entry["virtax_back"]:
+            break
+        time.sleep(given.every)
+    said = {}
+    if rounds[-1].get("virtax_back"):
+        within(asks, "touch", "/tmp/enough")
+        # It counts after the machine before it says that the count is right.
+        result = lambda: [line for line in within(asks, "cat", "/var/tmp/said").splitlines() if '"asked"' in line]
+        said = json.loads((wait("what the asking machine has to say", 180, result, 2) or ["{}"])[-1])
+    after, earlier = said.get("after") or {}, said.get("before") or {}
+    checks = {
+        "every round killed the worker and the storage server (one program), the control node, and both machines' monitors and keepers":
+            all(one["killed"].count("virtax-keeper") >= 2 and one["killed"].count("virtax-vmm") >= 2 and one["killed"].count("virtax-worker") == 2 and "virtax-control" in one["killed"] for one in rounds),
+        "both machines went on each time": len(rounds) == given.rounds and all(all(one["machines"].values()) for one in rounds),
+        "virtax came back each time, had both machines running and reached into them": all(one.get("phases") == ["running"] * 2 for one in rounds),
+        "the one TCP connection held, no answer lost, repeated or out of order": said.get("asked", 0) > 1 and after.get("answered") == said["asked"] + 1 and not said["broken"],
+        "the same boot": bool(after) and after.get("boot") == earlier.get("boot"),
+        "the count in its memory is right": said.get("counted") is True,
+        "every block of its disk read back as written": bool(after) and after["wrong"] == 0 and not after["errors"] and after["writes"] > earlier["writes"],
+    }
+    still = sorted(one["standstill_ms"] for entry in rounds for one in entry["machines"].values() if one)
+    result = dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), kernel=os.uname().release, rounds=rounds, checks=checks,
+                  asked=said.get("asked"), broken=said.get("broken"), slowest_ms=max((took for _, took in said.get("slow") or []), default=None),
+                  disk={key: after.get(key) for key in ("writes", "reads", "wrong", "errors")}, standstill_ms=still)
+    given.out.write_text(json.dumps(result))
+    print(json.dumps({key: value for key, value in result.items() if key != "rounds"}, indent=1))
+    for what, so in checks.items():
+        print("ok  " if so else "FAIL", what)
+    return 0 if all(checks.values()) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

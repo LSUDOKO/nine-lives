@@ -1,0 +1,12 @@
+# virtax main at 4598eeee, with the mend (upstream/0038)
+
+$ cargo test -q -p virtax-install --bin virtax-install two_file_pools_on_the_layers_file_system
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 448 filtered out; finished in 0.00s
+
+$ cargo test -q -p virtax-install
+test result: ok. 429 passed; 0 failed; 20 ignored; 0 measured; 0 filtered out; finished in 10.36s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

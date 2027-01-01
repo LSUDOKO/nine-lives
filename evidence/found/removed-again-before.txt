@@ -1,0 +1,16 @@
+# virtax main at 3fc9a517, worker/images, as it is, with the three new tests
+
+$ go test -count=1 -v -run 'TestADirectoryRemoved|TestADirectoryThatWasAFile|TestAWhiteoutRemovesNothing' .
+=== RUN   TestADirectoryRemovedInOneLayerAndMadeAgainInALaterOneHoldsNothingOld
+    merge_test.go:156: the disk holds app/new.conf=new app/old.conf=old app/sub/older.conf=older app/sub=/ app=/ etc/kept=kept, not app/new.conf=new app=/ etc/kept=kept
+--- FAIL: TestADirectoryRemovedInOneLayerAndMadeAgainInALaterOneHoldsNothingOld (0.01s)
+=== RUN   TestADirectoryThatWasAFileInBetweenHoldsNothingOld
+    merge_test.go:165: the disk holds app/new.conf=new app/old.conf=old app=/, not app/new.conf=new app=/
+--- FAIL: TestADirectoryThatWasAFileInBetweenHoldsNothingOld (0.00s)
+=== RUN   TestAWhiteoutRemovesNothingOfItsOwnLayer
+    merge_test.go:174: the disk holds , not app/new.conf=new app=/
+    merge_test.go:176: the disk holds app/new.conf=new app/old.conf=old app=/, not app/new.conf=new app=/
+--- FAIL: TestAWhiteoutRemovesNothingOfItsOwnLayer (0.00s)
+FAIL
+FAIL	github.com/boxd-sh/virtax/worker/images	0.016s
+FAIL

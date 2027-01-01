@@ -1,0 +1,35 @@
+# virtax main at ec50929e, with the mend (upstream/0050-A-guest-service-not-configured-yet-is-configured-by-.patch)
+
+$ cargo test -q -p virtax-init --lib -- by_the_next_library
+running 6 tests
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 347 filtered out; finished in 0.10s
+.
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 347 filtered out; finished in 0.56s
+..
+running 1 test
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 347 filtered out; finished in 0.07s
+...
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 342 filtered out; finished in 8.07s
+
+$ cargo test -q -p virtax-init --lib
+    tunnel::no_ipv6::inside_with_no_ipv6_a_port_nothing_listens_on_is_nothing_listens
+    machine::writing::a_file_whose_way_runs_through_a_link_someone_else_put_there_is_not_written
+    nets::tests::the_loopback_comes_up_in_a_namespace_of_its_own
+    nets::tests::what_the_machine_makes_over_its_nets_is_left_as_it_is_in_a_namespace_of_its_own
+    tunnel::no_ipv6::with_no_ipv6_a_port_nothing_listens_on_is_nothing_listens_in_a_namespace_of_its_own
+    way::tests::a_link_on_the_way_in_a_directory_someone_other_than_root_can_change_is_not_followed
+test result: FAILED. 271 passed; 5 failed; 72 ignored; 0 measured; 0 filtered out; finished in 35.18s
+
+# the same suite of main as it is, without the new tests or the mend
+    tunnel::no_ipv6::inside_with_no_ipv6_a_port_nothing_listens_on_is_nothing_listens
+    machine::writing::a_file_whose_way_runs_through_a_link_someone_else_put_there_is_not_written
+    nets::tests::the_loopback_comes_up_in_a_namespace_of_its_own
+    nets::tests::what_the_machine_makes_over_its_nets_is_left_as_it_is_in_a_namespace_of_its_own
+    tunnel::no_ipv6::with_no_ipv6_a_port_nothing_listens_on_is_nothing_listens_in_a_namespace_of_its_own
+    way::tests::a_link_on_the_way_in_a_directory_someone_other_than_root_can_change_is_not_followed
+test result: FAILED. 268 passed; 5 failed; 72 ignored; 0 measured; 0 filtered out; finished in 33.90s

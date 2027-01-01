@@ -1,0 +1,232 @@
+From 09f9cb929b12f80af5ee437efed1ce0ebf3d4c6d Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:25:59 +0000
+Subject: [PATCH] virtax-install: a single node's firewall lines let in the
+ console and the API where they listen
+
+---
+ installer/src/one_host.rs       | 57 +++++++++++++++++++++-------
+ installer/src/one_host_tests.rs | 67 +++++++++++++++++++++++++++++++--
+ 2 files changed, 108 insertions(+), 16 deletions(-)
+
+diff --git a/installer/src/one_host.rs b/installer/src/one_host.rs
+index bd00effa..d3050c5e 100644
+--- a/installer/src/one_host.rs
++++ b/installer/src/one_host.rs
+@@ -618,9 +618,35 @@ pub(crate) fn forward_dropping(said: &str, machines: &str) -> Option<(&'static s
+     ))
+ }
+ 
++/// The ports of the host's address the control node listens on: the API's, where [`place`] puts it unless the file
++/// says where, and the console's when the file has it there.
++fn control_ports(spec: &ClusterSpec, host: Ipv4Addr) -> Vec<u16> {
++    let mut ports: Vec<u16> = spec
++        .control
++        .iter()
++        .flat_map(|node| {
++            let api = node
++                .api_listen
++                .unwrap_or(SocketAddr::new(host.into(), virtax_control_api::PORT));
++            [Some(api), node.console_listen]
++        })
++        .flatten()
++        .filter(|at| at.ip() == host || at.ip().is_unspecified())
++        .map(|at| at.port())
++        .collect();
++    ports.sort_unstable();
++    ports.dedup();
++    ports
++}
++
+ /// What a single node's host's firewalls would do to it, in words, from what [`FIREWALL_LOOK`] said: each a warning
+-/// with what to add. Nothing of the firewalls is changed.
+-pub(crate) fn firewall_warnings(said: &str, spans: &[(u16, u16)], machines: &str) -> Vec<String> {
++/// with what to add, `control` the ports of [`control_ports`]. Nothing of the firewalls is changed.
++pub(crate) fn firewall_warnings(
++    said: &str,
++    control: &[u16],
++    spans: &[(u16, u16)],
++    machines: &str,
++) -> Vec<String> {
+     let line = |key: &str| {
+         said.lines()
+             .find_map(|line| line.strip_prefix(&format!("{key} ")))
+@@ -637,11 +663,11 @@ pub(crate) fn firewall_warnings(said: &str, spans: &[(u16, u16)], machines: &str
+                 false => format!("{from}:{to}"),
+             })
+             .collect();
+-        let mut rules = vec![
+-            "ufw allow 7400/tcp".to_owned(),
+-            "ufw allow 80/tcp".to_owned(),
+-            "ufw allow 443/tcp".to_owned(),
+-        ];
++        let mut rules: Vec<String> = control
++            .iter()
++            .chain(&[80, 443])
++            .map(|port| format!("ufw allow {port}/tcp"))
++            .collect();
+         for ports in &ports {
+             rules.push(format!("ufw allow {ports}/tcp"));
+             rules.push(format!("ufw allow {ports}/udp"));
+@@ -660,11 +686,11 @@ pub(crate) fn firewall_warnings(said: &str, spans: &[(u16, u16)], machines: &str
+         ));
+     }
+     if line("firewalld") == "running" {
+-        let mut ports = vec![
+-            "--add-port=7400/tcp".to_owned(),
+-            "--add-port=80/tcp".to_owned(),
+-            "--add-port=443/tcp".to_owned(),
+-        ];
++        let mut ports: Vec<String> = control
++            .iter()
++            .chain(&[80, 443])
++            .map(|port| format!("--add-port={port}/tcp"))
++            .collect();
+         for (from, to) in spans {
+             let span = match from == to {
+                 true => from.to_string(),
+@@ -811,7 +837,12 @@ pub(crate) async fn look(
+         .addresses
+         .as_deref()
+         .unwrap_or(MACHINE_ADDRESSES);
+-    for warning in firewall_warnings(&firewalls.stdout, &spans, machines) {
++    for warning in firewall_warnings(
++        &firewalls.stdout,
++        &control_ports(spec, host),
++        &spans,
++        machines,
++    ) {
+         println!("  warning: {ssh}: {warning}");
+     }
+     match pick(&seen(said_rest), &cluster_blocks(spec)?) {
+diff --git a/installer/src/one_host_tests.rs b/installer/src/one_host_tests.rs
+index e3a26d77..0879a42d 100644
+--- a/installer/src/one_host_tests.rs
++++ b/installer/src/one_host_tests.rs
+@@ -419,6 +419,7 @@ fn a_host_whose_firewalls_would_drop_the_single_node_is_warned_with_what_to_add(
+     assert!(
+         firewall_warnings(
+             "ufw Status: inactive\nforward -P FORWARD ACCEPT\n",
++            &[7400],
+             &spans,
+             "10.64.0.0/10"
+         )
+@@ -426,11 +427,12 @@ fn a_host_whose_firewalls_would_drop_the_single_node_is_warned_with_what_to_add(
+         "nothing is said of a host that lets it all through"
+     );
+     assert!(
+-        firewall_warnings("ufw \nforward \n", &spans, "10.64.0.0/10").is_empty(),
++        firewall_warnings("ufw \nforward \n", &[7400], &spans, "10.64.0.0/10").is_empty(),
+         "nor of one without ufw or iptables"
+     );
+     let warned = firewall_warnings(
+         "ufw Status: active\nforward -P FORWARD DROP\n",
++        &[7400],
+         &spans,
+         "10.64.0.0/10",
+     );
+@@ -459,6 +461,7 @@ fn a_host_whose_firewalls_would_drop_the_single_node_is_warned_with_what_to_add(
+     );
+     let with_docker = firewall_warnings(
+         "ufw Status: inactive\nforward -P FORWARD DROP\ndocker-user -N DOCKER-USER\n",
++        &[7400],
+         &spans,
+         "10.64.0.0/10",
+     );
+@@ -552,6 +555,7 @@ fn a_host_where_firewalld_runs_is_warned_with_the_firewall_cmd_lines_that_let_th
+     assert!(
+         firewall_warnings(
+             "ufw \nforward \nfirewalld not running\n",
++            &[7400],
+             &spans,
+             "10.64.0.0/10"
+         )
+@@ -560,6 +564,7 @@ fn a_host_where_firewalld_runs_is_warned_with_the_firewall_cmd_lines_that_let_th
+     );
+     let warned = firewall_warnings(
+         "ufw \nforward -P FORWARD ACCEPT\nfirewalld running\n",
++        &[7400],
+         &spans,
+         "10.64.0.0/10",
+     );
+@@ -692,7 +697,7 @@ fn a_forward_path_the_warning_s_two_lines_let_the_machines_through_is_said_nothi
+     use crate::one_host::{firewall_warnings, forward_dropping};
+     let spans = [(30000, 32767)];
+     assert_eq!(forward_dropping(DOCKER_LET_THROUGH, "10.64.0.0/10"), None);
+-    assert!(firewall_warnings(DOCKER_LET_THROUGH, &spans, "10.64.0.0/10").is_empty());
++    assert!(firewall_warnings(DOCKER_LET_THROUGH, &[7400], &spans, "10.64.0.0/10").is_empty());
+     let in_forward = "forward -P FORWARD DROP\nforward -A FORWARD -d 10.64.0.0/10 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\nforward -A FORWARD -s 10.64.0.0/10 -j ACCEPT\n";
+     assert_eq!(
+         forward_dropping(in_forward, "10.64.0.0/10"),
+@@ -754,7 +759,7 @@ fn a_forward_path_no_rule_of_the_warning_s_shapes_lets_through_is_still_warned_o
+             Some(chain),
+             "{why}"
+         );
+-        let warned = firewall_warnings(&said, &[(30000, 32767)], "10.64.0.0/10");
++        let warned = firewall_warnings(&said, &[7400], &[(30000, 32767)], "10.64.0.0/10");
+         assert!(
+             warned.len() == 1
+                 && warned[0].contains(&format!("iptables -I {chain} -s 10.64.0.0/10 -j ACCEPT")),
+@@ -835,3 +840,59 @@ fn a_single_node_s_host_is_asked_for_veth_before_anything_is_marked_or_written()
+     );
+     assert!(check.contains("\ndrivers_lacked() {") || check.starts_with("drivers_lacked() {"));
+ }
++
++/// What a single node's run says of a firewall lets in the console and the API where the file has them listen on the
++/// host's address. The look runs in a child of this test, its ssh a stand-in for a host where a firewall is on.
++#[cfg(unix)]
++#[test]
++fn a_firewall_s_lines_let_in_the_console_and_the_api_where_the_file_has_them_listen() {
++    const NAME: &str = "one_host_tests::a_firewall_s_lines_let_in_the_console_and_the_api_where_the_file_has_them_listen";
++    let text = SINGLE_NODE.replace(
++        "name = \"ctl-0\"",
++        "name = \"ctl-0\"\nconsole_listen = \"192.0.2.10:7480\"\napi_listen = \"192.0.2.10:8400\"",
++    );
++    if std::env::var_os("VIRTAX_TEST_LOOKS").is_some() {
++        let spec = ClusterSpec::parse(&text).expect("the file");
++        let hosts = ["ctl-0", "worker-0", "ingress-0"]
++            .map(|node| (node.to_owned(), "machine abc 1".to_owned()))
++            .into();
++        tokio::runtime::Runtime::new()
++            .expect("a runtime")
++            .block_on(crate::one_host::look(&spec, &hosts))
++            .expect("the host can be a single node");
++        return;
++    }
++    for (firewall, lines) in [
++        (
++            "ufw Status: active",
++            ["ufw allow 7480/tcp", "ufw allow 8400/tcp"],
++        ),
++        (
++            "firewalld running",
++            ["--add-port=7480/tcp", "--add-port=8400/tcp"],
++        ),
++    ] {
++        let bin = TempDir::new().expect("a directory");
++        crate::stubs::executable(
++            &bin.path().join("ssh"),
++            &format!(
++                "#!/bin/sh\ncase \"$*\" in\n*ip_local_port_range*) printf '32768 60999\\n2: eth0 inet 192.0.2.10/24\\n---\\n' ;;\n*'ss -Htlnp'*) printf '\\n---\\n' ;;\n*ufw*) echo '{firewall}' ;;\nesac\n"
++            ),
++        );
++        let ran = std::process::Command::new(std::env::current_exe().expect("this test"))
++            .args([NAME, "--exact", "--nocapture"])
++            .env("VIRTAX_TEST_LOOKS", "1")
++            .env("PATH", format!("{}:/usr/bin:/bin", bin.path().display()))
++            .output()
++            .expect("the look runs");
++        let said = String::from_utf8_lossy(&ran.stdout).into_owned();
++        assert!(ran.status.success(), "{said}");
++        let warned = said
++            .lines()
++            .find(|line| line.contains("warning: "))
++            .expect("a firewall that is on is warned of");
++        for line in lines {
++            assert!(warned.contains(line), "no '{line}' in:\n{warned}");
++        }
++    }
++}
+-- 
+2.43.0
+

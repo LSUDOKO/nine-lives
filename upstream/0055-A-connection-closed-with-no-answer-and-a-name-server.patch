@@ -1,0 +1,238 @@
+From bbe9c5983099fd745270c606a27589e533d062c5 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 20:30:50 +0000
+Subject: [PATCH] A connection closed with no answer, and a name server that
+ fails for now, are asked again
+
+A registry's connection closed before it answered, and a URL's, were taken
+as no such image and as unreadable, for good, and so was a name server's
+SERVFAIL. They may go another way when asked again, as a refused or a
+reset connection does.
+---
+ worker/images/images.go           | 18 ++++++++-
+ worker/images/passing_test.go     | 61 +++++++++++++++++++++++++++++++
+ worker/images/src/served_tests.rs | 20 ++++++++++
+ worker/images/src/tests.rs        | 51 ++++++++++++++++++++++++++
+ 4 files changed, 148 insertions(+), 2 deletions(-)
+ create mode 100644 worker/images/passing_test.go
+
+diff --git a/worker/images/images.go b/worker/images/images.go
+index ba087ec9..676c8ff6 100644
+--- a/worker/images/images.go
++++ b/worker/images/images.go
+@@ -120,8 +120,9 @@ func (s *stalled) Error() string { return s.what }
+ 
+ // passing says whether err may go another way when asked again: a
+ // registry's or a server's too many requests, request timeout or error of
+-// its own (a 5xx), a timeout, a stall, a connection cut or refused, or a
+-// layer's download cut short (see [wire]). No such repository or tag, not
++// its own (a 5xx), a timeout, a stall, a connection cut or refused, or
++// closed with no answer, a name server that fails for now, or a layer's
++// download cut short (see [wire]). No such repository or tag, not
+ // allowed, and an image for another architecture cannot get better.
+ func passing(err error) bool {
+ 	var registry *transport.Error
+@@ -147,6 +148,19 @@ func passing(err error) bool {
+ 	if errors.Is(err, context.DeadlineExceeded) {
+ 		return true
+ 	}
++	// The connection closed before an answer: Go's client says so with a
++	// bare EOF in the error that names the URL, where a layer or a manifest
++	// that stops short is read past it.
++	var asked *neturl.Error
++	if errors.As(err, &asked) && errors.Is(asked, io.EOF) {
++		return true
++	}
++	// A name server that fails for now (SERVFAIL) is no word on whether
++	// there is such a name.
++	var lookup *net.DNSError
++	if errors.As(err, &lookup) && lookup.IsTemporary && !lookup.IsTimeout {
++		return true
++	}
+ 	for _, errno := range []syscall.Errno{syscall.ECONNRESET, syscall.ECONNREFUSED, syscall.ECONNABORTED, syscall.EPIPE, syscall.ETIMEDOUT, syscall.EHOSTUNREACH, syscall.ENETUNREACH} {
+ 		if errors.Is(err, errno) {
+ 			return true
+diff --git a/worker/images/passing_test.go b/worker/images/passing_test.go
+new file mode 100644
+index 00000000..c4f4e758
+--- /dev/null
++++ b/worker/images/passing_test.go
+@@ -0,0 +1,61 @@
++package main
++
++import (
++	"context"
++	"net"
++	"testing"
++
++	"github.com/google/go-containerregistry/pkg/name"
++)
++
++// answeringNames is a resolver whose name server answers every question with
++// the DNS response code rcode.
++func answeringNames(t *testing.T, rcode byte) *net.Resolver {
++	t.Helper()
++	server, err := net.ListenPacket("udp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { server.Close() })
++	go func() {
++		packet := make([]byte, 1500)
++		for {
++			n, from, err := server.ReadFrom(packet)
++			if err != nil {
++				return
++			}
++			packet[2] |= 0x80
++			packet[3] = 0x80 | rcode
++			server.WriteTo(packet[:n], from)
++		}
++	}()
++	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
++		return (&net.Dialer{}).DialContext(ctx, "udp", server.LocalAddr().String())
++	}}
++}
++
++// A name server that fails for now (SERVFAIL) may answer when it is asked
++// again; one that says there is no such name does not get better.
++func TestANameServerThatFailsForNowIsPassingAndNoSuchNameIsNot(t *testing.T) {
++	own := net.DefaultResolver
++	defer func() { net.DefaultResolver = own }()
++	r, err := reachOf(`{}`)
++	if err != nil {
++		t.Fatal(err)
++	}
++	reference, err := name.ParseReference("registry.example/test/image:latest")
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, one := range []struct {
++		what    string
++		rcode   byte
++		passing bool
++	}{{"SERVFAIL", 2, true}, {"NXDOMAIN", 3, false}} {
++		net.DefaultResolver = answeringNames(t, one.rcode)
++		_, err := fetch(context.Background(), reference, "", "", r, "amd64", false)
++		if err == nil || passing(err) != one.passing {
++			t.Errorf("%s: passing is %t, want %t: %v", one.what, passing(err), one.passing, err)
++		}
++	}
++}
+diff --git a/worker/images/src/served_tests.rs b/worker/images/src/served_tests.rs
+index fda97466..67e64584 100644
+--- a/worker/images/src/served_tests.rs
++++ b/worker/images/src/served_tests.rs
+@@ -292,6 +292,9 @@ fn serve_with(
+                     };
+                     match (answering(asked), found) {
+                         (Some((status, body)), _) => {
++                            if status == CLOSES {
++                                return;
++                            }
+                             if let Some(after) = serving.retry_after {
+                                 said = format!("Retry-After: {after}\r\n");
+                             }
+@@ -460,6 +463,10 @@ fn served_claiming_more(layer: Layer, more: usize, framing: Framing) -> (ImageNa
+     (image, ImageDigest::new(digest))
+ }
+ 
++/// Given as an answer's status: the registry closes the connection with
++/// nothing said.
++const CLOSES: &str = "";
++
+ /// Bytes that do not compress: `length` of them.
+ fn noise(length: usize) -> Vec<u8> {
+     (0..length as u64)
+@@ -854,6 +861,19 @@ fn a_registry_that_answers_too_many_requests_with_no_body_is_busy_not_no_such_im
+     assert_eq!(resolved.expect("the registry serves once it can"), digest);
+ }
+ 
++#[test]
++fn a_registry_that_closes_the_connection_with_no_answer_is_busy_not_no_such_image() {
++    let (image, digest) = served_busy(vec![Layer::tar(a_tar())], 6, (CLOSES, Vec::new()));
++    let resolved = resolve_for(&image, None, &known(&image), Architecture::of_this_host());
++    assert!(
++        matches!(&resolved, Err(ImageError::Busy { reason, .. }) if reason.contains("EOF")),
++        "{resolved:?}"
++    );
++    let resolved = (0..5)
++        .find_map(|_| resolve_for(&image, None, &known(&image), Architecture::of_this_host()).ok());
++    assert_eq!(resolved.expect("the registry serves once it can"), digest);
++}
++
+ #[test]
+ fn a_guest_service_s_files_from_a_busy_registry_or_a_cut_layer_are_said_busy_and_unpacked_when_asked_again()
+  {
+diff --git a/worker/images/src/tests.rs b/worker/images/src/tests.rs
+index ec2623d0..a1b0a0ff 100644
+--- a/worker/images/src/tests.rs
++++ b/worker/images/src/tests.rs
+@@ -489,6 +489,44 @@ fn a_url_whose_body_is_cut_short_of_its_length_is_busy() {
+     );
+ }
+ 
++/// Serves on 127.0.0.1 a server that closes the first `times` connections
++/// once it has read their request, with nothing said, and then gives `body`:
++/// the URL.
++fn serve_closing(times: usize, body: Vec<u8>) -> String {
++    use std::io::{Read, Write};
++    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
++    let address = listener.local_addr().expect("an address");
++    std::thread::spawn(move || {
++        for at in 0..=times {
++            let (mut stream, _) = listener.accept().expect("a connection");
++            let mut request = [0u8; 4096];
++            let _ = stream.read(&mut request);
++            if at == times {
++                let head = format!(
++                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
++                    body.len()
++                );
++                stream.write_all(head.as_bytes()).expect("a head");
++                stream.write_all(&body).expect("a body");
++            }
++        }
++    });
++    format!("http://{address}/disk.raw")
++}
++
++#[test]
++fn a_url_whose_server_closes_the_connection_with_no_answer_is_busy() {
++    let failed = from_url(
++        &serve_closing(1, Vec::new()),
++        &here(),
++        &mut Memory(Vec::new()),
++    );
++    assert!(
++        matches!(&failed, Err(UrlError::Busy { reason, .. }) if reason.contains("EOF")),
++        "{failed:?}"
++    );
++}
++
+ #[test]
+ fn a_source_from_a_url_is_logged_without_its_query() {
+     let source = Source::Url {
+@@ -1001,6 +1039,19 @@ mod made {
+         assert_eq!(*last, None);
+     }
+ 
++    #[test]
++    fn a_disk_from_a_url_whose_server_closes_two_connections_first_is_made() {
++        let served: Vec<u8> = (0..1 << 20).map(|at: u32| (at % 251) as u8).collect();
++
++        let made = made(&Source::Url {
++            url: serve_closing(2, served.clone()),
++        });
++
++        let read = std::fs::read(&made.read).expect("the copy reads");
++        assert!(read[..served.len()] == served[..]);
++        waited_for(&made.waits, "EOF");
++    }
++
+     #[derive(Clone, Default)]
+     struct Kept(Arc<Mutex<Vec<u8>>>);
+ 
+-- 
+2.43.0
+

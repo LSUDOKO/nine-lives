@@ -1,0 +1,15 @@
+# virtax main at 14030a01, as it is, with the new test
+
+$ cargo test -q -p virtax-install --bin virtax-install a_firewall_s_lines_let_in_the_console
+running 1 test
+one_host_tests::a_firewall_s_lines_let_in_the_console_and_the_api_where_the_file_has_them_listen --- FAILED
+failures:
+---- one_host_tests::a_firewall_s_lines_let_in_the_console_and_the_api_where_the_file_has_them_listen stdout ----
+thread 'one_host_tests::a_firewall_s_lines_let_in_the_console_and_the_api_where_the_file_has_them_listen' (11214) panicked at installer/src/one_host_tests.rs:890:13:
+no 'ufw allow 7480/tcp' in:
+  warning: ubuntu@192.0.2.10: ufw is on: with its defaults it drops, with no word, the API's callers, what reaches the public ports and hosts, and what machines send out; allow them: ufw allow 7400/tcp; ufw allow 80/tcp; ufw allow 443/tcp; ufw allow 30000:32767/tcp; ufw allow 30000:32767/udp; ufw allow in on vx-ing; ufw allow from 10.64.0.0/10; ufw route allow in on vx-ing; ufw route allow out on vx-ing; ufw route allow from 10.64.0.0/10; ufw route allow to 10.64.0.0/10
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    one_host_tests::a_firewall_s_lines_let_in_the_console_and_the_api_where_the_file_has_them_listen
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 454 filtered out; finished in 0.02s
+error: test failed, to rerun pass `-p virtax-install --bin virtax-install`

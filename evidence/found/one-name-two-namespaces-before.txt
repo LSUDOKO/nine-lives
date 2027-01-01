@@ -1,0 +1,14 @@
+# virtax main at b9c4dfc9, as it is, with the new test
+
+$ cargo test -q -p virtax-install --bin virtax-install two_nvme_namespaces
+running 1 test
+bucket_tests::one_pool_name_for_two_nvme_namespaces_on_two_workers_is_refused --- FAILED
+failures:
+---- bucket_tests::one_pool_name_for_two_nvme_namespaces_on_two_workers_is_refused stdout ----
+thread 'bucket_tests::one_pool_name_for_two_nvme_namespaces_on_two_workers_is_refused' (22031) panicked at installer/src/bucket_tests.rs:369:13:
+taken: pool 'data' is namespace 00000000-0000-4000-8000-0000000000aa on worker-2 and 00000000-0000-4000-8000-0000000000bb on worker-3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    bucket_tests::one_pool_name_for_two_nvme_namespaces_on_two_workers_is_refused
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 458 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p virtax-install --bin virtax-install`
