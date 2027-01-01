@@ -1,0 +1,598 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 07:37:08 +0000
+Subject: [PATCH] Have a machine outlive keeper and monitor killed at once
+
+One kill may take both: of their control group, or the kernel's own when the
+host is short of memory. Nine Lives' module, where it is loaded, holds the
+memory and the descriptors that the keeper lives on. When no process is left
+in them it makes one, which begins as the keeper.
+
+A keeper that is killed at its work is followed by another too. What the first
+had read of the machine, and the monitor it had started, it leaves in that
+memory: the writes that KVM says only once are not lost, and a monitor that had
+not taken the machine yet is not to get it any more.
+---
+ worker/vmm/src/lives/held.rs     | 184 +++++++++++++++++++++++++++++++
+ worker/vmm/src/lives/keeper.rs   | 133 ++++++++++++++++++++--
+ worker/vmm/src/lives/mod.rs      |   4 +
+ worker/vmm/src/lives/snapshot.rs |   9 +-
+ worker/vmm/src/lives/sys.rs      |  67 +++++++++++
+ 5 files changed, 384 insertions(+), 13 deletions(-)
+ create mode 100644 worker/vmm/src/lives/held.rs
+
+diff --git a/worker/vmm/src/lives/held.rs b/worker/vmm/src/lives/held.rs
+new file mode 100644
+index 00000000..13ea494a
+--- /dev/null
++++ b/worker/vmm/src/lives/held.rs
+@@ -0,0 +1,184 @@
++//! The monitor's memory and descriptors outlive every process that has them.
++//!
++//! The keeper outlives the monitor, and dies with it when one kill takes both:
++//! of their control group, or the kernel's own when the host is short of
++//! memory. Where Nine Lives' module is loaded it holds the two things that the
++//! keeper lives on, the memory and the descriptors. Once no process is left in
++//! them the module makes one, which begins here, as the keeper.
++//!
++//! Without the module all is as before: a machine ends when both are killed.
++
++use std::ffi::CStr;
++use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
++
++use super::{keeper, sys};
++
++const DEVICE: &CStr = c"/dev/ninelives";
++/// As `kernel/ninelives.h` says them: `_IOWR('9', 1, struct kept_hold)`, and so on.
++const HOLD: usize = 0xc018_3901;
++const KEEPER: usize = 0xc008_3902;
++const DROP: usize = 0x4008_3903;
++
++#[repr(C)]
++struct Hold {
++    entry: u64,
++    stack: u64,
++    id: u64,
++}
++
++static HELD: AtomicI32 = AtomicI32::new(-1);
++static ID: AtomicU64 = AtomicU64::new(0);
++/// The control group that the monitor was in, open on its list of processes.
++static GROUP: AtomicI32 = AtomicI32::new(-1);
++static OPEN_FILES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
++/// Its `oom_score_adj`, as text that ends with a zero byte.
++static SCORE: AtomicU64 = AtomicU64::new(0);
++/// The thread-local storage of the thread that lends its own to each keeper.
++static STORAGE: AtomicUsize = AtomicUsize::new(0);
++
++/// Has the memory and the descriptors of this process held, for a keeper that
++/// begins on `stack`. To be called once, by the thread that makes the keepers.
++#[cfg(target_arch = "x86_64")]
++pub fn hold(stack: *mut libc::c_void) {
++    let device = sys::open(DEVICE, libc::O_RDWR);
++    if device < 0 {
++        return;
++    }
++    remember();
++    STORAGE.store(sys::thread_storage(), Ordering::Release);
++    let mut hold = Hold {
++        entry: (entry as *const ()).addr() as u64,
++        stack: stack.addr() as u64,
++        id: 0,
++    };
++    let held = sys::ioctl(device, HOLD, (&raw mut hold).addr());
++    if held < 0 {
++        sys::say(
++            "virtax-vmm: the module that holds a monitor's memory refused: a kill of keeper and monitor at once ends the machine\n",
++        );
++        sys::close(device);
++        return;
++    }
++    ID.store(hold.id, Ordering::Release);
++    HELD.store(device, Ordering::Release);
++}
++
++#[cfg(not(target_arch = "x86_64"))]
++pub fn hold(_stack: *mut libc::c_void) {}
++
++/// What a process that the kernel makes has of the kernel's, and is to have
++/// of the monitor's.
++fn remember() {
++    // SAFETY: getrlimit fills in the structure, which is valid zeroed.
++    let files = unsafe {
++        let mut files: libc::rlimit = std::mem::zeroed();
++        libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut files);
++        files
++    };
++    OPEN_FILES[0].store(files.rlim_cur, Ordering::Relaxed);
++    OPEN_FILES[1].store(files.rlim_max, Ordering::Relaxed);
++    if let Ok(score) = std::fs::read("/proc/self/oom_score_adj") {
++        let mut text = [0u8; 8];
++        let length = score.len().min(8);
++        text[..length].copy_from_slice(&score[..length]);
++        SCORE.store(u64::from_ne_bytes(text), Ordering::Relaxed);
++    }
++    let group = std::fs::read_to_string("/proc/self/cgroup")
++        .ok()
++        .and_then(|all| {
++            let group = all.lines().find_map(|line| line.strip_prefix("0::/"))?;
++            std::ffi::CString::new(format!("/sys/fs/cgroup/{group}/cgroup.procs")).ok()
++        });
++    if let Some(group) = group {
++        GROUP.store(sys::open(&group, libc::O_WRONLY), Ordering::Relaxed);
++    }
++}
++
++/// Where a process that the module made begins: with a stack, and nothing else.
++#[cfg(target_arch = "x86_64")]
++#[unsafe(naked)]
++unsafe extern "C" fn entry() {
++    core::arch::naked_asm!(
++        "xor ebp, ebp",
++        "and rsp, -16",
++        "mov eax, 158", // arch_prctl(ARCH_SET_FS, STORAGE)
++        "mov edi, 0x1002",
++        "mov rsi, [rip + {storage}]",
++        "syscall",
++        "call {begin}",
++        "ud2",
++        storage = sym STORAGE,
++        begin = sym begin,
++    );
++}
++
++extern "C" fn begin() -> ! {
++    sys::block_signals(true);
++    let group = GROUP.load(Ordering::Relaxed);
++    if group >= 0 {
++        // A group that is gone since is none to be in.
++        sys::write(group, b"0");
++    }
++    sys::limit_open_files(
++        OPEN_FILES[0].load(Ordering::Relaxed),
++        OPEN_FILES[1].load(Ordering::Relaxed),
++    );
++    let score = SCORE.load(Ordering::Relaxed).to_ne_bytes();
++    let length = score.iter().take_while(|byte| **byte != 0).count();
++    if length > 0 {
++        let file = sys::open(c"/proc/self/oom_score_adj", libc::O_WRONLY);
++        sys::write(file, &score[..length]);
++        sys::close(file);
++    }
++    sys::say(
++        "virtax-keeper: every process of the monitor was killed: this one was made in what it left\n",
++    );
++    keeper::keep_what_is_left()
++}
++
++/// Whether the caller is the keeper, and when what it keeps began to end, or 0.
++/// It is not if another one is.
++pub fn keeps() -> Option<u64> {
++    let device = HELD.load(Ordering::Acquire);
++    if device < 0 {
++        return Some(0);
++    }
++    let mut both = ID.load(Ordering::Acquire);
++    (sys::ioctl(device, KEEPER, (&raw mut both).addr()) >= 0).then_some(both)
++}
++
++/// When the first thread of the monitor ended, where the module says so.
++pub fn ended() -> Option<u64> {
++    keeps().filter(|at| *at != 0)
++}
++
++/// Nothing is left to be kept: no process is made in this memory any more.
++pub fn let_go() {
++    let device = HELD.swap(-1, Ordering::AcqRel);
++    if device >= 0 {
++        let id = ID.load(Ordering::Acquire);
++        sys::ioctl(device, DROP, (&raw const id).addr());
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_orders_are_those_of_the_header() {
++        let order = |way: usize, number: usize, size: usize| {
++            way << 30 | size << 16 | usize::from(b'9') << 8 | number
++        };
++        assert_eq!(HOLD, order(3, 1, size_of::<Hold>()));
++        assert_eq!(KEEPER, order(3, 2, size_of::<u64>()));
++        assert_eq!(DROP, order(1, 3, size_of::<u64>()));
++    }
++
++    #[test]
++    fn without_the_module_there_is_a_keeper_and_nothing_to_let_go_of() {
++        assert_eq!(keeps(), Some(0));
++        assert_eq!(ended(), None);
++        let_go();
++    }
++}
+diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
+index 848544c0..71efaf90 100644
+--- a/worker/vmm/src/lives/keeper.rs
++++ b/worker/vmm/src/lives/keeper.rs
+@@ -17,13 +17,13 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
+ use std::path::PathBuf;
+ use std::ptr::null_mut;
+ use std::sync::OnceLock;
+-use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
++use std::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, AtomicU64, Ordering};
+ 
+ use anyhow::Context;
+ use prost::Message;
+ 
+ use super::book::{self, BOOK};
+-use super::{LISTENER, MACHINE, Machine, ON, OVER, RENEWING, Snapshot, alloc, proto, sys};
++use super::{LISTENER, MACHINE, Machine, ON, OVER, RENEWING, Snapshot, alloc, held, proto, sys};
+ use crate::proto::saved;
+ use crate::vm::arch;
+ 
+@@ -216,6 +216,8 @@ fn lend() {
+     // The keeper is ended by nothing but a SIGKILL of its own.
+     sys::block_signals(true);
+     LENDER.store(sys::this_thread(), Ordering::Release);
++    // SAFETY: the stack is a mapping of STACK bytes.
++    held::hold(unsafe { stack.byte_add(STACK) });
+     loop {
+         // SAFETY: the stack is a mapping of STACK bytes that only the one keeper there is runs on, and `keep` takes no argument.
+         let keeper = unsafe {
+@@ -237,6 +239,15 @@ fn lend() {
+ }
+ 
+ extern "C" fn keep(_: *mut libc::c_void) -> libc::c_int {
++    if held::keeps().is_none() {
++        sys::exit(0);
++    }
++    keep_what_is_left()
++}
++
++/// The keeper's whole work: waits for the monitor's end, and has a new one take
++/// its machine on.
++pub fn keep_what_is_left() -> ! {
+     sys::name(c"virtax-keeper");
+     // A process with a vhost is gone only once the kernel's own threads of it
+     // are, milliseconds after its processors stopped. The thread that made this
+@@ -247,9 +258,14 @@ extern "C" fn keep(_: *mut libc::c_void) -> libc::c_int {
+     }
+     let died = sys::now();
+     sys::gone(MONITOR.load(Ordering::Acquire));
++    let died = held::ended().map_or(died, |ended| ended.min(died));
+     let machine = MACHINE.load(Ordering::Acquire);
+-    if machine.is_null() || OVER.load(Ordering::SeqCst) || !super::heir::is_ours() {
+-        sys::exit(0);
++    if machine.is_null()
++        || OVER.load(Ordering::SeqCst)
++        || !super::heir::is_ours()
++        || handed_over_before()
++    {
++        end(0);
+     }
+     sys::end_after(ALL);
+     // SAFETY: the monitor is gone with every thread it had, and this process has one.
+@@ -264,9 +280,68 @@ extern "C" fn keep(_: *mut libc::c_void) -> libc::c_int {
+             1
+         }
+     };
++    end(code)
++}
++
++/// The keeper ends, and nothing is left to be kept.
++fn end(code: i32) -> ! {
++    held::let_go();
+     sys::exit(code)
+ }
+ 
++/// What a keeper that was killed at its work leaves to the one after it.
++static ESTATE: AtomicPtr<Estate> = AtomicPtr::new(null_mut());
++/// The machine's writes that no device has taken: KVM says each only once.
++static UNSERVED: AtomicPtr<Vec<proto::Write>> = AtomicPtr::new(null_mut());
++/// The will and the pid of the last monitor that a keeper started.
++static WILL: AtomicPtr<super::heir::Will> = AtomicPtr::new(null_mut());
++static HEIR: AtomicI32 = AtomicI32::new(0);
++
++/// All that is needed to start a new monitor.
++struct Estate {
++    heirloom: proto::Heirloom,
++    handed: Vec<i32>,
++    died: u64,
++    renewed: bool,
++    read: u64,
++    closed: u64,
++    open: usize,
++    nets: usize,
++}
++
++/// Whether the keeper before this one had started a monitor that has the
++/// machine, or was told to end. One that it started and that has it not is not
++/// to get it any more.
++fn handed_over_before() -> bool {
++    let will = WILL.load(Ordering::Acquire);
++    // SAFETY: a will is published whole and never given back.
++    let Some(will) = (unsafe { will.as_ref() }) else {
++        return false;
++    };
++    will.revoke();
++    if will.taken_on() || will.ended() {
++        return true;
++    }
++    let heir = HEIR.load(Ordering::Acquire);
++    if heir > 0 {
++        // It ends by itself as it finds the machine is not to be its own; this is sooner.
++        sys::kill(heir);
++    }
++    false
++}
++
++/// The writes that are collected, also if a keeper was killed as it did.
++pub fn unserved() -> &'static mut Vec<proto::Write> {
++    let mut all = UNSERVED.load(Ordering::Acquire);
++    if all.is_null() {
++        // As many as never need more room: what is pushed is whole or not there.
++        all = Box::into_raw(Box::new(Vec::with_capacity(4096)));
++        UNSERVED.store(all, Ordering::Release);
++    }
++    // SAFETY: it is published whole, and a keeper has one thread and is the only one.
++    unsafe { &mut *all }
++}
++
+ /// The monitor's pid: getpid would answer the keeper with its own.
+ fn pid() -> u32 {
+     u32::try_from(super::heir::OWN.load(Ordering::Relaxed)).unwrap_or(0)
+@@ -341,6 +416,17 @@ fn pause_after(failed: u32) -> i64 {
+ }
+ 
+ fn take_over(machine: &Machine, died: u64) -> anyhow::Result<()> {
++    let mut estate = ESTATE.load(Ordering::Acquire);
++    if estate.is_null() {
++        estate = Box::into_raw(Box::new(settle(machine, died)?));
++        ESTATE.store(estate, Ordering::Release);
++    }
++    // SAFETY: it is published whole, and a keeper has one thread and is the only one.
++    start_monitors(unsafe { &mut *estate })
++}
++
++/// Reads the machine, and ends what the dead monitor had going.
++fn settle(machine: &Machine, died: u64) -> anyhow::Result<Estate> {
+     let renewed = RENEWING.load(Ordering::SeqCst);
+     let mut deaths = deaths();
+     anyhow::ensure!(
+@@ -372,7 +458,7 @@ fn take_over(machine: &Machine, died: u64) -> anyhow::Result<()> {
+     let forgotten = deaths.len().saturating_sub(REMEMBERED);
+     deaths.drain(..forgotten);
+     let forgotten = FORGOTTEN.load(Ordering::Relaxed) + u64::try_from(forgotten)?;
+-    let mut heirloom = proto::Heirloom {
++    let heirloom = proto::Heirloom {
+         envelope: Some(envelope),
+         state: crate::saved::encode(&state),
+         unserved,
+@@ -385,7 +471,7 @@ fn take_over(machine: &Machine, died: u64) -> anyhow::Result<()> {
+     let mut handed = vec![listener];
+     handed.extend(heirloom.regions.iter().map(|region| region.descriptor));
+     let mut open = 0;
+-    let mut nets = Vec::new();
++    let mut nets = 0;
+     sys::descriptors(|descriptor, target| {
+         open += 1;
+         if target == b"/dev/net/tun" {
+@@ -394,13 +480,37 @@ fn take_over(machine: &Machine, died: u64) -> anyhow::Result<()> {
+             // The kernel's part of a net stops here; closing it takes the
+             // kernel milliseconds, and is left to this process's end.
+             sys::take_tap(descriptor);
+-            nets.push(descriptor);
++            nets += 1;
+         } else if descriptor > 2 && descriptor != listener && target.starts_with(b"socket:[") {
+             // The disks' sessions end before a new monitor asks for them.
+             sys::close(descriptor);
+         }
+     });
+     let closed = sys::now();
++    Ok(Estate {
++        heirloom,
++        handed,
++        died,
++        renewed,
++        read,
++        closed,
++        open,
++        nets,
++    })
++}
++
++/// Starts new monitors until one has the machine.
++fn start_monitors(estate: &mut Estate) -> anyhow::Result<()> {
++    let Estate {
++        ref mut heirloom,
++        ref handed,
++        died,
++        renewed,
++        read,
++        closed,
++        open,
++        nets,
++    } = *estate;
+     let program = PROGRAM
+         .get()
+         .context("the monitor's program is not known")?;
+@@ -422,7 +532,7 @@ fn take_over(machine: &Machine, died: u64) -> anyhow::Result<()> {
+             },
+             false => program.own,
+         };
+-        match hand_over(program, file, &mut heirloom, &handed) {
++        match hand_over(program, file, heirloom, handed) {
+             Ok(None) => anyhow::bail!("its new monitor was told to end"),
+             Ok(Some(successor)) => {
+                 sys::say(&format!(
+@@ -432,7 +542,7 @@ fn take_over(machine: &Machine, died: u64) -> anyhow::Result<()> {
+                     (read - died) / 1000,
+                     (closed - read) / 1000,
+                     (sys::now() - died) / 1000,
+-                    nets.len(),
++                    nets,
+                     handed.len() - 1 - heirloom.regions.len(),
+                 ));
+                 return Ok(());
+@@ -509,7 +619,9 @@ fn hand_over(
+     heirloom: &mut proto::Heirloom,
+     handed: &[i32],
+ ) -> anyhow::Result<Option<i32>> {
+-    let will = super::heir::Will::write(heirloom)?;
++    HEIR.store(0, Ordering::Release);
++    let will: &super::heir::Will = Box::leak(Box::new(super::heir::Will::write(heirloom)?));
++    WILL.store(std::ptr::from_ref(will).cast_mut(), Ordering::Release);
+     let option = CString::new(OPTION)?;
+     let number = CString::new(will.file.as_raw_fd().to_string())?;
+     let mut start_with = Start {
+@@ -539,6 +651,7 @@ fn hand_over(
+         )
+     };
+     anyhow::ensure!(child > 0, "cannot start a new monitor");
++    HEIR.store(child, Ordering::Release);
+     let started = sys::now();
+     loop {
+         if will.taken_on() {
+diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
+index 9bc18c7e..402f852d 100644
+--- a/worker/vmm/src/lives/mod.rs
++++ b/worker/vmm/src/lives/mod.rs
+@@ -9,12 +9,16 @@
+ //! reads what KVM holds, hands it with the journal to a new monitor, and that
+ //! one takes the machine on ([`heir`]) as it would one that moved to it.
+ //!
++//! Should both be killed at once, a module of the kernel makes the next keeper
++//! in the memory they had ([`held`]).
++//!
+ //! The same is how a monitor is replaced by another build of it: it is killed.
+ 
+ pub mod alloc;
+ mod book;
+ mod crash;
+ mod heir;
++mod held;
+ mod keeper;
+ #[cfg(feature = "points")]
+ pub mod points;
+diff --git a/worker/vmm/src/lives/snapshot.rs b/worker/vmm/src/lives/snapshot.rs
+index cff2de9b..b1541a5f 100644
+--- a/worker/vmm/src/lives/snapshot.rs
++++ b/worker/vmm/src/lives/snapshot.rs
+@@ -20,14 +20,14 @@ pub fn take(machine: &Machine, envelope: &proto::Envelope) -> anyhow::Result<Sna
+         .and_then(|busy| busy.built.as_ref())
+         .context("the journal does not say how it is built")?;
+     let present = machine.gate.present_now();
+-    let mut unserved = Vec::new();
++    let unserved = super::keeper::unserved();
+     let mut vcpus = Vec::new();
+     for id in &present {
+         let vcpu = PROCESSORS[*id].vcpu.load(Ordering::Acquire);
+         anyhow::ensure!(!vcpu.is_null(), "processor {id} is not known");
+         // SAFETY: the processor was published by the monitor, whose threads are all gone: nothing else has it.
+         let vcpu = unsafe { &mut *vcpu };
+-        settle(*id, vcpu, &mut unserved);
++        settle(*id, vcpu, unserved);
+         vcpus.push(&*vcpu);
+     }
+     // Its clocks leave out a pause that the monitor died in, as they do one
+@@ -108,7 +108,7 @@ pub fn take(machine: &Machine, envelope: &proto::Envelope) -> anyhow::Result<Sna
+     }
+     Ok(Snapshot {
+         state,
+-        unserved,
++        unserved: unserved.clone(),
+         regions,
+         plugs,
+     })
+@@ -209,6 +209,9 @@ fn settle(id: usize, vcpu: &mut VcpuFd, unserved: &mut Vec<proto::Write>) {
+             }
+             _ => {}
+         }
++        // Should this keeper be killed too, the next is not to take it up again.
++        // SAFETY: as above; the processor does not run.
++        unsafe { (*page).exit_reason = SERVED };
+     }
+     loop {
+         vcpu.set_kvm_immediate_exit(1);
+diff --git a/worker/vmm/src/lives/sys.rs b/worker/vmm/src/lives/sys.rs
+index cc7e814d..c459bfca 100644
+--- a/worker/vmm/src/lives/sys.rs
++++ b/worker/vmm/src/lives/sys.rs
+@@ -48,6 +48,73 @@ pub fn close(descriptor: i32) {
+     call(libc::SYS_close, [descriptor as usize, 0, 0, 0, 0, 0]);
+ }
+ 
++pub fn open(path: &std::ffi::CStr, flags: i32) -> i32 {
++    let opened = call(
++        libc::SYS_openat,
++        [
++            libc::AT_FDCWD as usize,
++            path.as_ptr().addr(),
++            (flags | libc::O_CLOEXEC) as usize,
++            0,
++            0,
++            0,
++        ],
++    );
++    i32::try_from(opened).unwrap_or(-1)
++}
++
++pub fn write(descriptor: i32, bytes: &[u8]) {
++    call(
++        libc::SYS_write,
++        [
++            descriptor as usize,
++            bytes.as_ptr().addr(),
++            bytes.len(),
++            0,
++            0,
++            0,
++        ],
++    );
++}
++
++pub fn ioctl(descriptor: i32, order: usize, argument: usize) -> isize {
++    call(
++        libc::SYS_ioctl,
++        [descriptor as usize, order, argument, 0, 0, 0],
++    )
++}
++
++/// Where the thread-local storage of the calling thread is.
++#[cfg(target_arch = "x86_64")]
++pub fn thread_storage() -> usize {
++    const GET_FS: usize = 0x1003;
++    let mut at = 0usize;
++    call(
++        libc::SYS_arch_prctl,
++        [GET_FS, (&raw mut at).addr(), 0, 0, 0, 0],
++    );
++    at
++}
++
++/// How many descriptors the calling process may have, and may allow itself.
++pub fn limit_open_files(now: u64, most: u64) {
++    let limit = libc::rlimit {
++        rlim_cur: now,
++        rlim_max: most,
++    };
++    call(
++        libc::SYS_prlimit64,
++        [
++            0,
++            libc::RLIMIT_NOFILE as usize,
++            (&raw const limit).addr(),
++            0,
++            0,
++            0,
++        ],
++    );
++}
++
+ pub fn kill(pid: i32) {
+     call(
+         libc::SYS_kill,
+-- 
+2.43.0
+

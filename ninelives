@@ -15,12 +15,15 @@
         --max-ready-ms N         stop if handoff through guest verification exceeds N ms
         --canary ID@LIFE         recheck a previously renewed guest throughout this batch
         --guest-check PATH       require a guest health check and unchanged boot ID
-    ninelives undo                puts virtax's own virtax-vmm back
+    ninelives hold [FILE]         builds the kernel module for the running kernel, or takes FILE, and loads
+                                  it now and at each start: a machine then also outlives one kill of its
+                                  monitor and its keeper. It is for the machines that start after it
+    ninelives undo                puts virtax's own virtax-vmm back, and takes the module away
 
 MACHINE is an id or its beginning. --json prints JSON for status, history and renew --dry-run.
 It needs root, for the monitors are root's.
 """
-import argparse, fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, time
+import argparse, fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 RUN = Path(os.environ.get("NINELIVES_RUN", "/run/virtax/vmm"))
@@ -29,6 +32,10 @@ OWN = MONITOR.with_name(MONITOR.name + ".virtax")
 # What virtax's installer put on this server: its release, and the digest of each file.
 RECORD = Path("/var/lib/virtax/installed-server-version-worker")
 PATIENCE = 20
+# The module that holds a monitor's memory, and what has it loaded at each start.
+HOLDER = Path("/dev/ninelives")
+MODULE = Path("/lib/modules") / os.uname().release / "updates/ninelives.ko"
+AT_START = Path("/etc/modules-load.d/ninelives.conf")
 LOCK = Path("/run/ninelives.lock")
 
 
@@ -251,6 +258,39 @@ def install(file, anyway=False):
     return "It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper."
 
 
+def hold(file=None):
+    """Loads the module that holds a monitor's memory when every process of it is dead."""
+    kernel = Path("/lib/modules") / os.uname().release
+    if not file:
+        if not (kernel / "build").exists():
+            raise Refused(f"the headers of this kernel are needed: apt-get install linux-headers-{os.uname().release}")
+        source = Path(__file__).resolve().with_name("kernel")
+        with tempfile.TemporaryDirectory() as built:
+            for name in ("Kbuild", "ninelives.c", "ninelives.h"):
+                shutil.copy2(source / name, built)
+            done = subprocess.run(["make", "-C", kernel / "build", f"M={built}", "modules"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            if done.returncode:
+                raise Refused(f"the module cannot be built:\n{done.stdout[-2000:]}")
+            return hold(Path(built) / "ninelives.ko")
+    MODULE.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(file, MODULE)
+    subprocess.run(["depmod"], check=True)
+    AT_START.write_text("ninelives\n")
+    if not HOLDER.exists():
+        done = subprocess.run(["modprobe", "ninelives"], capture_output=True, text=True)
+        if done.returncode:
+            raise Refused(f"the kernel does not take the module: {done.stderr.strip()}")
+    return "It is loaded. A machine that starts from now on, or is renewed, also outlives one kill of its monitor and its keeper. A new kernel needs this again."
+
+
+def let_go():
+    """Takes the module away; the kernel keeps it while a machine is held, until the server starts again."""
+    AT_START.unlink(missing_ok=True)
+    MODULE.unlink(missing_ok=True)
+    if HOLDER.exists():
+        subprocess.run(["rmmod", "ninelives"], capture_output=True)
+
+
 def positive(value):
     number = int(value)
     if number < 1:
@@ -382,6 +422,7 @@ def renew(words, as_json=False):
 
 
 def undo():
+    let_go()
     release, own = installed()
     if digest(MONITOR) == own or not (own or OWN.exists()):
         OWN.unlink(missing_ok=True)
@@ -408,7 +449,7 @@ def watch():
 def main(words):
     as_json = "--json" in words
     words = [word for word in words if word != "--json"]
-    if words and words[0] in {"kill", "install", "renew", "undo"}:
+    if words and words[0] in {"kill", "install", "hold", "renew", "undo"}:
         # Only an option before the argument separator can be a preview.
         options = words[:words.index("--")] if "--" in words else words
         if words[0] != "renew" or "--dry-run" not in options:
@@ -443,6 +484,10 @@ def dispatch(words, as_json):
             print(install(file, "--anyway" in words))
         case ["renew", *asked]:
             return renew(asked, as_json)
+        case ["hold"]:
+            print(hold())
+        case ["hold", file]:
+            print(hold(Path(file)))
         case ["undo"]:
             print(undo())
         case ["help" | "--help" | "-h"]:

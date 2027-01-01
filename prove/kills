@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kills the monitor of a machine that works, again and again, with SIGKILL.
 
-    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|heir|young|crash|storage|both|mixed] [--cpus N] [--memory SIZE] [--fill MIB] [--out FILE]
+    sudo -E prove/kills [--kills N] [--every SECONDS] [--target monitor|keeper|heir|young|crash|storage|both|group|oom|torn|mixed] [--cpus N] [--memory SIZE] [--fill MIB] [--out FILE]
 
 Two machines are made: one counts, writes its disk and answers; the other asks it
 over one TCP connection. Only what holds the first one is killed. It says what
@@ -14,7 +14,12 @@ the machine lost, which is to be nothing, and exits with 1 if it was more.
     young    the monitor, and then the new monitor within 3 ms of having the machine
     crash    the monitor, by a signal that a program gets for a fault of its own
     storage  the monitor and the storage server at once, with writes of the disk in flight
-    both     keeper and monitor at once, which is to end the machine
+    both     the keeper and then the monitor. Without the kernel module that ends the machine;
+             with it (ninelives hold) this and the next three are to be survived
+    group    the control group that only these two are in, which the kernel kills as one
+    oom      the kernel's own killer of a host short of memory, which ends all that share the memory
+    torn     the monitor, and then at some instant of its work the keeper, and the next keeper, and
+             the monitor that they had started
 """
 import argparse, json, os, random, signal, subprocess, sys, threading, time
 from pathlib import Path
@@ -36,6 +41,8 @@ def held(pid):
 
 # How long a command of this proof is waited for. One that hangs fails the proof, and the job still keeps its logs.
 WAITED = 120
+# The control group of the machine that is killed, and of no other.
+ALONE = Path("/sys/fs/cgroup/ninelives-alone")
 
 
 def synchronize(client):
@@ -67,13 +74,34 @@ def end(machine, said, target, pid, server):
         except ProcessLookupError:
             pass
         return None
+    if target == "oom":
+        # Both have one memory, and the kernel ends every process that has it.
+        Path(f"/proc/{said['monitor']}/oom_score_adj").write_text("1000")
+        Path("/proc/sysrq-trigger").write_text("f")
+    if target == "group":
+        ALONE.mkdir(exist_ok=True)
+        for one in (said["monitor"], said["keeper"]):
+            (ALONE / "cgroup.procs").write_text(str(one))
+        if set(map(int, (ALONE / "cgroup.procs").read_text().split())) != {said["monitor"], said["keeper"]}:
+            raise RuntimeError("the group is not of these two")
+        (ALONE / "cgroup.kill").write_text("1")
     if target in ("keeper", "both"):
         os.kill(said["keeper"], signal.SIGKILL)
     if target == "storage":
         storage_trial.inject(server[1])
-    if target != "keeper":
+    if target not in ("keeper", "group", "oom"):
         os.kill(said["monitor"], random.choice([signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGABRT]) if target == "crash" else signal.SIGKILL)
     dead = {said["monitor"]}
+    if target == "torn":
+        # Whoever works for the machine now, within the whole time that it takes.
+        for _ in range(random.randint(1, 3)):
+            time.sleep(random.uniform(0, 0.015))
+            for one in working_for(said):
+                try:
+                    os.kill(one, signal.SIGKILL)
+                    dead.add(one)
+                except ProcessLookupError:
+                    pass
     if target == "heir":
         children = Path(f"/proc/{said['keeper']}/task/{said['keeper']}/children")
         while time.monotonic() < until:
@@ -104,6 +132,20 @@ def end(machine, said, target, pid, server):
     return None
 
 
+def working_for(said):
+    """The keepers that are at work, and the monitors they have started: none of another machine's."""
+    parents = {}
+    for path in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            name, rest = path.read_text().split("(", 1)[1].rsplit(")", 1)
+            parents[int(path.parent.name)] = (name, int(rest.split()[1]))
+        except (OSError, IndexError):
+            pass
+    idle = {pid for pid, (name, parent) in parents.items() if name == "virtax-keeper" and parents.get(parent, ("",))[0] == "virtax-vmm"}
+    at_work = {pid for pid, (name, _) in parents.items() if name == "virtax-keeper"} - idle
+    return at_work | {pid for pid, (_, parent) in parents.items() if parent in at_work}
+
+
 def disks(killed, said):
     """Notes how long after the last kill the disk went on, if it did: later than its machine."""
     if killed and said and said["deaths"] and killed[-1].get("life") == said["life"] and said["deaths"][-1]["disks_us"]:
@@ -120,7 +162,7 @@ def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("--kills", type=int, default=100)
     ask.add_argument("--every", type=float, default=0.4)
-    ask.add_argument("--target", choices=["monitor", "keeper", "heir", "young", "crash", "storage", "both", "mixed"], default="monitor")
+    ask.add_argument("--target", choices=["monitor", "keeper", "heir", "young", "crash", "storage", "both", "group", "oom", "torn", "mixed"], default="monitor")
     ask.add_argument("--out", type=Path, default=Path("kills.json"))
     ask.add_argument("--seed", type=int, default=9)
     ask.add_argument("--cpus", type=int, default=2)
