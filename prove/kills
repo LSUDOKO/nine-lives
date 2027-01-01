@@ -10,6 +10,7 @@ the machine lost, which is to be nothing, and exits with 1 if it was more.
     monitor  the process that runs the machine
     keeper   the process that waits for the monitor's death: it is to be made again
     heir     the monitor, and then at some instant of its work the new monitor
+    drop-keeper, drop-spare, all-three    frozen monitor and named keeper(s) on the dual build
     mixed    one of these three each time
     young    the monitor, and then the new monitor within 3 ms of having the machine
     crash    the monitor, by a signal that a program gets for a fault of its own
@@ -60,6 +61,10 @@ def clock_offset(client):
 def end(machine, said, target, pid, server):
     """Kills, and waits for what comes after: what is then said of the machine, or nothing if it is gone."""
     until = time.monotonic() + 10
+    dual = target in ("drop-keeper", "drop-spare", "all-three")
+    if dual:
+        import dual as injection
+        injection.interrupt(said["monitor"], target.removeprefix("drop-"))
     if not said:  # A monitor of virtax's own, or a machine that ended meanwhile.
         try:
             os.kill(pid, signal.SIGKILL)
@@ -71,7 +76,7 @@ def end(machine, said, target, pid, server):
         os.kill(said["keeper"], signal.SIGKILL)
     if target == "storage":
         storage_trial.inject(server[1])
-    if target != "keeper":
+    if not dual and target != "keeper":
         os.kill(said["monitor"], random.choice([signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGABRT]) if target == "crash" else signal.SIGKILL)
     dead = {said["monitor"]}
     if target == "heir":
@@ -120,7 +125,7 @@ def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("--kills", type=int, default=100)
     ask.add_argument("--every", type=float, default=0.4)
-    ask.add_argument("--target", choices=["monitor", "keeper", "heir", "young", "crash", "storage", "both", "mixed"], default="monitor")
+    ask.add_argument("--target", choices=["drop-keeper", "drop-spare", "all-three", "monitor", "keeper", "heir", "young", "crash", "storage", "both", "mixed"], default="monitor")
     ask.add_argument("--out", type=Path, default=Path("kills.json"))
     ask.add_argument("--seed", type=int, default=9)
     ask.add_argument("--cpus", type=int, default=2)
