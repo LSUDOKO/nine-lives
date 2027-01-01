@@ -48,3 +48,5 @@ A second controller can use the same manifest with a fresh output path. Each vot
 | One voter, then a second restarted, then a late contender | 2 and 0 | 6,874.672 ms |
 
 Both trials killed a stock VMM by pidfd on one KVM worker and restored to a different machine on that worker. Timing includes control-plane operations, voter restart in the second row and verification. These are individual observations, not tail latency estimates. This experiment verifies enrollment survival, not reboot after a winning grant.
+
+For installations with a separate hardware management network, the [optional read-only Redfish check](host-loss.md) also requires evidence that the original worker is powered off.

@@ -134,7 +134,9 @@ The same kill on virtax's own monitor. The next answer never comes, and the mach
 
 ## Results
 
-**Can a client keep writing through a VMM kill?** With a prewarmed Virtax Linux copy and both backend connections ready, the slowest of 900 SQLite writes across three loaded single-worker trials took **44.09 ms**. Before preconnection we saw 112.31 ms. A separate two-runner Linux experiment recovered a missing serial reply in **7.06 ms after promotion**, with **22.52 s** elapsed through the CI transport and destination receipt. [Inspect the commands, timelines and limits](docs/warm.md).
+**Does a client have to wait for a missing host?** In two [active Linux trials](docs/host-loss.md), the destination owned the only receipt stream before the source processes died. The slowest of 600 timed writes took **11.91 ms**, with 276 commits after loss was confirmed. This measures continued service on the surviving runner. The same report covers an optional read-only hardware power check for point recovery, tested with simulated BMC responses.
+
+**Can a client keep writing through a VMM kill?** With a prewarmed Virtax Linux copy and both backend connections ready, the slowest of 900 SQLite writes across three loaded single-worker trials took **44.09 ms**. Before preconnection we saw 112.31 ms. The earlier timeout-based two-runner Linux experiment recovered a missing serial reply in **7.06 ms after promotion**, with **22.52 s** elapsed through the CI transport and destination receipt. [Inspect the commands, timelines and limits](docs/warm.md).
 
 **What if the primary dies before announcing a commit?** In a [three-runner KVM test](docs/quorum.md), two surviving Virtax voters recovered the missing decision. Slot 3 ran once and the shared word reached 312. In a separate two-runner test all six stale writes were rejected and retried. These experiments use a small real-mode workload. The Linux recovery path below has different guarantees.
 
