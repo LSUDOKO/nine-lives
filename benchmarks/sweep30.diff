@@ -1,5 +1,5 @@
 diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
-index 8ae9e1f..2f7a6b3 100644
+index 8ae9e1f..294b7f3 100644
 --- a/worker/vmm/src/lives/heir.rs
 +++ b/worker/vmm/src/lives/heir.rs
 @@ -448,3 +448,3 @@ fn say(machine: &str) {
@@ -11,7 +11,7 @@ index 8ae9e1f..2f7a6b3 100644
          keeper::FORGOTTEN.load(Ordering::Relaxed) + deaths.len() as u64 + 1,
 +        WARMED.load(Ordering::Relaxed),
          said.join(",")
-@@ -461 +462,102 @@ fn say(machine: &str) {
+@@ -461 +462,118 @@ fn say(machine: &str) {
  }
 +
 +static WARMED: AtomicU64 = AtomicU64::new(0);
@@ -23,6 +23,12 @@ index 8ae9e1f..2f7a6b3 100644
 +    let mut range = [*pos, len, 0, 0, 0, 0, 0, 0];
 +    // SAFETY: exclusive buffer and idle vCPU, held by scope or mutex.
 +    let rc = unsafe { libc::ioctl(fd, 0xc040_aed5, range.as_mut_ptr()) };
++    if rc == -1 && matches!(std::io::Error::last_os_error().raw_os_error(),
++        Some(libc::EINTR | libc::EAGAIN)) && range[0] == *pos && range[1] == len
++    {
++        std::thread::yield_now();
++        return true;
++    }
 +    if rc != 0 || range[1] >= len || range[0] != *pos + len - range[1] {
 +        return false;
 +    }
@@ -61,10 +67,20 @@ index 8ae9e1f..2f7a6b3 100644
 +    if let Ok(job) = std::thread::Builder::new().spawn(move || {
 +        'ranges: for (mut pos, end) in spans {
 +            while pos < end {
-+                let Ok(cpu) = cell.try_lock() else { break 'ranges };
-+                if std::time::Instant::now() >= deadline || gate.present_now().contains(&id)
-+                    || !advance(cpu.as_raw_fd(), &mut pos, end)
-+                {
++                if std::time::Instant::now() >= deadline || gate.present_now().contains(&id) {
++                    break 'ranges;
++                }
++                // Even a parked processor briefly locks its cell at startup.
++                // Never block behind KVM_RUN or hold a lock across backoff.
++                let cpu = match cell.try_lock() {
++                    Ok(cpu) => cpu,
++                    Err(std::sync::TryLockError::WouldBlock) => {
++                        std::thread::sleep(std::time::Duration::from_micros(50));
++                        continue;
++                    }
++                    Err(_) => break 'ranges,
++                };
++                if gate.present_now().contains(&id) || !advance(cpu.as_raw_fd(), &mut pos, end) {
 +                    break 'ranges;
 +                }
 +            }
