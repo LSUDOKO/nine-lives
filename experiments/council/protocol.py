@@ -50,7 +50,7 @@ def validate(prev, new):
     check(
         new["slot"] == slot
         and new["parent"] == digest(prev)
-        and new["dirty"] == 2
+        and new["dirty"] in (2,3)
         and new["executor"] in VOTERS,
         "wrong generation",
     )
