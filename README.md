@@ -362,7 +362,7 @@ The third is for a machine that has found a write which crashes its monitor. It 
 | [`prove/cost`](prove/cost) | Measures a machine that nobody kills, on both monitors in turns | [No steady cost in speed, 0.2 MiB of memory](#what-it-costs) |
 | [`prove/probes`](prove/probes) | Asks the kernel alone, with no virtax: does a KVM machine outlive a kill of any of its holders? | Passes |
 | [`./try`](try) | The whole way on an empty server | Passes on the released build |
-| [Unit tests](#unit-tests) | The monitor, the tool, the website | 331, 100 and 37 pass |
+| [Unit tests](#unit-tests) | The monitor, the tool, the website | 331, 101 and 37 pass |
 
 ### Death at each of 26 places
 
@@ -452,7 +452,7 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 | What | Tests | Run by |
 | --- | --- | --- |
 | The patched monitor | 331 pass in CI. 112 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 29: 27 run in CI, and two, for an interrupt masked as its monitor died and for a disk that is still to come, are run by hand | `tools/build test` |
-| `ninelives`, the tool | 14 pass | `python3 tests/test_ninelives.py` |
+| `ninelives`, the tool | 15 pass | `python3 tests/test_ninelives.py` |
 | The website and its data | 37 pass | `cd site && bun run check` |
 
 <details>

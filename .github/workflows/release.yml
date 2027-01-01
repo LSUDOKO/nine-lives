@@ -23,11 +23,12 @@ jobs:
       - run: |
           cp ninelives NOTICE.md out/
           curl -fsSL "https://raw.githubusercontent.com/boxd-sh/virtax/$(. tools/release; echo "$VIRTAX_COMMIT")/LICENSE" -o out/LICENSE
-          cd out && sha256sum virtax-vmm ninelives > SHA256SUMS && cat SHA256SUMS
+          tar czf out/kernel.tar.gz kernel # What `ninelives hold` builds, and looks for beside itself.
+          cd out && sha256sum virtax-vmm ninelives kernel.tar.gz > SHA256SUMS && cat SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Nine Lives $GITHUB_REF_NAME" --notes-file - \
-            out/virtax-vmm out/ninelives out/SHA256SUMS out/NOTICE.md out/LICENSE <<'NOTES'
+            out/virtax-vmm out/ninelives out/kernel.tar.gz out/SHA256SUMS out/NOTICE.md out/LICENSE <<'NOTES'
           virtax-vmm of virtax 0.1.30 with Nine Lives, for x86-64 Linux, and the operator's tool.
 
               sudo ./ninelives install virtax-vmm

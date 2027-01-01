@@ -265,6 +265,8 @@ def hold(file=None):
         if not (kernel / "build").exists():
             raise Refused(f"the headers of this kernel are needed: apt-get install linux-headers-{os.uname().release}")
         source = Path(__file__).resolve().with_name("kernel")
+        if not source.exists():
+            raise Refused(f"the module's source is to be at {source}: unpack kernel.tar.gz of the release there")
         with tempfile.TemporaryDirectory() as built:
             for name in ("Kbuild", "ninelives.c", "ninelives.h"):
                 shutil.copy2(source / name, built)

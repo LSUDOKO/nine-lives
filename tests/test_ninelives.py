@@ -19,6 +19,11 @@ class Tool(unittest.TestCase):
         self.started = []
         self.addCleanup(lambda: [one.kill() or one.wait() for one in self.started])
 
+    def test_the_module_is_not_built_without_its_source(self):
+        with patch.object(tool, "__file__", str(tool.RUN / "ninelives")), patch.object(tool.Path, "exists", lambda one: one.name == "build"):
+            with self.assertRaisesRegex(tool.Refused, "kernel.tar.gz"):
+                tool.hold()
+
     def test_competing_process_and_abrupt_exit(self):
         child = subprocess.Popen([sys.executable, "-c",
             "import fcntl,sys,time; f=open(sys.argv[1],'a'); fcntl.flock(f,2); "

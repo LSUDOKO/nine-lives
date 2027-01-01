@@ -158,6 +158,30 @@ def kills():
     return chart(1300, base + 70, "5,000 deaths, 5,000 survived", "How long the machine stood still at each, counted from the signal. Log scale. Nested KVM on shared GitHub runners.", body)
 
 
+def crowd():
+    """Each of 200 machines on the real server, in each round: when it went on, from the first kill."""
+    real, body, left, right, top = root / "evidence/2027-01-01-real-server", "", 96, 1230, 150
+    across = lambda ms: left + ms * (right - left) / 400
+    y, count = top, 0
+    for name, said in (("many", "The monitor of each of 200 machines killed at once, ten times"), ("many-everything", "Every process of virtax killed at once, with 201 machines on it, five times")):
+        rounds = json.loads((real / f"{name}.json").read_text())["rounds"]
+        assert all(one["went_on"] == one["machines"] == len(one["gone_on_ms"]) for one in rounds)
+        body += text(left, y - 14, said, 17, BONE, weight=500)
+        for one in rounds:
+            y += 26
+            count += one["went_on"]
+            body += f'<path d="M{left} {y}H{right}" stroke="{LINE}"/>' + text(left - 12, y + 5, str(one["round"]), 13, anchor="end")
+            body += "".join(f'<circle cx="{across(ms):.1f}" cy="{y}" r="3.4" fill="{EMBER}" fill-opacity=".5"/>' for ms in one["gone_on_ms"])
+            last = max(one["gone_on_ms"])
+            body += text(across(last) + 12, y + 5, f"all {one['went_on']} by {last:.0f} ms", 13, BONE)
+        y += 62
+    y -= 30
+    for tick in range(0, 401, 50):
+        body = f'<path d="M{across(tick):.1f} {top + 14}V{top + 272}M{across(tick):.1f} {top + 336}V{y - 14}" stroke="{LINE}"/>' + body + text(across(tick), y + 6, f"{tick} ms", 13, anchor="middle")
+    body += text((left + right) / 2, y + 32, "from the first kill of the round until the machine ran again, a dot for each machine", 14, anchor="middle")
+    return chart(1300, y + 56, f"{count:,} deaths, {count:,} survived", "One m5zn.metal server with 48 processors and no hypervisor under it.", body)
+
+
 def stages():
     said = json.loads((root / "evidence/2026-12-28-moved/stages.json").read_text())["kills"]
     middle = sorted(said, key=sum)[450:550]
@@ -315,7 +339,7 @@ STILLS = {
     "proof-try": ("try", None, "./try on an empty server"),
     "proof-tests": ("unit-tests", r"^running|test lives|masked_as_its_vmm|dead_vmm_is_waited|carried_out_is_known|^test result", "tools/build test"),
 }
-DRAWN = {"chart-kills": kills, "chart-stages": stages, "chart-cost": cost, "architecture": architecture, "takeover": takeover,
+DRAWN = {"chart-kills": kills, "chart-stages": stages, "chart-real": crowd, "chart-cost": cost, "architecture": architecture, "takeover": takeover,
          "banner": lambda: banner(1600, 640), "social": lambda: banner(1280, 640)}
 
 
