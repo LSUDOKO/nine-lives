@@ -70,3 +70,5 @@ Run `python3 -m experiments.check_failover` to replay the [compressed records](.
 Run `model/check` to check [Output.tla](../model/Output.tla) and the earlier recovery model. TLC explores 508 distinct output states with six commands, one durable surviving replica, a unique gateway, possible partition, primary loss and delayed responses. Under weak fairness a pending command after primary loss eventually clears. Removing the durability guard violates SafeAck. Removing term checks violates Exclusive. These are expected negative controls. The model abstracts away payloads, disk faults, network timing and gateway failure.
 
 [Keepsake](https://github.com/iftikar0016/keepsake) motivated checking externally visible answers against replicated state. [Astride](https://github.com/mohamedwael201193/astride) motivated testing beyond one running server. These experiments use independent guests and an external gateway. They do not distribute a single VM's processors or memory.
+
+For recovery of a chosen but unpublished CPU and memory checkpoint, see [three-host voting and concurrent page updates](quorum.md).
