@@ -141,7 +141,7 @@ def run(r):
             for i, vm in enumerate([redis, proxy, redis, proxy], 1):
                 ready(client, f"ready{i}")
                 before = lives(vm)
-                event = dict(machine=vm, previous=before["monitor"])
+                event = {"machine": vm, "previous": before["monitor"]}
                 r["events"].append(event)
                 if i <= 2:
                     interrupt(vm, before, event)
