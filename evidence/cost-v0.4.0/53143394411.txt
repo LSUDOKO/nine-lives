@@ -1,0 +1,14 @@
+virtax {'reads': 24403.1, 'writes': 5052.0, 'round_trips': 7065.1, 'counting': 82314.6, 'ready_s': 1.774, 'own_kib': 1824}
+nine {'reads': 22893.9, 'writes': 6885.1, 'round_trips': 8221.2, 'counting': 82595.6, 'ready_s': 1.356, 'own_kib': 1916}
+nine {'reads': 23286.2, 'writes': 7040.8, 'round_trips': 7852.5, 'counting': 82974.4, 'ready_s': 1.157, 'own_kib': 2000}
+virtax {'reads': 23461.5, 'writes': 6455.8, 'round_trips': 8039.6, 'counting': 83704.4, 'ready_s': 1.475, 'own_kib': 1816}
+virtax {'reads': 22755.4, 'writes': 5613.9, 'round_trips': 7317.3, 'counting': 78765.7, 'ready_s': 1.128, 'own_kib': 1788}
+nine {'reads': 24226.0, 'writes': 4135.9, 'round_trips': 7593.4, 'counting': 81481.9, 'ready_s': 1.438, 'own_kib': 1996}
+nine {'reads': 25397.7, 'writes': 5666.4, 'round_trips': 9601.3, 'counting': 86560.1, 'ready_s': 1.819, 'own_kib': 2016}
+virtax {'reads': 24979.3, 'writes': 6012.6, 'round_trips': 8054.5, 'counting': 90504.4, 'ready_s': 1.15, 'own_kib': 1752}
+reads        virtax    23932.3  nine lives    23756.1  -0.7 %
+writes       virtax    5813.25  nine lives    6275.75  +8.0 %
+round_trips  virtax 7678.450000000001  nine lives    8036.85  +4.7 %
+counting     virtax    83009.5  nine lives    82785.0  -0.3 %
+ready_s      virtax     1.3125  nine lives      1.397  +6.4 %
+own_kib      virtax     1802.0  nine lives     1998.0  +10.9 %

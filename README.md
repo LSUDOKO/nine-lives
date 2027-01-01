@@ -55,7 +55,7 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 
 **What it is for.** A fix of the monitor goes under running machines with `ninelives renew`, without moving or restarting one, and if the new build does not work the one before goes on. A bug in the monitor, an operator's `kill`, a restart of virtax or a server short of memory no longer end the machines on it.
 
-**What it needs.** One server. No second server, no copy of a machine's memory that is sent anywhere, and no answer held back until such a copy is safe. So while nothing dies a machine pays 0.2 MiB of memory, and in speed nothing shows that is larger than the noise between runs, which is some percent. [Measurements](#what-it-costs).
+**What it needs.** One server. No second server, no copy of a machine's memory that is sent anywhere, and no answer held back until such a copy is safe. So while nothing dies a machine pays 0.2 MiB of memory, and its disk, its net and its processors are as fast as on stock virtax, as far as ten runs can tell. A new machine is ready some 0.1 s later. [Measurements](#what-it-costs).
 
 **What it goes on from.** Not only from quiet work. The first five rows are [fifteen kills at harder moments](#fifteen-shapes-of-a-machine): 15 of 15 in CI, and [15 of 15 on a real server](evidence/2027-01-01-real-server/console/shapes.txt). The others have proofs of their own.
 
@@ -509,7 +509,20 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 
 ## What it costs
 
-A machine that nobody kills pays 0.2 MiB more memory for its monitor, in every run (182 to 249 KiB). For speed no steady cost shows, but the runs are noisy:
+A machine that nobody kills pays 0.2 MiB more memory for its monitor, in every run. In speed no steady cost shows, but the runs are noisy. A new machine is ready a little later. This is v0.4.0 on virtax 0.1.30, in ten CI runs of 1 January 2027, each with four machines of either kind in turns:
+
+| Over ten runs | Mean difference | 95% interval of the mean | Lowest | Highest |
+| --- | ---: | ---: | ---: | ---: |
+| Disk reads per second | +0.8% | −0.6 to +2.3% | −2.1% | +5.0% |
+| Synced disk writes per second | +2.6% | −6.8 to +12.0% | −23.8% | +27.3% |
+| Network round trips per second | +3.4% | −0.3 to +7.1% | −3.0% | +12.4% |
+| Compute | +0.3% | −2.4 to +3.1% | −8.1% | +7.0% |
+| **Time until ready (less is better)** | **+6.0%, 0.08 s** | +0.5 to +11.5% | −5.3% | +20.5% |
+| Memory of the monitor | +202 KiB | | +186 KiB | +236 KiB |
+
+The last of the ten ran with the kernel module, the others without it. [What each run printed](evidence/cost-v0.4.0).
+
+**Earlier releases.** Nine runs of v0.2.0 said much the same:
 
 <p align="center">
   <img src="docs/media/chart-cost.png" alt="The patched monitor against stock over nine runs of the patches of v0.2.0. Mean differences: disk reads +1.2%, synced writes +1.2%, network round trips -2.0%, compute -0.9%, time until ready +3.3%. Single runs spread from -23% to +19%." width="100%">
