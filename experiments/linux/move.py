@@ -53,9 +53,12 @@ def audit(a, b):
         "no failure",
     )
     require(
-        a["states"] == b["states"][:5]
+        a["states"] == b["states"][:6]
+        and a["withheld"] == b["states"][6]
+        and b["checkpoint"] == a["states"][:5]
+        and b["elapsed_ns"] >= b["resume_ns"] > 0
         and len(b["states"]) == 11
-        and len(a["states"]) == 5,
+        and len(a["states"]) == 6,
         "bad replay",
     )
     identity = a["states"][0][:3]
@@ -66,7 +69,7 @@ def audit(a, b):
     for i, state in enumerate(b["states"]):
         require(state == identity + [i, 17 * i * (i + 1) // 2], "wrong memory")
     require(
-        b["ledger"] == [[i, 1 if i < 5 else 2, 17 * i] for i in range(1, 11)],
+        b["ledger"] == [[i, 1 if i < 6 else 2, 17 * i] for i in range(1, 11)],
         "bad receipts",
     )
 
@@ -172,6 +175,11 @@ def run(r, src):
                 transport("receive", "ask-5", seconds=320) == [5], "wrong next request"
             )
             step(5)
+            transport("send", "reply-5", r["states"][-1])
+            require(
+                transport("receive", "ask-6", seconds=180) == [6], "wrong fault request"
+            )
+            step(6)
             r["withheld"] = r["states"].pop()
             p.kill()
             r["killed"] = p.wait() == -9
@@ -194,19 +202,31 @@ def run(r, src):
             for i in range(1, 5):
                 transact(vm, 1, i, str(17 * i).encode())
             transport("send", "ask-5", [5])
+            r["checkpoint"] = r["states"][:]
+            reply = transport("receive", "reply-5", seconds=180)
+            # Bring the isolated standby forward before routing any outside effect.
+            q("cont")
+            step(5)
+            require(r["states"][-1] == reply, "divergent execution")
+            q("stop")
+            transact(vm, 1, 5, b"85")
+            began = time.monotonic_ns()
+            transport("send", "ask-6", [6])
             try:
-                transport("receive", "reply-5", seconds=20)
+                transport("receive", "reply-6", seconds=20)
             except TimeoutError:
                 r["missing"] = True
             else:
                 raise RuntimeError("unexpected primary answer")
             t = time.monotonic_ns()
             q("cont")
-            for i in range(5, 11):
+            for i in range(6, 11):
                 step(i)
-                if i == 5:
+                if i == 6:
                     r["resume_ns"] = time.monotonic_ns() - t
                 r["ledger"] = json.loads(transact(vm, 2, i, str(17 * i).encode()))
+                if i == 6:
+                    r["elapsed_ns"] = time.monotonic_ns() - began
     finally:
         p.kill()
         p.wait()
@@ -216,7 +236,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         a, b = [json.loads(Path(f).read_text()) for f in sys.argv[1:]]
         audit(a, b)
-        require(a["withheld"] == b["states"][5], "different replay")
+
         print("Resume to reply ms", b["resume_ns"] / 1e6)
     else:
         role = os.environ["ROLE"]

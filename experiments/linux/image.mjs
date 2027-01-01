@@ -1,5 +1,5 @@
 // A slow lab transport for runners without inbound network access.
-// Exchange only synthetic fixed-size frames, never commands or credentials.
+// Only for a synthetic, networkless guest with no secrets.
 import client, {ArtifactNotFoundError} from '@actions/artifact'
 import {resolve} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
