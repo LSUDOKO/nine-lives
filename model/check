@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp "$(dirname "$0")"/Recovery.{cfg,tla} "$work"
+if [[ -n ${TLA_JAR:-} ]]; then
+    cp "$TLA_JAR" "$work/tla.jar"
+else
+    curl -fsSL --retry 3 https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar -o "$work/tla.jar"
+fi
+cd "$work"
+echo '31fe0a81bb10c68f42b1a3fbfb9b3134122e866bfe6191869291b4d41a55191c  tla.jar' | sha256sum -c -
+run() { java -cp tla.jar tlc2.TLC -workers 1 -config "$1" Recovery; }
+run Recovery.cfg
+sed 's/RequireFence = TRUE/RequireFence = FALSE/' Recovery.cfg > unsafe.cfg
+if run unsafe.cfg > unsafe.log; then exit 1; fi
+grep 'Invariant SingleOwner is violated' unsafe.log
