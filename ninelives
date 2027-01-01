@@ -5,8 +5,11 @@
     ninelives watch               the same, as it changes
     ninelives history MACHINE     each death: when, how long the machine stood still
     ninelives kill MACHINE        ends its monitor with SIGKILL, and says what came of it
-    ninelives install FILE        puts a patched virtax-vmm in the place of virtax's own; one that is
-                                  for another release of virtax only with --anyway
+    ninelives install FILE        loads the kernel module, and puts a patched virtax-vmm in the place of
+                                  virtax's own. Where the module cannot be built or loaded it says why,
+                                  and goes on without it
+        --no-module              leave the kernel module out
+        --anyway                 also install a build for another release of virtax
     ninelives renew [OPTIONS] [MACHINE...]  has monitors make way for the build that is installed now,
                                   one after the other, while their machines run
         --dry-run                preview the order without signalling anything
@@ -15,9 +18,10 @@
         --max-ready-ms N         stop if handoff through guest verification exceeds N ms
         --canary ID@LIFE         recheck a previously renewed guest throughout this batch
         --guest-check PATH       require a guest health check and unchanged boot ID
-    ninelives hold [FILE]         builds the kernel module for the running kernel, or takes FILE, and loads
-                                  it now and at each start: a machine then also outlives one kill of its
-                                  monitor and its keeper. It is for the machines that start after it
+    ninelives hold [FILE]         only the module: builds it for the running kernel, or takes FILE, and loads
+                                  it now and at each start. With it a machine also outlives one kill of its
+                                  monitor and its keeper, if it starts or is renewed after it. A new kernel
+                                  needs this again
     ninelives undo                puts virtax's own virtax-vmm back, and takes the module away
 
 MACHINE is an id or its beginning. --json prints JSON for status, history and renew --dry-run.
@@ -237,7 +241,7 @@ def installed():
     return release, {file: sum for sum, file in (line.split(None, 1) for line in files if " " in line)}.get(str(MONITOR))
 
 
-def install(file, anyway=False):
+def install(file, anyway=False, module=False):
     file = Path(file)
     try:
         helped = subprocess.run([file.resolve(), "--help"], capture_output=True, text=True, timeout=10)
@@ -254,8 +258,10 @@ def install(file, anyway=False):
     # After an upgrade of virtax its newer monitor is in place, and the kept one is of the release before.
     if not OWN.exists() or digest(MONITOR) == own:
         shutil.copy2(MONITOR, OWN)
+    # Before the spares start from the new build: a monitor asks for the module as it starts.
+    held = with_module() + "\n" if module else ""
     replace(file)
-    return "It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper."
+    return held + "It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper."
 
 
 def hold(file=None):
@@ -283,6 +289,18 @@ def hold(file=None):
         if done.returncode:
             raise Refused(f"the kernel does not take the module: {done.stderr.strip()}")
     return "It is loaded. A machine that starts from now on, or is renewed, also outlives one kill of its monitor and its keeper. A new kernel needs this again."
+
+
+def with_module():
+    """Loads the module if this server can have it. The monitor does its work without it as well."""
+    if HOLDER.exists():
+        return "The kernel module is loaded already."
+    try:
+        return "The kernel module: " + hold()
+    except (Refused, OSError, subprocess.SubprocessError) as why:
+        let_go()
+        return (f"WITHOUT the kernel module: {why}\nA machine outlives the death of its monitor or its keeper, "
+                "but not of both in the same instant. ninelives hold tries the module again.")
 
 
 def let_go():
@@ -482,8 +500,8 @@ def dispatch(words, as_json):
             print(watch())
         case ["kill", asked]:
             print(kill(machine(asked)))
-        case ["install", file] | ["install", "--anyway", file] | ["install", file, "--anyway"]:
-            print(install(file, "--anyway" in words))
+        case ["install", *asked] if len(files := [word for word in asked if word not in ("--anyway", "--no-module")]) == 1 and not files[0].startswith("--"):
+            print(install(files[0], "--anyway" in asked, "--no-module" not in asked))
         case ["renew", *asked]:
             return renew(asked, as_json)
         case ["hold"]:
