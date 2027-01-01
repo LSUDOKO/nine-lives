@@ -29,6 +29,8 @@ with socket.create_server(('0.0.0.0',7000)) as listener:
             if i==30:
                 Path('/tmp/inflight').touch()
 import time
+conn.shutdown(socket.SHUT_WR)
+conn.close()
 time.sleep(600)
 """
 CLIENT = """
@@ -132,7 +134,7 @@ def run(r):
         "--replica",
         address(b) + ":7000",
         "--timeout",
-        "0.25",
+        "0.045",
     )
     try:
         time.sleep(1)
