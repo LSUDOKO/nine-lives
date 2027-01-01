@@ -31,7 +31,7 @@ if ! command -v vx > /dev/null || [ -z "${VIRTAX_API:-}" ]; then
     # fresh installs. ninelives install still checks the actual server below.
     release=$(out/virtax-vmm --help | python3 -c '
 import re, sys
-versions = set(re.findall(r"for virtax ([0-9]+[.][0-9]+[.][0-9]+)(?![\w.-])", sys.stdin.read()))
+versions = set(re.findall(r"for virtax ([0-9]+[.][0-9]+[.][0-9]+)(?=[.]?(?:\s|$))", sys.stdin.read()))
 if len(versions) != 1:
     sys.exit("Cannot determine a single stable Virtax release from the monitor")
 print(versions.pop())')
