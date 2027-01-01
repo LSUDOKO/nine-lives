@@ -19,7 +19,9 @@ jobs:
           fail-on-cache-miss: true
       - run: tools/one-server
       - if: matrix.monitor == 'nine'
-        run: sudo ./ninelives install out/virtax-vmm && strip -o out/virtax-vmm.new out/virtax-vmm && sleep 3
+        run: |
+          sudo apt-get install -qqy "linux-headers-$(uname -r)" > /dev/null
+          sudo ./ninelives hold && sudo ./ninelives install out/virtax-vmm && strip -o out/virtax-vmm.new out/virtax-vmm && sleep 3
       # For tools/exec; what it fetches is fetched before the recording.
       - run: curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin sh && { sudo tools/exec || true; }
       - run: |
