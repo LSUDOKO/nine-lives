@@ -44,7 +44,7 @@ def key(plan):
     return hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
 
 
-def votes(plan, candidate):
+def poll(plan, candidate):
     import inspect
 
     members = plan["members"]
@@ -56,25 +56,41 @@ def votes(plan, candidate):
         "import json,sqlite3,sys\n"
         + inspect.getsource(elect)
         + """
-db=sqlite3.connect('/var/tmp/nine-votes.sqlite')
-print(json.dumps(elect(db,*json.loads(sys.argv[1]))))
+import os
+if not os.path.ismount('/votes'): raise RuntimeError('missing voter volume')
+request=json.loads(sys.argv[1])
+mode='rwc' if request[-1] is None else 'rw'
+db=sqlite3.connect('file:/votes/nine-votes.sqlite?mode='+mode, uri=True)
+db.execute('PRAGMA synchronous=EXTRA')
+result=elect(db,*request)
+db.close()
+if result: os.sync()
+print(json.dumps(result))
 """
     )
     payload = json.dumps([plan["source"], key(plan), candidate])
 
     def ask(member):
         try:
-            if info(member)["id"] != member:
-                return False
+            vm = info(member)
+            if vm["id"] != member or vm["phase"] != "running":
+                return None
             result = vx(
                 "machine", "exec", member, "--", "python3", "-c", program, payload
             )
             return json.loads(result) is True
         except (subprocess.SubprocessError, ValueError, KeyError):
-            return False
+            return None
 
     with ThreadPoolExecutor(3) as pool:
-        return [node for node, ok in zip(members, pool.map(ask, members)) if ok]
+        replies = dict(zip(members, pool.map(ask, members)))
+        return [node for node, ok in replies.items() if ok], sum(
+            x is False for x in replies.values()
+        )
+
+
+def votes(plan, candidate):
+    return poll(plan, candidate)[0]
 
 
 def arm(directory, source, members, network, target):
@@ -109,7 +125,14 @@ def watch(plan, directory, limit):
         require(time.monotonic() < end, "source still active")
         time.sleep(0.25)
     stopped(plan)
-    granted = votes(plan, candidate)
+    while True:
+        granted, refusals = poll(plan, candidate)
+        if len(granted) >= 2 or refusals >= 2 or time.monotonic() >= end:
+            break
+        if len(granted) == 1:
+            (directory / "minority").touch()
+        time.sleep(0.3)
+        stopped(plan)
     result = {"candidate": candidate, "votes": granted, "won": len(granted) >= 2}
     if result["won"]:
         stopped(plan)
