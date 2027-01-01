@@ -10,6 +10,8 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 `prove/everything` ends every process that virtax has on the server, all at once and ten times over: the worker, the storage server, the control node, the ingress, each monitor and each keeper. Two machines go on under it, one asking the other over one TCP connection.
 
+`prove/many` does the same to many machines at once: first to the monitors alone, in the same few milliseconds, and with `--all-of-virtax` to all that virtax runs. Each machine counts, and one more asks all of them over connections that stay open from the first round to the last.
+
 Each block that is read from the disk is compared with what was written, and the proof fails if one block is not as it was written, if the machine has booted again, or if a later monitor holds more descriptors than an earlier one.
 
 `prove/points` takes chance out of it. It has the monitor die at 26 named places, each between two stores that could be torn apart, by SIGKILL, a bad address, an abort and a panic. Meanwhile four processors write to and read from a device that counts how often.

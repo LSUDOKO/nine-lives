@@ -60,9 +60,10 @@ proof group 20 kills --kills "$kills" --target group
 proof large 20 kills --kills 100 "${large[@]}"
 proof crash 15 kills --kills "$((kills / 2))" --target crash
 proof young 15 kills --kills "$((kills / 2))" --target young
-proof cost 10 cost out/virtax-vmm
 proof transactions 10 transactions out/virtax-vmm.new out/virtax-vmm
 proof oom 6 kills --kills 40 --target oom --every 1
+# The last one, as it leaves virtax's own monitor installed.
+proof cost 10 cost out/virtax-vmm
 
 sudo dmesg > "$to/dmesg.log"
 sudo journalctl -b --no-pager -u 'virtax*' | gzip -9 > "$to/worker.log.gz"
