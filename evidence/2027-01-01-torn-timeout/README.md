@@ -36,4 +36,4 @@ Monitor 11483 had the machine at 10:06:04.945452. Its log ends 0.7 ms later, on 
 
 Its keeper lived. The kernel module made no other, and the worker's log says at 10:06:11 that the monitor's socket took its call and did not answer. A keeper waits for nothing but the death of its monitor, with one exception that reading the code showed: if a processor was stopped in the middle of the delivery of an NMI, the code that reads it says so in the log. A monitor that takes a machine on sends such an NMI in the same millisecond. The keeper then waits for a lock that a dead thread holds.
 
-I did not catch the keeper at it, so this is what fits and not what was seen. [Patch 0012](../../patches/0012-Have-one-new-monitor-at-a-time.patch) takes the log away from a keeper as it begins, whatever the line, and a test shows that it then waits for none.
+I did not catch the keeper at it, so this is what fits and not what was seen. [Patch 0012](../../patches/0012-Have-one-new-monitor-at-a-time.patch) takes the log away from a keeper, whatever the line, and a test shows that it then waits for none.

@@ -11,22 +11,30 @@ waits until that one is gone.
 
 A keeper also writes to the monitor's log no more. A thread killed as its line
 was written still holds the log's lock, and a keeper that had a word to say, as
-of an NMI whose delivery the kill cut short, waited for it for ever.
+of an NMI whose delivery the kill cut short, could wait for it for ever. The
+thread that lends a keeper its storage turns the log off in it beforehand.
 ---
- worker/vmm/src/lives/keeper.rs | 142 ++++++++++++++++++++++++++++++---
+ worker/vmm/src/lives/keeper.rs | 144 ++++++++++++++++++++++++++++++---
  worker/vmm/src/lives/sys.rs    |   8 ++
- 2 files changed, 139 insertions(+), 11 deletions(-)
+ 2 files changed, 141 insertions(+), 11 deletions(-)
 
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
-index 71efaf90..aa5f82eb 100644
+index 71efaf90..e8492058 100644
 --- a/worker/vmm/src/lives/keeper.rs
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -259,6 +259,8 @@ pub fn keep_what_is_left() -> ! {
+@@ -213,6 +213,7 @@ fn lend() {
+         KEEPER.store(-1, Ordering::Release);
+         return;
+     }
++    say_nothing();
+     // The keeper is ended by nothing but a SIGKILL of its own.
+     sys::block_signals(true);
+     LENDER.store(sys::this_thread(), Ordering::Release);
+@@ -259,6 +260,7 @@ pub fn keep_what_is_left() -> ! {
      let died = sys::now();
      sys::gone(MONITOR.load(Ordering::Acquire));
      let died = held::ended().map_or(died, |ended| ended.min(died));
 +    sys::end_after(ALL);
-+    say_nothing();
      let machine = MACHINE.load(Ordering::Acquire);
      if machine.is_null()
          || OVER.load(Ordering::SeqCst)
@@ -38,14 +46,16 @@ index 71efaf90..aa5f82eb 100644
      // SAFETY: the monitor is gone with every thread it had, and this process has one.
      unsafe { alloc::keep() };
      // SAFETY: the machine was published whole, and the only one that takes it away is dead.
-@@ -283,6 +284,14 @@ pub fn keep_what_is_left() -> ! {
+@@ -283,6 +284,16 @@ pub fn keep_what_is_left() -> ! {
      end(code)
  }
  
-+/// Has nothing that this thread calls write to the log from here on. A thread of
-+/// the monitor that was killed as its line was written still has the log's lock,
-+/// and nobody lets go of it: who waits for it waits for ever. A keeper says what
-+/// it has to say with `sys::say`, which takes none.
++/// Has nothing that is called with this thread's storage write to the log from
++/// here on, and a keeper has the storage of the thread that makes it. A thread
++/// of the monitor that was killed as its line was written still has the log's
++/// lock, and who waits for that waits for ever. It is done while the monitor
++/// lives, as the first use of such storage takes memory of the C library. A
++/// keeper says what it has to say with `sys::say`, which takes no lock.
 +fn say_nothing() {
 +    std::mem::forget(tracing::dispatcher::set_default(&tracing::Dispatch::none()));
 +}
@@ -53,7 +63,7 @@ index 71efaf90..aa5f82eb 100644
  /// The keeper ends, and nothing is left to be kept.
  fn end(code: i32) -> ! {
      held::let_go();
-@@ -293,9 +302,9 @@ fn end(code: i32) -> ! {
+@@ -293,9 +304,9 @@ fn end(code: i32) -> ! {
  static ESTATE: AtomicPtr<Estate> = AtomicPtr::new(null_mut());
  /// The machine's writes that no device has taken: KVM says each only once.
  static UNSERVED: AtomicPtr<Vec<proto::Write>> = AtomicPtr::new(null_mut());
@@ -65,7 +75,7 @@ index 71efaf90..aa5f82eb 100644
  
  /// All that is needed to start a new monitor.
  struct Estate {
-@@ -322,12 +331,50 @@ fn handed_over_before() -> bool {
+@@ -322,12 +333,50 @@ fn handed_over_before() -> bool {
      if will.taken_on() || will.ended() {
          return true;
      }
@@ -120,7 +130,7 @@ index 71efaf90..aa5f82eb 100644
  }
  
  /// The writes that are collected, also if a keeper was killed as it did.
-@@ -619,7 +666,6 @@ fn hand_over(
+@@ -619,7 +668,6 @@ fn hand_over(
      heirloom: &mut proto::Heirloom,
      handed: &[i32],
  ) -> anyhow::Result<Option<i32>> {
@@ -128,7 +138,7 @@ index 71efaf90..aa5f82eb 100644
      let will: &super::heir::Will = Box::leak(Box::new(super::heir::Will::write(heirloom)?));
      WILL.store(std::ptr::from_ref(will).cast_mut(), Ordering::Release);
      let option = CString::new(OPTION)?;
-@@ -643,15 +689,14 @@ fn hand_over(
+@@ -643,15 +691,14 @@ fn hand_over(
      let mut stack = vec![0u128; 4096];
      // SAFETY: the stack and what `start` reads outlive the child's use of them, as CLONE_VFORK holds this process until then.
      let child = unsafe {
@@ -146,7 +156,7 @@ index 71efaf90..aa5f82eb 100644
      let started = sys::now();
      loop {
          if will.taken_on() {
-@@ -690,6 +735,81 @@ fn hand_over(
+@@ -690,6 +737,81 @@ fn hand_over(
  mod tests {
      use super::*;
  

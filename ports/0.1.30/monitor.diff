@@ -1803,10 +1803,10 @@ index 00000000..1b18740f
 +}
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 new file mode 100644
-index 00000000..aa5f82eb
+index 00000000..e8492058
 --- /dev/null
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -0,0 +1,907 @@
+@@ -0,0 +1,909 @@
 +//! The keeper: the process that a machine's monitor leaves behind when it dies.
 +//!
 +//! It is made with `clone(CLONE_VM | CLONE_FILES)` and is no thread of the
@@ -2022,6 +2022,7 @@ index 00000000..aa5f82eb
 +        KEEPER.store(-1, Ordering::Release);
 +        return;
 +    }
++    say_nothing();
 +    // The keeper is ended by nothing but a SIGKILL of its own.
 +    sys::block_signals(true);
 +    LENDER.store(sys::this_thread(), Ordering::Release);
@@ -2069,7 +2070,6 @@ index 00000000..aa5f82eb
 +    sys::gone(MONITOR.load(Ordering::Acquire));
 +    let died = held::ended().map_or(died, |ended| ended.min(died));
 +    sys::end_after(ALL);
-+    say_nothing();
 +    let machine = MACHINE.load(Ordering::Acquire);
 +    if machine.is_null()
 +        || OVER.load(Ordering::SeqCst)
@@ -2093,10 +2093,12 @@ index 00000000..aa5f82eb
 +    end(code)
 +}
 +
-+/// Has nothing that this thread calls write to the log from here on. A thread of
-+/// the monitor that was killed as its line was written still has the log's lock,
-+/// and nobody lets go of it: who waits for it waits for ever. A keeper says what
-+/// it has to say with `sys::say`, which takes none.
++/// Has nothing that is called with this thread's storage write to the log from
++/// here on, and a keeper has the storage of the thread that makes it. A thread
++/// of the monitor that was killed as its line was written still has the log's
++/// lock, and who waits for that waits for ever. It is done while the monitor
++/// lives, as the first use of such storage takes memory of the C library. A
++/// keeper says what it has to say with `sys::say`, which takes no lock.
 +fn say_nothing() {
 +    std::mem::forget(tracing::dispatcher::set_default(&tracing::Dispatch::none()));
 +}
