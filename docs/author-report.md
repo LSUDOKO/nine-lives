@@ -48,3 +48,9 @@ The price of the read result is another fully loaded service. The interrupted st
 I interrupted the third update after two votes and before publication. One survivor had accepted the checkpoint. The other had never seen it. The new proposer adopted the accepted checkpoint. The six updates ended at 312, with one execution of the disputed slot.
 
 I also tested recovery of a stock Linux point. Twice the returning voter had lost its grants table. One vote was insufficient and the service stayed down. With a dedicated volume, explicit synchronization and a readback check, the returning voter supplied the second vote. I verified the original boot and RAM token in 6.875 seconds including voter restart. This measures a same-worker restore. The [records and limits](quorum.md) separate it from the three-host execution experiment.
+
+## Why did the first request take longer than failover?
+
+In three trials the slowest transaction was always the first. The gateway had already accepted the client when it began connecting to the primary and standby. I moved those connections ahead of the listener and made the buyer wait for readiness. I kept request one in the sample. All 900 writes in the next three trials finished within 44.09 ms, including the three transitions to the surviving service. The cost is an already running copy and two reserved connections.
+
+I also tested a different failure boundary on two KVM runners. The second Linux copy reproduced the answer I withheld on the first. Resuming it took 7.06 ms through the serial response, but waiting for the missing message and recording the result took the full interval to 22.52 seconds. The [timelines and limitations](warm.md) explain why these numbers answer different questions.
