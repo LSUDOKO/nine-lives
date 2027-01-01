@@ -1,7 +1,7 @@
 name: payment owner loss
 on:
   pull_request:
-    paths: ['experiments/payment_loss.py', '.github/workflows/payment-loss.yml']
+    paths: ['experiments/payment_loss.py', 'experiments/replay_payments.py', '.github/workflows/payment-loss.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,35 +13,18 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/cache/restore@v5
+      - id: built
+        uses: actions/cache@v5
         with:
-          path: |
-            .build/port30/.build/target
-            .build/port30/.build/zig
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.rustup/toolchains
-          key: port30-${{ hashFiles('ports/0.1.30/monitor.diff') }}
-          restore-keys: |
-            port30-
-            build-
-      - run: |
-          test -c /dev/kvm
+          path: out
+          key: vmm-${{ hashFiles('tools/release', 'tools/build', 'patches/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
           sudo apt-get update -qq
           sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
-          ports/0.1.30/build
-      - uses: actions/cache/save@v5
-        if: always()
-        with:
-          path: |
-            .build/port30/.build/target
-            .build/port30/.build/zig
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.rustup/toolchains
-          key: port30-${{ hashFiles('ports/0.1.30/monitor.diff') }}
+          tools/build test
       - uses: actions/upload-artifact@v6
-        with: { name: virtax-vmm, path: .build/port30/out/virtax-vmm*, include-hidden-files: true, retention-days: 14 }
+        with: { name: virtax-vmm, path: out/virtax-vmm, retention-days: 14 }
   ledger:
     needs: build
     runs-on: ubuntu-26.04
@@ -58,7 +41,7 @@ jobs:
           test -c /dev/kvm
           chmod +x out/virtax-vmm
           strip -o out/virtax-vmm.new out/virtax-vmm
-          tools/one-server 0.1.30
+          tools/one-server
       - if: matrix.mode == 'held'
         run: |
           sudo apt-get install -qqy "linux-headers-$(uname -r)" >/dev/null
@@ -71,3 +54,15 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v6
         with: { name: 'payments-${{ matrix.mode }}', path: payment-loss.json }
+  reconcile:
+    needs: ledger
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with: { pattern: payments-*, path: reports }
+      - run: |
+          for mode in held control; do
+            mv "reports/payments-$mode/payment-loss.json" "reports/$mode.json"
+          done
+          python3 experiments/replay_payments.py reports
