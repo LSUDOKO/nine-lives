@@ -1,0 +1,16 @@
+{
+  "source": "mch_550a5090d0088b21a941",
+  "origin": "worker-0",
+  "point": "pnt_c44b9134cb46f237e4ac",
+  "phase": "restored",
+  "disk": "dsk_541cab78c824e163deee",
+  "network": "net_073caae22f1a77f29cd1",
+  "target": "worker-0",
+  "copy": "dsk_1e08623f3c498ee62360",
+  "replacement": "mch_6886f6a45263f0fc9003",
+  "destination": "worker-0",
+  "before": "5e0b29e3-5a79-4470-8634-bf1890c4b750",
+  "after": "5e0b29e3-5a79-4470-8634-bf1890c4b750",
+  "refused_live": true,
+  "repeated": true
+}

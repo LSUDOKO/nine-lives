@@ -1,0 +1,42 @@
+{
+  "passed": true,
+  "source": "mch_0d2a6d3cc71ddf7a16de",
+  "observer": "mch_c88aade6f9c45cb66a19",
+  "origin": "worker-0",
+  "point": "pnt_a037de9b255c746b7418",
+  "refused_live": true,
+  "restored": "mch_42972f3d15db4825e333",
+  "destination": "worker-0",
+  "prefix": 4,
+  "entries": [
+    [
+      1,
+      17
+    ],
+    [
+      2,
+      34
+    ],
+    [
+      3,
+      51
+    ],
+    [
+      4,
+      68
+    ],
+    [
+      5,
+      85
+    ],
+    [
+      6,
+      102
+    ],
+    [
+      7,
+      119
+    ]
+  ],
+  "identity_sha256": "3bd9a470894bc4e075537f241564622ca9b4a1409ee22d5c5f97e4612f26feeb"
+}

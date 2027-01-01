@@ -134,6 +134,8 @@ The same kill on virtax's own monitor. The next answer never comes, and the mach
 
 ## Results
 
+**What happens to an acknowledged payment?** A synchronous PostgreSQL standby retained all five transfers and ten concurrent inserts after the primary stopped. A separate test restored a SQLite queue on another KVM runner from an uploaded archive. [Read the records, replay them offline or try the single-disk point command](docs/continuity.md). In-place recovery still requires the host kernel to survive.
+
 > **Read the times as those of this server.** The runs of this section are on GitHub's runners: KVM is nested and the server is shared. The same on [a real server](#on-a-real-server) is below.
 
 All of this is from [one run](https://github.com/LSUDOKO/nine-lives/actions/runs/53139622918) of 1 January 2027, on virtax 0.1.30 with the patches that are released as v0.4.0. Each row is one machine that lived through all of its 1,000 deaths. [All of the data](evidence/2027-01-01-thousand-0.1.30).
