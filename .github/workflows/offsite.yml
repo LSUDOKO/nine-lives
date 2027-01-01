@@ -1,0 +1,45 @@
+name: independent runners
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['experiments/offsite.py','.github/workflows/offsite.yml']
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    outputs:
+      hash: ${{ steps.hash.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: hash
+        run: |
+          test -c /dev/kvm
+          tools/one-server 0.1.30
+          . ~/virtax/env
+          python3 -m experiments.offsite backup
+          echo "sha=$(sha256sum backup/* | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        with: { name: queue-backup, path: backup, if-no-files-found: error }
+      - run: |
+          . ~/virtax/env
+          python3 -m experiments.offsite stop
+  recovery:
+    needs: source
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with: { name: queue-backup, path: backup }
+      - env:
+          EXPECTED: ${{ needs.source.outputs.hash }}
+        run: |
+          test -c /dev/kvm
+          test "$(sha256sum backup/* | sha256sum | cut -d' ' -f1)" = "$EXPECTED"
+          tools/one-server 0.1.30
+          . ~/virtax/env
+          python3 -m experiments.offsite restore
+      - uses: actions/upload-artifact@v6
+        with: { name: offsite, path: offsite.json, if-no-files-found: error }
