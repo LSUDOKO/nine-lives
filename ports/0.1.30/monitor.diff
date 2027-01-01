@@ -2203,10 +2203,10 @@ index 0000000..848544c
 +}
 diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
 new file mode 100644
-index 0000000..9bc18c7
+index 0000000..72b6605
 --- /dev/null
 +++ b/worker/vmm/src/lives/mod.rs
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,307 @@
 +//! A machine outlives its monitor.
 +//!
 +//! A machine is more than the process that runs it: its memory is the host
@@ -2321,6 +2321,7 @@ index 0000000..9bc18c7
 +
 +/// What the keeper needs of a machine besides the journal.
 +struct Machine {
++    buses: Arc<crate::vm::vcpu::Buses>,
 +    vm: Arc<VmFd>,
 +    host: Arc<arch::Host>,
 +    gate: Arc<Gate>,
@@ -2344,6 +2345,7 @@ index 0000000..9bc18c7
 +
 +/// The machine is about to run: from here on it outlives this monitor.
 +pub fn begin(
++    buses: &Arc<crate::vm::vcpu::Buses>,
 +    vm: &Arc<VmFd>,
 +    host: &Arc<arch::Host>,
 +    gate: &Arc<Gate>,
@@ -2359,6 +2361,7 @@ index 0000000..9bc18c7
 +        book::PROCESSORS[id].vcpu.store(at, Ordering::Release);
 +    }
 +    let machine = Box::new(Machine {
++        buses: buses.clone(),
 +        vm: vm.clone(),
 +        host: host.clone(),
 +        gate: gate.clone(),
@@ -2744,10 +2747,10 @@ index 0000000..95b1b42
 +}
 diff --git a/worker/vmm/src/lives/snapshot.rs b/worker/vmm/src/lives/snapshot.rs
 new file mode 100644
-index 0000000..dac86ff
+index 0000000..b9e0087
 --- /dev/null
 +++ b/worker/vmm/src/lives/snapshot.rs
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,236 @@
 +//! What the keeper reads of a machine whose monitor is dead (x86-64).
 +
 +use std::sync::atomic::Ordering;
@@ -2824,6 +2827,8 @@ index 0000000..dac86ff
 +        }
 +    }
 +    let state = saved::State {
++        hypervisor_seen: machine.buses.hypervisor.seen(),
++        taken_without_hypervisor: machine.buses.hypervisor.without(),
 +        architecture: arch::ARCHITECTURE.into(),
 +        cpus: u32::try_from(processors.len())?,
 +        memory: built.memory,
@@ -4063,7 +4068,7 @@ index 27eaa11..4727cdf 100644
          mask_first(&restored, false);
          assert!(seen.came(), "unmasked, it arrives");
 diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
-index 033d308..9f76929 100644
+index 033d308..3ce1580 100644
 --- a/worker/vmm/src/vm/mod.rs
 +++ b/worker/vmm/src/vm/mod.rs
 @@ -140,6 +140,8 @@ pub enum Unresizable {
@@ -4163,7 +4168,7 @@ index 033d308..9f76929 100644
 +            hotplug.go_on(plugs.up, plugs.down, plugs.events)?;
 +            crate::lives::unserved(&buses);
 +            life =
-+                crate::lives::begin(&vm, &host, &gate, processors.vcpus(), *lock(&timer), &still)?;
++                crate::lives::begin(&buses, &vm, &host, &gate, processors.vcpus(), *lock(&timer), &still)?;
 +            if how == How::Restored {
 +                // A monitor may have died before it told of what the port has.
 +                interrupt.write(1)?;
