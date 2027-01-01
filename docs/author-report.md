@@ -32,3 +32,7 @@ This test has one client. It does not measure an arbitrary crash inside SQLite c
 From the repository root, run `python3 -m unittest discover -s tests -p 'test_payment_record.py'` to replay the recorded case and `python3 -m unittest discover -s tests -p 'test_retries.py'` for local failure checks. For the live test use the transactions job in [prove.yml](../.github/workflows/prove.yml) on a disposable KVM host.
 
 Recorded on Virtax 0.1.25 at [6653966](https://github.com/LSUDOKO/nine-lives/tree/66539668457734cfa9aea81e25702f0a6be35754). GitHub artifact 18369096388, archive SHA-256 `fc4c36a5c6f7d4f40a4427faf653c9d1eb279b7d842267e7db3e369f34e416b3`.
+
+## Would a second database agree?
+
+The [PostgreSQL experiment](continuity.md#postgresql-17) kept three transactions open at each of five monitor changes. After promotion I checked the receipts against the original client acknowledgements, retried the last transfer with both the same and a different amount, then made another transfer. The promoted database held six receipts and all ten writes from the other sessions. The whole balance was still there. The replica had shared the primary's worker, so I tested [archive recovery on a second runner](continuity.md#sqlite-on-another-runner) separately.
