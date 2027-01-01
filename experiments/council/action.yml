@@ -1,0 +1,5 @@
+name: Run a checkpoint voter
+description: Execute a scheduled logical CPU and store promises in a Virtax guest
+runs:
+  using: node24
+  main: index.mjs

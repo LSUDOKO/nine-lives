@@ -1,0 +1,43 @@
+name: Quorum checkpoint
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['experiments/council/**','.github/workflows/council.yml']
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        id: [0,1,2]
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          test -c /dev/kvm
+          mkdir out
+          gcc -O2 -Wall -Wextra -Werror experiments/council/step.c -o out/step
+          npm ci --ignore-scripts --prefix experiments/relay
+          tools/one-server 0.1.30
+      - uses: ./experiments/council
+        env:
+          NODE_ID: ${{ matrix.id }}
+          ROLE: ${{ matrix.id == 0 && 'source' || 'peer' }}
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: node-${{ matrix.id }}
+          path: node-${{ matrix.id }}.json
+          if-no-files-found: error
+  reconcile:
+    runs-on: ubuntu-26.04
+    needs: node
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: node-*
+          merge-multiple: true
+      - run: python3 -m experiments.council.run node-{0,1,2}.json
