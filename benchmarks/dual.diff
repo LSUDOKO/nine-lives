@@ -1,3 +1,12 @@
+From 721c2a83324795bf4c22eee1d31f0fc9e133a731 Mon Sep 17 00:00:00 2001
+From: ARPIT SINGH <adoranto737@gmail.com>
+Date: Fri, 1 Jan 2027 07:38:46 +0000
+Subject: [PATCH] Elect one keeper after the monitor exits
+
+---
+ worker/vmm/src/lives/keeper.rs | 63 ++++++++++++++++++++++------------
+ 1 file changed, 42 insertions(+), 21 deletions(-)
+
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 index 848544c..8c538a0 100644
 --- a/worker/vmm/src/lives/keeper.rs
@@ -132,3 +141,6 @@ index 848544c..8c538a0 100644
      let machine = MACHINE.load(Ordering::Acquire);
      if machine.is_null() || OVER.load(Ordering::SeqCst) || !super::heir::is_ours() {
          sys::exit(0);
+-- 
+2.56.1
+
