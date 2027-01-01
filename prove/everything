@@ -33,7 +33,7 @@ def running():
     return found
 
 
-def wait(what, seconds, so):
+def wait(what, seconds, so, pause=0.01):
     until = time.monotonic() + seconds
     while time.monotonic() < until:
         try:
@@ -41,15 +41,19 @@ def wait(what, seconds, so):
                 return got
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
-        time.sleep(0.01)
+        time.sleep(pause)
     print(f"waited {seconds} s in vain: {what}", flush=True)
     return None
+
+
+def within(machine, *words):
+    return vx("machine", "exec", machine, "--", *words, stderr=subprocess.DEVNULL)
 
 
 def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("--rounds", type=int, default=10)
-    ask.add_argument("--every", type=float, default=12)
+    ask.add_argument("--every", type=float, default=5)
     ask.add_argument("--out", type=Path, default=Path("everything.json"))
     given = ask.parse_args()
     if not Path("/dev/ninelives").exists():
@@ -81,25 +85,27 @@ def main():
         print(json.dumps(entry), flush=True)
         if not all(entry["machines"].values()):
             break
-        started = time.monotonic()
-        answers = wait("virtax to answer for the machine", 90, lambda: json.loads(vx("machine", "get", machine, "--json")).get("phase"))
-        entry["virtax_back_s"] = round(time.monotonic() - started, 1)
-        entry["phase"] = answers
+        # systemd waits longer before each start: the next kill is to find virtax at work, not on its way.
+        entry["virtax_back"] = bool(wait("virtax to reach into both machines", 180, lambda: all(within(one, "echo", "here") for one in both.values()), 1))
+        entry["virtax_back_s"] = round((time.clock_gettime_ns(time.CLOCK_MONOTONIC) - at) / 1e9, 1)
+        entry["phases"] = [json.loads(vx("machine", "get", one, "--json"))["phase"] for one in both.values()] if entry["virtax_back"] else []
+        print(f"virtax is back after {entry['virtax_back_s']} s; the machines are {entry['phases']}", flush=True)
+        if not entry["virtax_back"]:
+            break
         time.sleep(given.every)
     said = {}
-    if all(rounds[-1]["machines"].values()):
-        within = lambda *words: vx("machine", "exec", asks, "--", *words)
-        wait("a command in the machine", 90, lambda: within("touch", "/tmp/enough") is not None)
-        time.sleep(3)
-        lines = [line for line in within("cat", "/var/tmp/said").splitlines() if line.startswith("{")]
-        said = json.loads(lines[-1]) if lines else {}
+    if rounds[-1].get("virtax_back"):
+        within(asks, "touch", "/tmp/enough")
+        # It counts after the machine before it says that the count is right.
+        result = lambda: [line for line in within(asks, "cat", "/var/tmp/said").splitlines() if '"asked"' in line]
+        said = json.loads((wait("what the asking machine has to say", 180, result, 2) or ["{}"])[-1])
     after, earlier = said.get("after") or {}, said.get("before") or {}
     checks = {
-        "every round killed the worker, the storage server, the control node, and both machines' monitors and keepers":
-            all(one["killed"].count("virtax-keeper") >= 2 and one["killed"].count("virtax-vmm") >= 2 and len({*one["killed"]} & {"virtax-worker", "virtax-control"}) == 2 for one in rounds),
+        "every round killed the worker and the storage server (one program), the control node, and both machines' monitors and keepers":
+            all(one["killed"].count("virtax-keeper") >= 2 and one["killed"].count("virtax-vmm") >= 2 and one["killed"].count("virtax-worker") == 2 and "virtax-control" in one["killed"] for one in rounds),
         "both machines went on each time": len(rounds) == given.rounds and all(all(one["machines"].values()) for one in rounds),
-        "virtax had the machine running each time": all(one.get("phase") == "running" for one in rounds),
-        "the one TCP connection held, no answer lost, repeated or out of order": bool(said) and not said.get("broken"),
+        "virtax came back each time, had both machines running and reached into them": all(one.get("phases") == ["running"] * 2 for one in rounds),
+        "the one TCP connection held, no answer lost, repeated or out of order": said.get("asked", 0) > 1 and after.get("answered") == said["asked"] + 1 and not said["broken"],
         "the same boot": bool(after) and after.get("boot") == earlier.get("boot"),
         "the count in its memory is right": said.get("counted") is True,
         "every block of its disk read back as written": bool(after) and after["wrong"] == 0 and not after["errors"] and after["writes"] > earlier["writes"],
