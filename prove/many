@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Kills the monitors of many machines at the same instant, again and again.
+
+    sudo -E prove/many [--machines N] [--rounds N] [--all-of-virtax] [--out FILE]
+
+Each machine counts. One more asks all of them, over one TCP connection each that
+is open from the first round to the last. With --all-of-virtax a round kills
+the worker, the storage server, the control node, the ingress and every keeper
+as well, a control group at a time: that needs `ninelives hold`.
+"""
+import argparse, glob, hashlib, json, os, signal, subprocess, sys, time
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from pathlib import Path
+
+from lab import RUN, address, alive, here, made, vx
+
+
+def lives(machines):
+    """What each machine's monitor says of its lives, each file read once."""
+    found = {}
+    for path in glob.glob(f"{RUN}/**/*.lives", recursive=True):
+        try:
+            said = json.loads(Path(path).read_text())
+        except (OSError, ValueError):
+            continue
+        if said["machine"] in machines:
+            found[said["machine"]] = said
+    return found
+
+
+def kill(said, all_of_virtax):
+    if all_of_virtax:
+        for group in Path("/sys/fs/cgroup/system.slice").glob("virtax*.service"):
+            (group / "cgroup.kill").write_text("1")
+        return
+    for one in said.values():
+        os.kill(one["monitor"], signal.SIGKILL)
+
+
+def counted(one):
+    chain = b"nine lives"
+    for _ in range(one["steps"] or 0):
+        chain = hashlib.sha256(chain).digest()
+    return chain.hex() == one["chain"]
+
+
+def patiently(seconds, so):
+    """What `so` says once it says something, or None: virtax may be on its way back."""
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        try:
+            if got := so():
+                return got
+        except (subprocess.SubprocessError, ValueError, OSError):
+            pass
+        time.sleep(0.5)
+    return None
+
+
+def spread(all_ms):
+    all_ms = sorted(all_ms)
+    return all_ms and dict(p50=all_ms[len(all_ms) // 2], p99=all_ms[min(len(all_ms) - 1, len(all_ms) * 99 // 100)], max=all_ms[-1])
+
+
+def main():
+    ask = argparse.ArgumentParser()
+    ask.add_argument("--machines", type=int, default=20)
+    ask.add_argument("--rounds", type=int, default=10)
+    ask.add_argument("--memory", default="256M")
+    ask.add_argument("--all-of-virtax", action="store_true")
+    ask.add_argument("--out", type=Path, default=Path("many.json"))
+    given = ask.parse_args()
+    if given.all_of_virtax and not Path("/dev/ninelives").exists():
+        sys.exit("the kernel module is not loaded: ninelives hold")
+
+    name = f"many-{os.getpid()}"
+    network = made("network", "create", "--name", name)
+    first = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", name)
+    vx("disk", "wait", first)
+
+    def make(number, *program, cpus="1", memory=given.memory):
+        disk = made("disk", "copy", first, "--name", f"{name}-{number}")
+        vx("disk", "wait", disk)
+        return made("machine", "create", disk, "--name", f"{name}-{number}", "--cpus", cpus, "--memory", memory, "--net", f"eth0={network}", "--wait", "--", *program)
+
+    began = time.monotonic()
+    steady = (here / "guest/steady.py").read_text()
+    with ThreadPoolExecutor(8) as pool:
+        machines = list(pool.map(lambda number: make(number, "python3", "-c", steady), range(given.machines)))
+        addresses = list(pool.map(address, machines))
+    asks = make("asks", "sleep", "infinity", cpus="2", memory="1G")
+    print(f"{len(machines)} machines made in {time.monotonic() - began:.0f} s", flush=True)
+    # It asks by itself: what runs in a command that is attached would end with the worker.
+    vx("machine", "exec", asks, "--", "python3", "-c",
+       "import subprocess, sys; open('/var/tmp/crowd.py', 'w').write(sys.argv[1]);"
+       "subprocess.Popen(['python3', '/var/tmp/crowd.py', *sys.argv[2:]], stdin=subprocess.DEVNULL,"
+       " stdout=subprocess.DEVNULL, stderr=open('/var/tmp/errors', 'w'), start_new_session=True)",
+       (here / "guest/crowd.py").read_text(), *addresses)
+    time.sleep(10)
+
+    everyone, rounds = {*machines, *([asks] if given.all_of_virtax else [])}, []
+    for number in range(1, given.rounds + 1):
+        before = lives(everyone)
+        at = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
+        kill(before, given.all_of_virtax)
+        took = (time.clock_gettime_ns(time.CLOCK_MONOTONIC) - at) / 1e6
+        until, now = time.monotonic() + 60, {}
+        while time.monotonic() < until and len(now) < len(everyone):
+            time.sleep(0.05)
+            now = {machine: said for machine, said in lives(everyone).items() if said["life"] > before[machine]["life"] and alive(said["monitor"])}
+        # From the first kill until the machine goes on, and not from the death of its own monitor.
+        still = [(said["deaths"][-1]["at_ns"] - at) / 1e6 + said["deaths"][-1]["standstill_us"] / 1000 for said in now.values()]
+        rounds.append(dict(round=number, machines=len(before), went_on=len(now), kill_took_ms=round(took, 3), gone_on_ms=[round(one, 3) for one in sorted(still)],
+                           standstill_ms=sorted(said["deaths"][-1]["standstill_us"] / 1000 for said in now.values())))
+        print(f"round {number}: {len(now)} of {len(everyone)} went on, {spread(still)} ms after the first kill; the kills took {took:.1f} ms", flush=True)
+        if len(now) < len(everyone):
+            break
+        if given.all_of_virtax:
+            back = patiently(300, lambda: vx("machine", "exec", asks, "--", "echo", "here", stderr=subprocess.DEVNULL))
+            rounds[-1]["virtax_back_s"] = back and round((time.clock_gettime_ns(time.CLOCK_MONOTONIC) - at) / 1e9, 1)
+            if not back:
+                break
+        time.sleep(5)
+
+    patiently(120, lambda: vx("machine", "exec", asks, "--", "sh", "-c", "touch /tmp/enough && echo done"))
+    said = json.loads(patiently(180, lambda: vx("machine", "exec", asks, "--", "cat", "/var/tmp/said", stderr=subprocess.DEVNULL)) or "{}")
+    with ProcessPoolExecutor() as pool:
+        right = list(pool.map(counted, said.values()))
+    phases = patiently(60, lambda: [json.loads(vx("machine", "get", machine, "--json"))["phase"] for machine in machines]) or []
+    checks = {
+        "every machine went on, in every round": len(rounds) == given.rounds and all(one["went_on"] == one["machines"] == len(everyone) for one in rounds),
+        "every TCP connection held, no answer lost, repeated or out of order": len(said) == len(machines) and not any(one["broken"] for one in said.values()),
+        "each machine is in the boot that it began in": len(said) == len(machines) and all(one["same_boot"] for one in said.values()),
+        "the count in the memory of each is right": len(right) == len(machines) and all(right),
+        "virtax has every machine running": phases == ["running"] * len(machines),
+    }
+    result = dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), kernel=os.uname().release, processors=os.cpu_count(), machines=len(machines), all_of_virtax=given.all_of_virtax,
+                  rounds=rounds, checks=checks, asked=sum(one["asked"] for one in said.values()), steps=sum(one["steps"] or 0 for one in said.values()),
+                  slowest_ms=spread([one["slowest_ms"] for one in said.values()]), broken=[one["broken"] for one in said.values() if one["broken"]],
+                  standstill_ms=spread([ms for one in rounds for ms in one["standstill_ms"]]), gone_on_ms=spread([ms for one in rounds for ms in one["gone_on_ms"]]))
+    given.out.write_text(json.dumps(result))
+    print(json.dumps({key: value for key, value in result.items() if key != "rounds"}, indent=1))
+    for what, so in checks.items():
+        print("ok  " if so else "FAIL", what)
+    return 0 if all(checks.values()) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -130,6 +130,32 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: everything, path: everything.json }
+  many:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { kills: [monitors, all-of-virtax] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm
+      - run: tools/one-server
+      - run: |
+          sudo apt-get install -qqy "linux-headers-$(uname -r)" > /dev/null
+          sudo ./ninelives hold && sudo ./ninelives install out/virtax-vmm && sleep 3
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/many --machines 20 --rounds 5 ${{ matrix.kills == 'all-of-virtax' && '--all-of-virtax' || '' }}
+      - if: always()
+        run: |
+          sudo find /run/virtax/vmm -maxdepth 1 -name '*.log' -exec tail -n 12 -- {} +; sudo dmesg | tail -60
+          sudo journalctl -b --no-pager -u 'virtax*' | tail -150
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "many-${{ matrix.kills }}", path: many.json }
   renewal:
     needs: build
     runs-on: ubuntu-26.04
