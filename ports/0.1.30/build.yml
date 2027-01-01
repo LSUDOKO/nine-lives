@@ -1,0 +1,44 @@
+name: virtax 0.1.30 lab
+on:
+  pull_request:
+    paths: ['ports/0.1.30/**', '.github/workflows/port30.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults: { run: { shell: bash } }
+concurrency: { group: "port30-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            .build/port30/.build/target
+            .build/port30/.build/zig
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: port30-${{ hashFiles('ports/0.1.30/monitor.diff') }}
+          restore-keys: |
+            port30-
+            build-
+      - run: |
+          test -c /dev/kvm
+          sudo apt-get update -qq
+          sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
+          ports/0.1.30/build
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: |
+            .build/port30/.build/target
+            .build/port30/.build/zig
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: port30-${{ hashFiles('ports/0.1.30/monitor.diff') }}
+      - uses: actions/upload-artifact@v6
+        with: { name: virtax-vmm, path: .build/port30/out/virtax-vmm*, include-hidden-files: true, retention-days: 14 }
