@@ -183,8 +183,8 @@ memory they share before that monitor runs, so there is none that the next keepe
 
 Three things of the kernel are not meant for modules. `user_mode_thread` is not exported, and is
 found with a kprobe. A table of descriptors is worn by a thread for as long as it makes the process.
-And the module has to be built for the kernel that runs, as virtax's own has. Without the module
-all is as it was: a machine ends when both are killed.
+And the module has to be built for the kernel that runs, as virtax's own has. `ninelives install` does
+that. Where it cannot, all is as it was without the module: a machine ends when both are killed.
 
 ## What ends a machine still
 
