@@ -9,6 +9,8 @@ A customer has a payment receipt. Is that payment still present when another mac
 | Replay process dies six times | An HTTP queue restored from a Virtax memory point plus its SQLite journal | The controller disk and the replacement survive |
 | Original runner is gone | Six SQLite entries archived before shutdown | A fresh runner starts a fresh VM. Only the uploaded history can be recovered |
 
+[Later experiments](failover.md) use two live copies, including automatic takeover of a transaction stream after losing the primary Virtax processes without a clean shutdown. The archive results below remain separate.
+
 ## Recover a single-disk machine
 
 The experimental [command](../experiments/rescue.py) uses the Virtax 0.1.30 CLI and Python 3. Run it from this checkout with an authenticated CLI and a private, durable controller directory. Use one controller and one authoritative directory per recovery. Disable competing restarts and isolate outgoing effects before restoring an old point. A resumed guest can repeat actions that external services already processed.
