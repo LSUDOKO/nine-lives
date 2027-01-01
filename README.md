@@ -49,7 +49,7 @@ Nine Lives replaces a running VM’s monitor on the same server. A keeper holds 
 
 **[Rehearse a live update](#rehearse-a-live-update)** · [See a transfer cross the switch](docs/transactions.md) · [Roll out to one guest first](#a-new-build-of-the-monitor-with-no-draining)
 
-It is a patch to virtax 0.1.25 of eleven commits, a small kernel module that is optional, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [58 more](#every-report), found by reading its code, are reported with a test and a mend each.
+It is a patch to virtax 0.1.30 of twelve commits, a small kernel module that is optional, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [58 more](#every-report), found by reading its code, are reported with a test and a mend each.
 
 <p align="center">
   <img src="docs/media/kill.gif" alt="Terminal recording: a client gets thousands of answers over one connection while ninelives kill ends the machine's monitor twice. The machine stands still for 17.7 and 19.1 ms, and the count of answers goes on." width="100%">
@@ -104,7 +104,7 @@ The same command now reconciles the [two-VM ledger and both memory trials](evide
 | 5 min | [docs/design.md](docs/design.md) | The keeper, the journal, and the write in the middle |
 | 2 min | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | A fault of virtax that these proofs found, with virtax's answer: confirmed, for the net and every disk, on both architectures, and fixed in 0.1.24 |
 | 5 min | [Death at 26 places](#death-at-each-of-26-places) | Why "at any instruction" is more than luck |
-| 5 min | [patches/](patches) | Eleven commits, each with one purpose |
+| 5 min | [patches/](patches) | Twelve commits, each with one purpose |
 | 10 min | [`./try`](#try-it) on an empty server | Three monitor kills during SQLite commits |
 | Any time | [docs/found.md](docs/found.md) | Four faults of virtax that the proofs met and virtax fixed, and the rest, with the lines and the runs |
 
@@ -800,7 +800,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 | Path | What is there |
 | --- | --- |
-| [`patches/`](patches) | The change to virtax, as eleven commits |
+| [`patches/`](patches) | The change to virtax, as twelve commits |
 | [`kernel/`](kernel) | The optional kernel module, under GPL-2.0 |
 | [`ninelives`](ninelives) | The operator's tool |
 | [`try`](try) | The whole thing on an empty server |
@@ -811,7 +811,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [`site/`](site), [`brand/`](brand) | The website, and the marks |
 
 <details>
-<summary><b>The eleven commits</b></summary>
+<summary><b>The twelve commits</b></summary>
 <br>
 
 | Patch | Lines | What it does |
@@ -827,12 +827,13 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [0009](patches/0009-Have-a-monitor-die-at-a-place-that-a-proof-names.patch) | +285 −1 | The 26 places and the counting device, only in the build for the proof |
 | [0010](patches/0010-Raise-a-vector-that-was-masked-as-its-monitor-died.patch) | +30 −2 | Raises again what was raised on a masked vector as the monitor died |
 | [0011](patches/0011-Have-a-machine-outlive-keeper-and-monitor-killed-at-.patch) | +501 −13 | Begins as a keeper where the kernel module made the process, and goes on with what a killed keeper left half done |
+| [0012](patches/0012-Have-one-new-monitor-at-a-time.patch) | +107 −19 | Ends the new monitor that a killed keeper started, and waits until it is gone, before another is started |
 
 </details>
 
 ## Releases
 
-Patch 0011 and the kernel module are newer than the latest release. Until the next one, `tools/build` makes that monitor.
+Patches 0011 and 0012 and the kernel module are newer than the latest release. Until the next one, `tools/build` makes that monitor.
 
 | Release | What is in it |
 | --- | --- |

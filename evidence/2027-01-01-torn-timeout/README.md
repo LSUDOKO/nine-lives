@@ -10,6 +10,20 @@ The [client](../../prove/guest/client.py) emits its final clock samples as soon 
 
 Run `python3 evidence/2027-01-01-torn-timeout/check.py` to inspect the five failed checks and reverse the timestamp adjustment approximately. A successful audit means the failure is preserved. [Original report](kills.json) · [Archive digest](artifacts.tsv)
 
+## The cause: two monitors at once
+
+At kill 160 a keeper was killed just after it had started a new monitor, 17391, and before it had noted which. The next keeper found no note, and started 17395. Both set up the machine's devices within a few milliseconds, on the same rings and the same tap:
+
+| Time | Process | What its log or the storage server says |
+| --- | --- | --- |
+| 09:48:51.535552 | 17395 | the machine lives on |
+| 09:48:51.536523 | 17391 | the machine is no longer to be taken on; this monitor ends |
+| 09:48:51.544972 | storage server | another vmm takes the volume, earlier 17395, now 17391 |
+
+The harness made this kill at 143.153 s. By the client's own clock, before any adjustment, its slowest answer until then had taken 147 ms. The next slow one, sent at 143.221 s, took 13,737 ms. It is the first of sixteen that took 1.6 s or longer before the timeout. I have not read the rings after the fact: that two monitors serving them is what made the stall last is an inference from this order of events.
+
+The storage server said the same of four kills in this run, and of none in the shorter one. [Patch 0012](../../patches/0012-Have-one-new-monitor-at-a-time.patch) has the kernel name the new monitor before it runs its first instruction. The next keeper ends that one and waits until it is gone. Its unit test fails if either half is taken out.
+
 ## The shorter test also failed on a second run
 
 The [post-merge job](https://github.com/LSUDOKO/nine-lives/actions/runs/53122292881/job/164502038718) planned 100 rounds. It confirmed 62 recoveries. Round 63 interrupted two keepers. The [journal](short.lives) records monitor 11414 handing over to 11483 with a 19.737 ms standstill. The [harness](short.json) found no qualifying successor within its time limit. The client reported a timeout 78.4 seconds into its run.
