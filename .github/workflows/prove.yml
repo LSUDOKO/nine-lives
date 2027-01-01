@@ -70,12 +70,11 @@ jobs:
       - run: chmod +x out/virtax-vmm # An artifact does not keep it.
       - run: df -h / /var/lib | cat
       - run: tools/one-server
-      - if: matrix.monitor == 'nine'
-        run: sudo ./ninelives install out/virtax-vmm && sleep 3
+      # These rows say what goes on without the module; the held ones, as install leaves a server.
+      - if: matrix.monitor == 'nine' && !matrix.held
+        run: sudo ./ninelives install --no-module out/virtax-vmm && sleep 3 && [ ! -e /dev/ninelives ]
       - if: matrix.held
-        run: |
-          sudo apt-get install -qqy "linux-headers-$(uname -r)" > /dev/null
-          sudo ./ninelives hold && ls -l /dev/ninelives
+        run: sudo ./ninelives install out/virtax-vmm && sleep 3 && ls -l /dev/ninelives
       - id: kills
         # Short of the job's own limit, so that a proof that hangs still leaves its logs.
         timeout-minutes: 25
@@ -114,9 +113,7 @@ jobs:
         with: { name: virtax-vmm, path: out }
       - run: chmod +x out/virtax-vmm
       - run: tools/one-server
-      - run: |
-          sudo apt-get install -qqy "linux-headers-$(uname -r)" > /dev/null
-          sudo ./ninelives hold && sudo ./ninelives install out/virtax-vmm && sleep 3
+      - run: sudo ./ninelives install out/virtax-vmm && sleep 3 && ls -l /dev/ninelives
       - run: |
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/everything
@@ -143,9 +140,7 @@ jobs:
         with: { name: virtax-vmm, path: out }
       - run: chmod +x out/virtax-vmm
       - run: tools/one-server
-      - run: |
-          sudo apt-get install -qqy "linux-headers-$(uname -r)" > /dev/null
-          sudo ./ninelives hold && sudo ./ninelives install out/virtax-vmm && sleep 3
+      - run: sudo ./ninelives install out/virtax-vmm && sleep 3 && ls -l /dev/ninelives
       - run: |
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/many --machines 20 --rounds 5 ${{ matrix.kills == 'all-of-virtax' && '--all-of-virtax' || '' }}

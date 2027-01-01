@@ -186,6 +186,46 @@ class Tool(unittest.TestCase):
         self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.30")
         self.assertFalse(tool.OWN.exists())
 
+    def test_install_loads_the_module_before_the_new_monitor_is_in_place(self):
+        self.server("0.1.30")
+        with patch.object(tool, "HOLDER", tool.RUN / "no-device"), patch.object(
+                tool, "hold", side_effect=lambda: self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.30") or "loaded") as hold, patch("builtins.print") as said:
+            tool.main(["install", str(self.build("0.1.30"))])
+            hold.assert_called_once_with()
+            self.assertIn("The kernel module: loaded", said.call_args[0][0])
+        self.assertIn("Nine Lives", tool.MONITOR.read_text())
+
+    def test_install_goes_on_without_a_module_that_cannot_be_had_and_says_so(self):
+        for why in (tool.Refused("no headers"), FileNotFoundError("make"), subprocess.CalledProcessError(1, "depmod")):
+            self.server("0.1.30")
+            with patch.object(tool, "HOLDER", tool.RUN / "no-device"), patch.object(tool, "hold", side_effect=why), \
+                    patch.object(tool, "let_go") as let_go, patch("builtins.print") as said:
+                tool.main(["install", str(self.build("0.1.30"))])
+                let_go.assert_called_once_with()
+                self.assertIn("WITHOUT the kernel module", said.call_args[0][0])
+            self.assertIn("Nine Lives", tool.MONITOR.read_text())
+
+    def test_the_module_is_left_out_if_asked_and_not_loaded_twice(self):
+        self.server("0.1.30")
+        build = str(self.build("0.1.30"))
+        with patch.object(tool, "hold") as hold, patch("builtins.print"):
+            with patch.object(tool, "HOLDER", tool.RUN / "no-device"):
+                tool.main(["install", "--no-module", build])
+                tool.main(["install", build, "--anyway", "--no-module"])
+            with patch.object(tool, "HOLDER", tool.RUN):  # It is there.
+                tool.main(["install", build])
+            hold.assert_not_called()
+
+    def test_no_module_is_loaded_for_a_build_that_is_refused(self):
+        self.server("0.1.30")
+        with patch.object(tool, "hold") as hold:
+            with self.assertRaises(tool.Refused):
+                tool.main(["install", str(self.build("0.1.23"))])
+            for words in (["install"], ["install", "--no-modul", "x"], ["install", "a", "b"]):
+                with patch("builtins.print"):
+                    self.assertEqual(tool.main(words), 2)
+            hold.assert_not_called()
+
     def test_undo_after_an_upgrade_leaves_the_newer_monitor(self):
         self.server("0.1.23")
         tool.install(self.build("0.1.23"))
