@@ -1,6 +1,6 @@
 # One new monitor at a time
 
-[Run 53131259831](https://github.com/LSUDOKO/nine-lives/actions/runs/53131259831), on virtax 0.1.30 with [patch 0012](../../patches/0012-Have-one-new-monitor-at-a-time.patch) and the kernel module. Nine servers of GitHub's, each with its own seed for the instants of the kills.
+[Run 53131259831](https://github.com/LSUDOKO/nine-lives/actions/runs/53131259831), at commit [dfd9ddf](https://github.com/LSUDOKO/nine-lives/tree/dfd9ddf), on virtax 0.1.30 with [patch 0012](../../patches/0012-Have-one-new-monitor-at-a-time.patch) and the kernel module. Nine servers of GitHub's, each with its own seed for the instants of the kills.
 
 Each round kills the monitor, and then once or twice the keeper that is at its work at that moment, with an even chance of the new monitor that it has started. This is the target that [failed twice](../2027-01-01-torn-timeout) before the patch.
 
@@ -15,7 +15,7 @@ Each round kills the monitor, and then once or twice the keeper that is at its w
 | TCP connection, boot, count in memory | the same in all nine runs |
 | Disk | 1,200,584 blocks written, all but the last of one run read back, none wrong |
 
-Every check of every run passed. Each `seed-N.json.gz` is the whole record of one run: `zcat seed-17.json.gz | jq .checks`.
+Every check of every run passed. After this run the patch was given one thing more: if a new monitor cannot be started at all, the number of its descriptor is forgotten. Each `seed-N.json.gz` is the whole record of one run: `zcat seed-17.json.gz | jq .checks`.
 
 ## What this does not show
 

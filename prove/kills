@@ -96,6 +96,7 @@ def end(machine, said, target, pid, server):
     dead = {said["monitor"]}
     if target == "torn":
         # The keeper at its work, sometimes the monitor that it had started too, and sometimes the next keeper.
+        began, said["torn"] = time.monotonic(), []
         for one in (said["keeper"], None)[:random.randint(1, 2)]:
             time.sleep(random.uniform(0, 0.012))
             at_work = [one] if one and alive(one) else keepers_at_work()
@@ -103,9 +104,10 @@ def end(machine, said, target, pid, server):
                 try:
                     started = Path(f"/proc/{keeper}/task/{keeper}/children").read_text().split()
                     os.kill(keeper, signal.SIGKILL)
-                    said["torn"] = said.get("torn", 0) + 1
+                    said["torn"].append(["keeper", keeper, round((time.monotonic() - began) * 1000, 3)])
                     if started and random.random() < 0.5:
                         os.kill(int(started[0]), signal.SIGKILL)
+                        said["torn"].append(["its monitor", int(started[0]), round((time.monotonic() - began) * 1000, 3)])
                         dead.add(int(started[0]))
                 except OSError:
                     pass
@@ -173,7 +175,10 @@ def hangs(machine, said):
         except OSError:
             pass
     for what in "wl":
-        Path("/proc/sysrq-trigger").write_text(what)
+        try:
+            Path("/proc/sysrq-trigger").write_text(what)
+        except OSError as error:
+            print(f"no sysrq {what}: {error}", flush=True)
     asked = time.monotonic()
     while time.monotonic() < asked + 65:
         if (now := lives(machine)) and now["life"] > said["life"] and alive(now["monitor"]):
@@ -252,7 +257,9 @@ def main():
             entry.update(storage_pid=server[0], replacement_pid=restarted)
         entry["survived"] = bool(now)
         if target == "torn":
-            entry["keepers_killed_at_work"] = said.get("torn", 0)
+            # Whom it killed after the monitor, and how many milliseconds after it.
+            entry["also_killed"] = said.get("torn", [])
+            entry["keepers_killed_at_work"] = sum(who == "keeper" for who, _, _ in entry["also_killed"])
         if now and target != "keeper":
             death = now["deaths"][-1]
             entry.update(standstill_ms=death["standstill_us"] / 1000, failed=death["failed"], life=now["life"])
@@ -274,6 +281,7 @@ def main():
             lost = number + 1
             print(f"the machine did not come back from kill {lost}, of its {target}", flush=True)
             if target == "torn":
+                print(f"killed: monitor {said['monitor']}, then {entry['also_killed']}", flush=True)
                 hangs(machine, said)
             break
         time.sleep(least + random.uniform(0, 2 * given.every))

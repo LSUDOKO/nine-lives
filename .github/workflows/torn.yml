@@ -1,4 +1,5 @@
 # Temporary: many rounds of the one target that failed, each with other instants.
+# It looks for the keeper that fell silent, and says whom each round killed.
 name: torn
 on:
   push: { branches: ['claude/nine-lives-handover-j8tkxi'], paths: ['.github/workflows/torn.yml'] }

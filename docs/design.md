@@ -172,6 +172,9 @@ A keeper that is killed in the middle of its work is followed by another in the 
 leaves what it cannot learn twice: KVM says an unserved write once, and a monitor may have been
 started already. The next keeper first takes the machine's state away from that monitor, by the same
 compare-and-swap that would have given it. Either it has the machine, or it never will.
+A monitor sets up its devices before it asks whose the machine is, so one that never will is also ended,
+and the keeper waits until it is gone before it starts another. The kernel names each new monitor to the
+memory they share before that monitor runs, so there is none that the next keeper does not know.
 
 Three things of the kernel are not meant for modules. `user_mode_thread` is not exported, and is
 found with a kprobe. A table of descriptors is worn by a thread for as long as it makes the process.

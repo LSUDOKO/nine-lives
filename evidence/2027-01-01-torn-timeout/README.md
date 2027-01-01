@@ -22,7 +22,7 @@ At kill 160 a keeper was killed just after it had started a new monitor, 17391, 
 
 The harness made this kill at 143.153 s. By the client's own clock, before any adjustment, its slowest answer until then had taken 147 ms. The next slow one, sent at 143.221 s, took 13,737 ms. It is the first of sixteen that took 1.6 s or longer before the timeout. I have not read the rings after the fact: that two monitors serving them is what made the stall last is an inference from this order of events.
 
-The storage server said the same of four kills in this run, and of none in the shorter one. [Patch 0012](../../patches/0012-Have-one-new-monitor-at-a-time.patch) has the kernel name the new monitor before it runs its first instruction. The next keeper ends that one and waits until it is gone. Its unit test fails if either half is taken out.
+The storage server said the same of four kills in this run, and of none in the shorter one. The first of the four, at 09:48:31, did the client no harm: there the one that was refused had ended before the other had the machine. The last two came after the client had given up. [Patch 0012](../../patches/0012-Have-one-new-monitor-at-a-time.patch) has the kernel name the new monitor before it runs its first instruction. The next keeper ends that one and waits until it is gone. Its unit test fails if either half is taken out.
 
 ## The shorter test also failed on a second run
 

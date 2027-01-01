@@ -1809,10 +1809,10 @@ index 00000000..1b18740f
 +}
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 new file mode 100644
-index 00000000..1dae9e79
+index 00000000..8fbb53bd
 --- /dev/null
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -0,0 +1,859 @@
+@@ -0,0 +1,864 @@
 +//! The keeper: the process that a machine's monitor leaves behind when it dies.
 +//!
 +//! It is made with `clone(CLONE_VM | CLONE_FILES)` and is no thread of the
@@ -2167,7 +2167,7 @@ index 00000000..1dae9e79
 +        sys::close(before);
 +    }
 +    // SAFETY: as the caller answers for; the kernel writes the pidfd to a static.
-+    unsafe {
++    let child = unsafe {
 +        libc::clone(
 +            start,
 +            stack,
@@ -2175,7 +2175,12 @@ index 00000000..1dae9e79
 +            given,
 +            HEIR.as_ptr(),
 +        )
++    };
++    if child <= 0 {
++        // The kernel may have written a number that it then took back.
++        HEIR.store(-1, Ordering::Release);
 +    }
++    child
 +}
 +
 +/// The writes that are collected, also if a keeper was killed as it did.

@@ -39,7 +39,7 @@ Nine Lives replaces a running VM’s monitor on the same server. A keeper holds 
 
 **Can I run without the rescue module?** I froze the monitor so it could not replace a dead keeper, killed one of two keepers, then killed the monitor. The guest survived [100 of 100 paired failures on 0.1.25](evidence/2027-01-01-resilience) and [100 of 100 on Virtax 0.1.30](evidence/2027-01-01-port30/#larger-guests-with-no-rescue-module). On 0.1.30 each surviving 4 GiB guest kept one TCP session and verified 1.5 GiB of memory at the end of its run. Without the kernel module below, killing both keepers and the monitor stopped the guest on both versions. This experimental build needs no extra rescue module.
 
-**What if the kills never let it finish?** I kill the monitor, then one or two keepers at their work, and sometimes the new monitor too. On 0.1.30 [the client of a 1,000-round run timed out](evidence/2027-01-01-torn-timeout): a killed keeper had left a new monitor that the next one did not know, and for some milliseconds two monitors served one machine. Since [patch 0012](patches/0012-Have-one-new-monitor-at-a-time.patch) the next keeper ends that one first, and [3,400 of 3,400 rounds](evidence/2027-01-01-one-at-a-time) on nine servers were survived, with every connection, boot, memory count and disk block verified. **One failure is still open.** A shorter run before the patch [stopped at round 63](evidence/2027-01-01-torn-timeout/#the-shorter-test-also-failed-on-a-second-run) as a keeper fell silent. It has not come again, and I do not know its cause.
+**What if the kills never let it finish?** I kill the monitor, then one or two keepers at their work, and sometimes the new monitor too. On 0.1.30 [the client of a 1,000-round run timed out](evidence/2027-01-01-torn-timeout): a killed keeper had left a new monitor that the next one did not know, and two monitors served one machine for some milliseconds, just as the stalls began. Since [patch 0012](patches/0012-Have-one-new-monitor-at-a-time.patch) the next keeper ends that one first, and [3,400 of 3,400 rounds](evidence/2027-01-01-one-at-a-time) on nine servers were survived, with the same connection, boot and memory count in each, and no disk block read back wrong. **One failure is still open.** A shorter run before the patch [stopped at round 63](evidence/2027-01-01-torn-timeout/#the-shorter-test-also-failed-on-a-second-run) as a keeper fell silent. It has not come again, and I do not know its cause.
 
 **The client deadline remains open.** On two KVM hosts with 50 scheduled requests per second, [shorter TCP timers](evidence/2027-01-01-port30/#do-earlier-tcp-retries-help-the-application) reduced the share taking at least 100 ms from 3.15% to 2.55%. The worst reply still took 162.85 ms. [Build and replay the 0.1.30 port](evidence/2027-01-01-port30/#reproduce).
 
@@ -49,7 +49,7 @@ Nine Lives replaces a running VM’s monitor on the same server. A keeper holds 
 
 **[Rehearse a live update](#rehearse-a-live-update)** · [See a transfer cross the switch](docs/transactions.md) · [Roll out to one guest first](#a-new-build-of-the-monitor-with-no-draining)
 
-It is a patch to virtax 0.1.30 of twelve commits, a small kernel module that is optional, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [58 more](#every-report), found by reading its code, are reported with a test and a mend each.
+It is a patch to virtax 0.1.30 (the latest release is still for 0.1.25) of twelve commits, a small kernel module that is optional, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [58 more](#every-report), found by reading its code, are reported with a test and a mend each.
 
 <p align="center">
   <img src="docs/media/kill.gif" alt="Terminal recording: a client gets thousands of answers over one connection while ninelives kill ends the machine's monitor twice. The machine stands still for 17.7 and 19.1 ms, and the count of answers goes on." width="100%">
@@ -673,7 +673,7 @@ These six were not met by the proofs. They were found by reading virtax's code, 
 
 ## Runs that failed, and what they mended
 
-The committed runs hold 19,619 deaths on the patched monitor, from the first build to the last. Three machines were lost, and one miscounted its lives. All of it is mended, and the last full run is the one above.
+At the last count the committed runs held 19,619 deaths on the patched monitor. Four machines were lost, one left its client without answers, and one miscounted its lives. All but one of these are mended: the silent keeper of the run `torn` is still unexplained.
 
 | Run | What went wrong | What changed |
 | --- | --- | --- |
@@ -828,7 +828,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [0009](patches/0009-Have-a-monitor-die-at-a-place-that-a-proof-names.patch) | +285 −1 | The 26 places and the counting device, only in the build for the proof |
 | [0010](patches/0010-Raise-a-vector-that-was-masked-as-its-monitor-died.patch) | +30 −2 | Raises again what was raised on a masked vector as the monitor died |
 | [0011](patches/0011-Have-a-machine-outlive-keeper-and-monitor-killed-at-.patch) | +501 −13 | Begins as a keeper where the kernel module made the process, and goes on with what a killed keeper left half done |
-| [0012](patches/0012-Have-one-new-monitor-at-a-time.patch) | +107 −19 | Ends the new monitor that a killed keeper started, and waits until it is gone, before another is started |
+| [0012](patches/0012-Have-one-new-monitor-at-a-time.patch) | +112 −19 | Ends the new monitor that a killed keeper started, and waits until it is gone, before another is started |
 
 </details>
 
