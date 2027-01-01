@@ -55,3 +55,15 @@ class PaymentLoss(unittest.TestCase):
                 audit(self.record, bad)
         with self.assertRaises(ValueError):
             audit(self.record, dict(control, events=[]))
+
+
+class ArchivedPayments(unittest.TestCase):
+    def test_two_release_pairs(self):
+        from experiments.replay_payments import audit
+        root = Path(__file__).resolve().parents[1] / "evidence/2027-01-01-payment-loss"
+        for directory in (root, root / "0.1.25"):
+            with self.subTest(directory=directory):
+                summary = audit(*(json.loads((directory / f"{mode}.json").read_text())
+                                  for mode in ("held", "control")))
+                self.assertEqual(summary["final_balances_cents"], [9099, 901])
+                self.assertEqual(summary["control_stopped_at"], 2)
