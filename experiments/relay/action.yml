@@ -1,0 +1,5 @@
+name: Replicated guest lab
+description: Run one endpoint of an isolated, synthetic cross-runner transaction stream
+runs:
+  using: node24
+  main: index.mjs
