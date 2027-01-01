@@ -73,8 +73,9 @@ def run(r):
     )
     vx("disk", "wait", disk)
     members = []
+    r["volumes"] = []
 
-    def create(d, name, *args):
+    def create(d, name, *args, volume=None):
         return made(
             "machine",
             "create",
@@ -87,6 +88,7 @@ def run(r):
             "1",
             "--memory",
             "256M",
+            *(["--block", f"votes={volume}:/votes"] if volume else []),
             "--wait",
             "--",
             *args,
@@ -95,7 +97,10 @@ def run(r):
     for i in range(3):
         other = made("disk", "copy", disk, "--name", f"voter{i}")
         vx("disk", "wait", other)
-        members.append(create(other, f"voter{i}", "sleep", "infinity"))
+        volume = made("disk", "create", "128M", "--name", f"ballots{i}")
+        vx("disk", "wait", volume)
+        r["volumes"].append(volume)
+        members.append(create(other, f"voter{i}", "sleep", "infinity", volume=volume))
     previous = holders()
     vm = create(disk, "service", "python3", "-c", SERVER)
     (pid,) = holders() - previous

@@ -56,7 +56,9 @@ def poll(plan, candidate):
         "import json,sqlite3,sys\n"
         + inspect.getsource(elect)
         + """
-db=sqlite3.connect('/var/tmp/nine-votes.sqlite')
+import os
+if not os.path.ismount('/votes'): raise RuntimeError('missing voter volume')
+db=sqlite3.connect('/votes/nine-votes.sqlite')
 print(json.dumps(elect(db,*json.loads(sys.argv[1]))))
 """
     )
