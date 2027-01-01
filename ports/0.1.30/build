@@ -1,0 +1,13 @@
+#!/bin/bash
+# Run in a disposable checkout. Keep the stable build and its source separate.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+lab=$PWD/.build/port30
+mkdir -p "$lab"/{tools,patches}
+cp tools/build "$lab/tools/"
+sed -e 's/^VIRTAX_RELEASE=.*/VIRTAX_RELEASE=0.1.30/' \
+    -e 's/^VIRTAX_COMMIT=.*/VIRTAX_COMMIT=ffa62d95155b3dc170f036f0379750c07e4de904/' \
+    tools/release > "$lab/tools/release"
+sed -i 's| am -q ../../patches/\*.patch| apply --index ../../patches/monitor.diff|' "$lab/tools/build"
+cp ports/0.1.30/monitor.diff "$lab/patches/"
+"$lab/tools/build" test
