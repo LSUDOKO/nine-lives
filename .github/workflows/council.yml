@@ -19,7 +19,8 @@ jobs:
           test -c /dev/kvm
           mkdir out
           gcc -O2 -Wall -Wextra -Werror experiments/council/step.c -o out/step
-          sudo -u "$(id -un)" -g kvm python3 - <<'PY'
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          python3 - <<'PY'
           from experiments.council.protocol import initial,execute
           value=initial()
           for i in range(6):
@@ -29,10 +30,13 @@ jobs:
           PY
           npm ci --ignore-scripts --prefix experiments/relay
           tools/one-server 0.1.30
+      - run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
       - uses: ./experiments/council
         env:
           NODE_ID: ${{ matrix.id }}
           ROLE: ${{ matrix.id == 0 && 'source' || 'peer' }}
+      - if: always()
+        run: sudo setfacl -x "u:$(id -un)" /dev/kvm
       - if: always()
         uses: actions/upload-artifact@v6
         with:

@@ -12,7 +12,7 @@
 #include <unistd.h>
 
 #define CHECK(expr) do { if (!(expr)) { perror(#expr); exit(1); } } while (0)
-int main(void) {
+int main(int argc, char **argv) {
     unsigned id, ax, ip, flags;
     unsigned char *ram = mmap(NULL, 8192, PROT_READ|PROT_WRITE,
                               MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
@@ -24,7 +24,8 @@ int main(void) {
     /* inc ax; add [0x1000],ax; hlt; jmp 0 */
     const unsigned char code[]={0x40,0x01,0x06,0x00,0x10,0xf4,0xeb,0xf8};
     memcpy(ram,code,sizeof code);
-    int kvm=open("/dev/kvm",O_RDWR|O_CLOEXEC);
+    CHECK(argc==2);
+    int kvm=atoi(argv[1]);
     CHECK(kvm>=0 && ioctl(kvm,KVM_GET_API_VERSION,0)==KVM_API_VERSION);
     int vm=ioctl(kvm,KVM_CREATE_VM,0);
     CHECK(vm>=0);

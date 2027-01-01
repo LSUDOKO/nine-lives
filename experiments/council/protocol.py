@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import os
 import subprocess
+from functools import cache
 from pathlib import Path
 
 VOTERS = {0, 1, 2}
@@ -50,7 +52,7 @@ def validate(prev, new):
     check(
         new["slot"] == slot
         and new["parent"] == digest(prev)
-        and new["dirty"] in (2,3)
+        and new["dirty"] in (2, 3)
         and new["executor"] in VOTERS,
         "wrong generation",
     )
@@ -68,12 +70,19 @@ def validate(prev, new):
     check(new["ram"] == page.hex(), "incoherent page")
 
 
+@cache
+def device():
+    """Share one KVM system descriptor across steps. VM descriptors stay private."""
+    return os.open("/dev/kvm", os.O_RDWR)
+
+
 def execute(prev, owner):
     slot = prev["slot"] + 1
     i = (slot - 1) % 2
     cpu = [*prev["cpu"]]
     child = subprocess.Popen(
-        [str(Path("out/step").resolve())],
+        [str(Path("out/step").resolve()), str(device())],
+        pass_fds=(device(),),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
