@@ -2,7 +2,7 @@ name: Warm Linux point
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['experiments/warm.py','.github/workflows/warm.yml']
+    paths: ['experiments/warm.py','experiments/standby.py','.github/workflows/warm.yml']
 permissions:
   contents: read
 jobs:

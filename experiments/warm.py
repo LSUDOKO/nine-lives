@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from experiments.fenced_point import require
-from experiments.rescue import boot_disk, capture
+from experiments.standby import prepare
 from experiments.tcp_trial import CLIENT, READ, SERVER
 from experiments.tcp_trial import audit as binary_audit
 from prove.lab import address, alive, holders, made, vx
@@ -105,21 +105,15 @@ def run(r):
     (pid,) = holders() - before
     fd = os.pidfd_open(pid)
     r["original"] = inspect_guest(a, IDENTITY)
-    state = capture(Path("warm"), a)
-    disk = boot_disk(state)
-    copy = made("disk", "copy", disk)
-    vx("disk", "wait", copy)
-    r.update(point=state["point"], disk=disk, copy=copy)
-    b = made(
-        "machine",
-        "create",
-        copy,
-        "--point",
-        state["point"],
-        "--net",
-        f"eth0={net}",
-        "--wait",
+    state = prepare(Path("warm"), a, net)
+    r.update(
+        point=state["point"],
+        disk=state["disk"],
+        copy=state["copy"],
+        origin=state["origin"],
+        destination=state["destination"],
     )
+    b = state["standby"]
     r["clone"] = inspect_guest(b, IDENTITY)
     require(r["clone"] == r["original"] and address(a) != address(b), "invalid fork")
     gateway = create(1, "edge", "sleep", "infinity")
