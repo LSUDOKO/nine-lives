@@ -2,7 +2,8 @@
 # Shows Nine Lives on an empty Ubuntu 26.04 server with KVM, in one command:
 #   ./try
 # It installs virtax if it is not here, puts the patched monitor in its place,
-# starts a SQLite writer, kills its monitor three times, and verifies its receipts.
+# starts a SQLite writer, kills its monitor three times, then monitor and keeper
+# together, and verifies its receipts.
 # sudo ./ninelives undo puts virtax's own monitor back.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -107,7 +108,20 @@ for _ in 1 2 3; do
     sleep 1
     verify
 done
+killed="three kills"
+if [ -e /dev/ninelives ]; then
+    echo "Now the monitor and its keeper together: nobody is left but the kernel module."
+    read -r life monitor keeper < <(sudo ./ninelives history "$machine" --json | jq -r '"\(.life) \(.monitor) \(.keeper)"')
+    sudo kill -9 "$monitor" "$keeper"
+    sleep 3
+    now=$(sudo ./ninelives history "$machine" --json | jq -r .life)
+    (( now > life )) || { echo "The machine is still in life $now" >&2; exit 1; }
+    verify
+    killed="three kills of its monitor and one of monitor and keeper together"
+else
+    echo "The kernel module is not loaded, so monitor and keeper are not killed together here."
+fi
 sudo ./ninelives history "$machine"
-echo "PASS: same boot and writer across three kills, $previous consecutive receipts."
+echo "PASS: same boot and writer across $killed, $previous consecutive receipts."
 echo "The machine is $machine. Kill it yourself: sudo ./ninelives kill $machine"
 echo "To clean up: vx machine remove $machine --disks all; sudo ./ninelives undo"

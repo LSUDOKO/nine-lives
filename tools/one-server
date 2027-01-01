@@ -11,6 +11,8 @@ mkdir -p "$lab" ~/.ssh
 cd "$lab"
 
 sudo apt-get install -qqy openssh-server jq curl > /dev/null
+# What `ninelives install` builds its kernel module with. It does without if these are not to be had.
+sudo apt-get install -qqy make gcc "linux-headers-$(uname -r)" > /dev/null || echo "No headers for kernel $(uname -r)" >&2
 sudo systemctl start ssh
 chmod go-w "$HOME"
 [ -e ~/.ssh/id_ed25519 ] || ssh-keygen -qt ed25519 -N '' -f ~/.ssh/id_ed25519
