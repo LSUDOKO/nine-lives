@@ -9,3 +9,6 @@ Required Notice: Copyright (c) 2026 Azin Tech Operating Company B.V.
 
 virtax is fetched from its own repository when the monitor is built; none of its source is here
 besides the lines a patch shows around a change.
+
+The kernel module in `kernel/` is under GPL-2.0, as its files say. It is a program of its own: the
+monitor asks it through a device.

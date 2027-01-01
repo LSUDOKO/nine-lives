@@ -1,0 +1,26 @@
+machine mch_db9e58ac0738798d4649 at 10.64.0.2, monitor 7149, lives {'machine': 'mch_db9e58ac0738798d4649', 'monitor': 7149, 'keeper': 7237, 'life': 1, 'deaths': []}
+waiting for client greeting and clock samples
+collecting final client response
+{"kills": 100, "survived": 100, "standstill_ms": {"p50": 13.447, "p99": 22.386, "max": 22.386}, "waited_ms": {"p50": 24.12, "p99": 41.6, "max": 41.6}, "disk_ms": {"p50": 16.152, "p99": 149.55, "max": 149.55}}
+16014 questions, the slowest took 41.6 ms; 2054500 steps counted; {'writes': 16081, 'reads': 16080, 'wrong': 0, 'errors': []}; its phase is running; broken: None
+life 2: 73 descriptors, 1460 KiB of its own, stood still for 14.149 ms
+life 12: 81 descriptors, 1612 KiB of its own, stood still for 11.612 ms
+life 22: 73 descriptors, 1432 KiB of its own, stood still for 10.939 ms
+life 32: 73 descriptors, 1420 KiB of its own, stood still for 15.442 ms
+life 42: 73 descriptors, 1440 KiB of its own, stood still for 10.488 ms
+life 52: 73 descriptors, 1452 KiB of its own, stood still for 13.258 ms
+life 62: 81 descriptors, 1552 KiB of its own, stood still for 19.544 ms
+life 72: 81 descriptors, 1592 KiB of its own, stood still for 15.523 ms
+life 82: 81 descriptors, 1620 KiB of its own, stood still for 17.182 ms
+life 92: 73 descriptors, 1456 KiB of its own, stood still for 14.392 ms
+ ok  a later life has no more descriptors than an earlier one
+ ok  every kill was survived
+ ok  no other user may write the file that says its lives
+ ok  no monitor hung
+ ok  the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+ ok  its disk went on after the last kill
+ ok  the same boot
+ ok  the count in its memory is right
+ ok  every block of its disk read back as written

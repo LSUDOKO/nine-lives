@@ -1,0 +1,71 @@
+{"round": 1, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 1.506, "machines": {"the one that answers": {"life": 2, "standstill_ms": 36.464}, "the one that asks": {"life": 2, "standstill_ms": 48.76}}}
+virtax is back after 5.3 s; the machines are ['running', 'running']
+{"round": 2, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 8.729, "machines": {"the one that answers": {"life": 3, "standstill_ms": 32.934}, "the one that asks": {"life": 3, "standstill_ms": 29.422}}}
+virtax is back after 6.5 s; the machines are ['running', 'running']
+{"round": 3, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 4.147, "machines": {"the one that answers": {"life": 4, "standstill_ms": 35.296}, "the one that asks": {"life": 4, "standstill_ms": 33.759}}}
+virtax is back after 6.5 s; the machines are ['running', 'running']
+{"round": 4, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 2.496, "machines": {"the one that answers": {"life": 5, "standstill_ms": 28.005}, "the one that asks": {"life": 5, "standstill_ms": 46.377}}}
+virtax is back after 8.6 s; the machines are ['running', 'running']
+{"round": 5, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 2.094, "machines": {"the one that answers": {"life": 6, "standstill_ms": 28.039}, "the one that asks": {"life": 6, "standstill_ms": 43.87}}}
+virtax is back after 10.6 s; the machines are ['running', 'running']
+{"round": 6, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 2.185, "machines": {"the one that answers": {"life": 7, "standstill_ms": 28.939}, "the one that asks": {"life": 7, "standstill_ms": 35.641}}}
+virtax is back after 13.6 s; the machines are ['running', 'running']
+{"round": 7, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 4.74, "machines": {"the one that answers": {"life": 8, "standstill_ms": 28.329}, "the one that asks": {"life": 8, "standstill_ms": 39.309}}}
+virtax is back after 18.7 s; the machines are ['running', 'running']
+{"round": 8, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 2.799, "machines": {"the one that answers": {"life": 9, "standstill_ms": 35.15}, "the one that asks": {"life": 9, "standstill_ms": 33.144}}}
+virtax is back after 24.8 s; the machines are ['running', 'running']
+{"round": 9, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 1.415, "machines": {"the one that answers": {"life": 10, "standstill_ms": 29.135}, "the one that asks": {"life": 10, "standstill_ms": 42.063}}}
+virtax is back after 32.9 s; the machines are ['running', 'running']
+{"round": 10, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 3.649, "machines": {"the one that answers": {"life": 11, "standstill_ms": 32.377}, "the one that asks": {"life": 11, "standstill_ms": 34.779}}}
+virtax is back after 46.0 s; the machines are ['running', 'running']
+{
+ "at": "2027-01-01T08:07:54Z",
+ "kernel": "7.0.0-1024-azure",
+ "checks": {
+  "every round killed the worker and the storage server (one program), the control node, and both machines' monitors and keepers": true,
+  "both machines went on each time": true,
+  "virtax came back each time, had both machines running and reached into them": true,
+  "the one TCP connection held, no answer lost, repeated or out of order": true,
+  "the same boot": true,
+  "the count in its memory is right": true,
+  "every block of its disk read back as written": true
+ },
+ "asked": 90059,
+ "broken": null,
+ "slowest_ms": 84.82,
+ "disk": {
+  "writes": 15985,
+  "reads": 15985,
+  "wrong": 0,
+  "errors": []
+ },
+ "standstill_ms": [
+  28.005,
+  28.039,
+  28.329,
+  28.939,
+  29.135,
+  29.422,
+  32.377,
+  32.934,
+  33.144,
+  33.759,
+  34.779,
+  35.15,
+  35.296,
+  35.641,
+  36.464,
+  39.309,
+  42.063,
+  43.87,
+  46.377,
+  48.76
+ ]
+}
+ok   every round killed the worker and the storage server (one program), the control node, and both machines' monitors and keepers
+ok   both machines went on each time
+ok   virtax came back each time, had both machines running and reached into them
+ok   the one TCP connection held, no answer lost, repeated or out of order
+ok   the same boot
+ok   the count in its memory is right
+ok   every block of its disk read back as written

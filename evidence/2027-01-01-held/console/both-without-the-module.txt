@@ -1,0 +1,18 @@
+machine mch_2db5a7823c48fd98a06d at 10.64.0.2, monitor 6959, lives {'machine': 'mch_2db5a7823c48fd98a06d', 'monitor': 6959, 'keeper': 7037, 'life': 1, 'deaths': []}
+waiting for client greeting and clock samples
+the machine did not come back from kill 1, of its both
+collecting final client response
+{"kills": 1, "survived": 0, "standstill_ms": null, "waited_ms": null, "disk_ms": null}
+412 questions, the slowest took 0 ms; None steps counted; {'writes': None, 'reads': None, 'wrong': None, 'errors': None}; its phase is stopped; broken: after 21.2 s: timed out
+ ok  a later life has no more descriptors than an earlier one
+FAIL every kill was survived
+ ok  no other user may write the file that says its lives
+ ok  no monitor hung
+FAIL the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+ ok  its disk went on after the last kill
+FAIL the same boot
+FAIL the count in its memory is right
+FAIL every block of its disk read back as written
+##[error]Process completed with exit code 1.

@@ -33,15 +33,17 @@
 
 On a second [Virtax](https://virtax.dev) machine I retried payment 9 for 153 cents. The first machine marked it as a duplicate and showed one receipt. I tested retries on both sides of commit, with sudden crashes and planned replacements. **Four missing replies, four payments, no second debit.** [Read the experiment and replay the ledger](docs/author-report.md).
 
-Nine Lives replaces a running VM’s monitor on the same server. A keeper holds its memory and open descriptors while a compatible monitor takes over. The guest can keep its boot, connections and running work. The application still needs durable payment IDs for retries. The standard build requires a surviving host, keeper and backing services.
+Nine Lives replaces a running VM’s monitor on the same server. A keeper holds its memory and open descriptors while a compatible monitor takes over. The guest can keep its boot, connections and running work. The application still needs durable payment IDs for retries. It needs the host, and either a surviving keeper or [the kernel module](#when-nobody-is-left).
 
-**What if the keeper dies too?** In an [experimental two-keeper build](evidence/2027-01-01-resilience), I froze the monitor so it could not replace a dead keeper. Killing either keeper and then the monitor preserved the guest in **100 of 100 trials**. Killing both keepers and the monitor stopped it. [Replay the results and the heavy-load tests](evidence/2027-01-01-resilience/README.md#audit-the-runs).
+**What if the keeper dies too?** In an [experimental two-keeper build](evidence/2027-01-01-resilience), I froze the monitor so it could not replace a dead keeper. Killing either keeper and then the monitor preserved the guest in **100 of 100 trials**. Without the kernel module below, killing both keepers and the monitor stopped it. [Replay the results and the heavy-load tests](evidence/2027-01-01-resilience/README.md#audit-the-runs).
 
 **What does a busy client see?** In a [two-VM KVM trial](evidence/2026-12-29-load), one TCP connection carried 5,792 timed requests through 30 crashes and 30 planned replacements while the server hashed data and completed 21,380 synced disk writes with readback. During planned replacements, the slowest request took 433 ms with demand paging and 211 ms with two experimental background workers. Even with those workers, every replacement window had a request above 100 ms. Check your application's timeout before scheduling an update.
 
+**What if every process dies at once?** Then a small kernel module of ours, [`ninelives.ko`](kernel/ninelives.c), starts a new keeper in the memory that the dead monitor left. I ended every virtax process on a server with one sweep of `cgroup.kill`, which took at most 9 ms: the worker, the storage server, the control node, the ingress, all monitors and all keepers. Ten times over, both machines went on after 28 to 49 ms, over the same TCP connection. [The runs](evidence/2027-01-01-held) · [How it works](docs/design.md#when-nobody-is-left)
+
 **[Rehearse a live update](#rehearse-a-live-update)** · [See a transfer cross the switch](docs/transactions.md) · [Roll out to one guest first](#a-new-build-of-the-monitor-with-no-draining)
 
-It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [21 more](#every-report), found by reading its code, are reported with a test and a mend each.
+It is a patch to virtax 0.1.25 of eleven commits, a small kernel module that is optional, two small tools, and the proofs on this page. On the way they found four faults in virtax itself. virtax fixed all four in 0.1.24 ([#2419](https://github.com/boxd-sh/virtax/issues/2419), [#2421](https://github.com/boxd-sh/virtax/issues/2421), [#2422](https://github.com/boxd-sh/virtax/issues/2422), [#2448](https://github.com/boxd-sh/virtax/issues/2448)). [58 more](#every-report), found by reading its code, are reported with a test and a mend each.
 
 <p align="center">
   <img src="docs/media/kill.gif" alt="Terminal recording: a client gets thousands of answers over one connection while ninelives kill ends the machine's monitor twice. The machine stands still for 17.7 and 19.1 ms, and the count of answers goes on." width="100%">
@@ -60,7 +62,7 @@ It is a patch to virtax 0.1.25 of ten commits, two small tools, and the proofs o
 | A CI worker or interactive sandbox has hours of state in memory. | [Keep the command attached](#a-command-that-goes-on) while replacing the monitor. | The same process produces the next expected output. Check the caller's timeout too. |
 | A fleet update could strand customers on a faulty candidate. | [Preview the order](#a-new-build-of-the-monitor-with-no-draining), try a canary and set pause and readiness limits. | Stop on fallback, a failed probe or an overrun. Leave the other guests alone. [Six-guest trials](evidence/2026-12-29-readiness) |
 
-Use a patched monitor from the start. A stock guest whose monitor has already died has no keeper. For a host kernel reboot, physical failure, or simultaneous loss of both processes, plan separate failover and backups. A successful handoff does not undo an application bug or protect against a compromised monitor.
+Use a patched monitor from the start. A stock guest whose monitor has already died has no keeper. [Load the module](#when-nobody-is-left) if monitor and keeper may be killed together, as by the out-of-memory killer. For a host kernel reboot or physical failure, plan separate failover and backups. A successful handoff does not undo an application bug or protect against a compromised monitor.
 
 ## For judges
 
@@ -92,18 +94,20 @@ The same command now reconciles the [two-VM ledger and both memory trials](evide
 | --- | --- | --- |
 | 1 min | [The recording above](docs/media/kill.gif), and [the same kill on stock virtax](#the-problem) | What changes |
 | 2 min | [The replay](https://nine-lives.adoranto737.workers.dev/runs) | Every kill of the run and every answer around it, from the committed data |
+| 3 min | [Every virtax process killed at once](#when-nobody-is-left) | A machine whose every process is dead goes on |
 | 5 min | [docs/design.md](docs/design.md) | The keeper, the journal, and the write in the middle |
 | 2 min | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | A fault of virtax that these proofs found, with virtax's answer: confirmed, for the net and every disk, on both architectures, and fixed in 0.1.24 |
 | 5 min | [Death at 26 places](#death-at-each-of-26-places) | Why "at any instruction" is more than luck |
-| 5 min | [patches/](patches) | Ten commits, each with one purpose |
+| 5 min | [patches/](patches) | Eleven commits, each with one purpose |
 | 10 min | [`./try`](#try-it) on an empty server | Three monitor kills during SQLite commits |
-| Any time | [docs/found.md](docs/found.md) | Four faults of virtax that the proofs met and virtax fixed, and 21 more, with the lines and the runs |
+| Any time | [docs/found.md](docs/found.md) | Four faults of virtax that the proofs met and virtax fixed, and the rest, with the lines and the runs |
 
-**What it does with virtax.** It changes the monitor itself: 39 files, 4,120 lines added and 98 taken away. The new monitor builds the machine with virtax's own `prepare` and `restore`, the code that moves machines between servers. The worker, the storage server, the control plane and the kernel module are as virtax ships them.
+**What it does with virtax.** It changes the monitor itself: 40 files, 4,525 lines added and 98 taken away. The new monitor builds the machine with virtax's own `prepare` and `restore`, the code that moves machines between servers. The worker, the storage server, the control plane and virtax's kernel module are as virtax ships them. Our own module is beside them, and only if you load it.
 
 **What was hard.**
 
 - KVM answers only the address space that made a machine, so passing descriptors to another process does not help. The keeper has to share the monitor's memory and still outlive it.
+- When the last process of that memory is dead, no process can have it again: `clone` shares only the caller's own. So the kernel itself has to keep the memory and make a process in it.
 - The monitor can die at any instruction, with any lock held. So nothing on the way back may take a lock or use the C library's allocator.
 - A processor may have stopped at a write to a device. Whether the device had it must be known, or the write is lost or made twice.
 - The new monitor can be killed too, in the middle of its work or right after it.
@@ -126,6 +130,7 @@ The same kill on virtax's own monitor. The next answer never comes, and the mach
 | Memory and running processes | Lost | Kept |
 | Open TCP connections | Lost | Kept |
 | A command that runs in the machine | Lost | Kept, and with [`tools/exec`](#a-command-that-goes-on) its input and output too |
+| The monitor and everything that guards it are killed at once | The machine is gone | With [the module](#when-nobody-is-left), the machine goes on |
 | The storage server dies in the same instant | The machine is gone | The machine goes on, and its disk when the server is back |
 | A new build of the monitor | Move each machine away, or restart it | `ninelives renew`, in place |
 | A new build that is broken | | The build before it goes on with the machine, and the update stops there |
@@ -143,7 +148,7 @@ All of this is from [one run](https://github.com/LSUDOKO/nine-lives/actions/runs
 | Each new monitor within 3 ms of having the machine | **1,000 of 1,000** | **17.1 ms** | 40.2 ms | 49.2 ms | 61.5 ms | 131.7 ms | 139.7 ms |
 | The monitor, by the signal of a fault: SIGSEGV, SIGBUS, SIGILL or SIGABRT | **1,000 of 1,000** | **17.3 ms** | 79.6 ms | 361.7 ms | 32.6 ms | 119.0 ms | 373.9 ms |
 | *virtax's own monitor, for comparison* | 0 of 1 | | | | | | |
-| *Monitor and keeper in the same instant* | 0 of 1 | | | | | | |
+| *Monitor and keeper in the same instant, without [the module](#when-nobody-is-left)* | 0 of 1 | | | | | | |
 
 <p align="center">
   <img src="docs/media/chart-kills.png" alt="Four scatter charts of 1,000 deaths each, with the standstill of each. The medians are 14.4 ms, 18.6 ms, 17.1 ms and 17.3 ms." width="100%">
@@ -183,6 +188,29 @@ What the four machines did meanwhile, and what they lost:
   <img src="docs/media/film-thousand.gif" alt="From the film: a bar for each of 1,000 kills, and the words 1,000 of 1,000" width="720">
   <br><sub>1,000 kills in the project's film, which is of v0.2.0: a bar for each, drawn from <a href="evidence/2026-12-27-crashes">that run's data</a>.</sub>
 </p>
+
+### When nobody is left
+
+One kill may take the monitor and its keeper together: that of their control group, or the kernel's own when the host is short of memory. With [`kernel/ninelives.c`](kernel/ninelives.c) loaded, the machine goes on all the same. The module holds the memory and the descriptors that the last process leaves, and has the kernel make the next keeper in them. [How it works](docs/design.md#when-nobody-is-left).
+
+```sh
+sudo ./ninelives hold                 # Builds it for the kernel that runs, and loads it. undo takes it away.
+```
+
+[One run](https://github.com/LSUDOKO/nine-lives/actions/runs/53109849305) of 1 January 2027. Each row is one machine that lived through all of its deaths:
+
+| What was killed | Survived | Standstill: half within | Longest | Client's wait: half within | Longest |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Monitor and keeper, one right after the other | **100 of 100** | 19.2 ms | 127.4 ms | 35.8 ms | 139.1 ms |
+| Both by the kernel in one step (`cgroup.kill`) | **100 of 100** | 13.4 ms | 22.4 ms | 24.1 ms | 41.6 ms |
+| Both by the kernel's out-of-memory killer, set off by hand | **40 of 40** | 31.4 ms | 46.5 ms | 58.6 ms | 100.4 ms |
+| The monitor, then the keeper at its work, and at times the next monitor or keeper too | **100 of 100** | 19.4 ms | 125.0 ms | 39.4 ms | 139.8 ms |
+| One of four at random, as above | **100 of 100** | 16.0 ms | 76.0 ms | 43.1 ms | 137.8 ms |
+| *Monitor and keeper, without the module* | 0 of 1 | | | | |
+
+[`prove/everything`](prove/everything) goes further: it ends every process that virtax has on the server, two machines' monitors and keepers with the rest. In 10 of 10 rounds both machines went on, after 28.0 to 48.8 ms. virtax itself was back after 5 to 46 s, for systemd waits longer before each start. Meanwhile one machine had asked the other 90,059 questions over one TCP connection, the slowest answer took 84.8 ms, and none was lost. The boot was the same, and each of 15,985 disk writes read back right.
+
+What it asks of you: the kernel's headers on the server, a build for each new kernel, and no Secure Boot, or a key of your own to sign it with. It is newer than the rest of this page and has had far fewer kills. [Runs, and the ones that failed](evidence/2027-01-01-held).
 
 ## Try it
 
@@ -238,7 +266,8 @@ sudo ./ninelives undo                 # Puts virtax's own monitor back.
 | `ninelives kill MACHINE` | Ends its monitor with SIGKILL, and says what came of it. Refuses if the machine has no keeper |
 | `ninelives install FILE` | Puts a patched `virtax-vmm` in the place of the one that is there. It refuses one that is for another release of virtax than the server runs, unless you say `--anyway` |
 | `ninelives renew [MACHINE...]` | Has machines go on under the build that is installed now, one after the other |
-| `ninelives undo` | Puts virtax's own `virtax-vmm` back |
+| `ninelives hold` | Builds and loads [the kernel module](#when-nobody-is-left). Machines that start or are renewed from then on also outlive one kill of monitor and keeper |
+| `ninelives undo` | Puts virtax's own `virtax-vmm` back, and takes the module away |
 
 `MACHINE` is an id or the beginning of one. `status` and `history` print JSON with `--json`.
 
@@ -388,6 +417,8 @@ The third is for a machine that has found a write which crashes its monitor. It 
 | [`prove/points`](prove/points) | Has the monitor die at each of 26 named places, in four ways | 237 deaths survived, nothing made twice or lost |
 | [`prove/kills --cpus 4 --memory 4G --fill 1536`](prove/kills) | Kills the monitor of a bigger machine, with memory written before and read back after | 1,000 of 1,000 survived, the memory as it was |
 | [`prove/kills --target storage`](prove/kills) | Kills the monitor and the storage server at once, with writes of the disk in flight | 60 of 60 survived, no block lost |
+| [`prove/kills`](prove/kills) with [the module](#when-nobody-is-left) | Kills monitor and keeper together, in five ways | 440 of 440 survived |
+| [`prove/everything`](prove/everything) | Ends every process of virtax on the server at once, under two machines | Both went on, 10 of 10 times |
 | [`prove/stream`](prove/stream) | Types to a command in the machine through 50 deaths | Every byte right, both ways |
 | [`prove/shapes`](prove/shapes) | Kills after, and in the middle of, what is done to a machine | 15 of 15 |
 | [`prove/renew`](prove/renew) | Puts a new build under machines that work, then a broken one | All went on; the broken build was given up at the first |
@@ -520,7 +551,7 @@ These are all nine CI runs that finished with the patches of v0.2.0, each with f
 
 ### Every report
 
-As of 28 December 2026: 25 reports. virtax has fixed four, confirmed six more and is mending those for its next release. The last 15 are new. [All of them on GitHub](https://github.com/boxd-sh/virtax/issues?q=is%3Aissue+author%3ALSUDOKO).
+As of 1 January 2027: 62 reports. virtax has closed 56 of them as completed, and six are open. The table has the first 25 as they stood on 28 December; [`upstream/`](upstream) has the text and the tests of the later ones. [All of them on GitHub](https://github.com/boxd-sh/virtax/issues?q=is%3Aissue+author%3ALSUDOKO).
 
 | Report | Fault | State |
 | --- | --- | --- |
@@ -650,6 +681,8 @@ The committed runs hold 19,619 deaths on the patched monitor, from the first bui
 | [places](evidence/2026-12-27-places) | **A machine was lost at a panic right after it had changed hands.** A review of the code found that a machine's state could be taken while its disk was still to come | A monitor that fails there ends, and the next one takes over. No state is taken without the disk |
 | [crashes](evidence/2026-12-27-crashes) | Nothing | v0.2.0 was released with it, for virtax 0.1.23 |
 | [moved](evidence/2026-12-28-moved) | Nothing. In moving to virtax 0.1.25 a test showed that an interrupt raised on a masked vector as its monitor died would now be lost: our own mend of #2419 had covered that by raising one too many, and virtax's mend is exact | Patch 0010. The results on this page |
+| [held](evidence/2027-01-01-held) | **A machine was lost at the third kill of the run that kills the keeper at its work.** The proof had killed nine monitors in a row within 250 ms each, the bound under [Limits](#limits). Killed for want of memory, the machines went on, but systemd stops a service of which a process is killed so, and with the worker gone the proof could ask nothing more | The proof kills the keeper and not one young monitor after the other. Killed for want of memory, monitor and keeper are in a control group of their own |
+| [upgrade](https://github.com/LSUDOKO/nine-lives/actions/runs/53109849305) | The upgrade from v0.2.0 was refused before it began: virtax's connection into the first machine had timed out, still under the old monitor. The cause is not known. It passed in the run before with the same tools | Nothing yet |
 | [main, first try](https://github.com/LSUDOKO/nine-lives/actions/runs/52099097519/attempts/1) | **The job that kills the storage server with the monitor never ended.** Its runner stopped answering during the proof and left no log, so the cause is not known: it may be GitHub's, or the kills may have hung the host. The same job ran again and passed in four minutes, as it had in the five runs before it | The commands of that proof have a limit now, and so has its step, so that a proof that hangs fails and leaves its logs |
 
 [evidence/README.md](evidence/README.md) tells of all of them.
@@ -658,8 +691,7 @@ The committed runs hold 19,619 deaths on the patched monitor, from the first bui
 
 What ends a machine still:
 
-- **Monitor and keeper killed in the same instant.** `prove/kills --target both` shows it.
-- **The kernel's out-of-memory killer**, which kills all that share a memory.
+- **Monitor and keeper killed in the same instant, without [the kernel module](#when-nobody-is-left).** So also the kernel's out-of-memory killer, which kills all that share a memory.
 - **The host's kernel.** A server that crashes takes its machines with it.
 - **Nine monitors in a row that live less than 250 ms each.** Then the machine itself is what kills them.
 - **A death while the machine is being made or restarts itself.** It does not run at that moment.
@@ -730,13 +762,16 @@ tools/one-server                      # A cluster of one.
 tools/build                           # out/virtax-vmm from virtax's source and the patches.
 sudo ./ninelives install out/virtax-vmm
 sudo -E env "PATH=$PATH" python3 prove/kills --kills 1000 --target mixed
+sudo ./ninelives hold                 # From here on with the kernel module.
+sudo -E env "PATH=$PATH" python3 prove/kills --kills 100 --target group
+sudo -E env "PATH=$PATH" python3 prove/everything
 sudo -E env "PATH=$PATH" python3 prove/shapes
 sudo -E env "PATH=$PATH" python3 prove/points      # With out/virtax-vmm.points installed.
 sudo -E env "PATH=$PATH" prove/stream              # With virtax's Python package.
 sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 ```
 
-`--target` takes `monitor`, `keeper`, `heir` (the new monitor at its work), `young` (within 3 ms of having the machine), `mixed` (one of those four each time), `crash`, `storage` and `both`. Each proof exits with 1 if a machine lost anything.
+`--target` takes `monitor`, `keeper`, `heir` (the new monitor at its work), `young` (within 3 ms of having the machine), `mixed` (one of those four each time), `crash`, `storage`, `both`, and with the module also `group`, `oom` and `torn`. Each proof exits with 1 if a machine lost anything.
 
 ## The website
 
@@ -757,7 +792,8 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 | Path | What is there |
 | --- | --- |
-| [`patches/`](patches) | The change to virtax, as ten commits |
+| [`patches/`](patches) | The change to virtax, as eleven commits |
+| [`kernel/`](kernel) | The optional kernel module, under GPL-2.0 |
 | [`ninelives`](ninelives) | The operator's tool |
 | [`try`](try) | The whole thing on an empty server |
 | [`tools/`](tools) | Builds the monitor from virtax's source; installs virtax on one server; `tools/exec` |
@@ -767,7 +803,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [`site/`](site), [`brand/`](brand) | The website, and the marks |
 
 <details>
-<summary><b>The ten commits</b></summary>
+<summary><b>The eleven commits</b></summary>
 <br>
 
 | Patch | Lines | What it does |
@@ -782,10 +818,13 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [0008](patches/0008-Let-a-machine-run-before-its-disks-are-joined.patch) | +348 −32 | Lets the machine run before its disks are joined |
 | [0009](patches/0009-Have-a-monitor-die-at-a-place-that-a-proof-names.patch) | +285 −1 | The 26 places and the counting device, only in the build for the proof |
 | [0010](patches/0010-Raise-a-vector-that-was-masked-as-its-monitor-died.patch) | +30 −2 | Raises again what was raised on a masked vector as the monitor died |
+| [0011](patches/0011-Have-a-machine-outlive-keeper-and-monitor-killed-at-.patch) | +418 −13 | Begins as a keeper where the kernel module made the process, and goes on with what a killed keeper left half done |
 
 </details>
 
 ## Releases
+
+Patch 0011 and the kernel module are newer than the latest release. Until the next one, `tools/build` makes that monitor.
 
 | Release | What is in it |
 | --- | --- |

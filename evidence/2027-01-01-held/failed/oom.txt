@@ -1,0 +1,22 @@
+machine mch_293eac026b28453e7d3b at 10.64.0.2, monitor 7735, lives {'machine': 'mch_293eac026b28453e7d3b', 'monitor': 7735, 'keeper': 7825, 'life': 1, 'deaths': []}
+waiting for client greeting and clock samples
+error: the machine's worker, or init in the machine, does not answer
+  machine: mch_00b42f68053ef886c5b0
+collecting final client response
+error: the machine's worker, or init in the machine, does not answer
+  machine: mch_00b42f68053ef886c5b0
+Traceback (most recent call last):
+  File "/home/runner/work/nine-lives/nine-lives/prove/kills", line 308, in <module>
+    main()
+    ~~~~^^
+  File "/home/runner/work/nine-lives/nine-lives/prove/kills", line 241, in main
+    vx("machine", "exec", asks, "--", "touch", "/tmp/enough")
+    ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/nine-lives/nine-lives/prove/lab.py", line 10, in vx
+    return subprocess.run(["vx", *words], check=True, text=True, stdout=subprocess.PIPE, timeout=300, **more).stdout
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['vx', 'machine', 'exec', 'mch_00b42f68053ef886c5b0', '--', 'touch', '/tmp/enough']' returned non-zero exit status 125.
+##[error]Process completed with exit code 1.

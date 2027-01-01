@@ -1,0 +1,64 @@
+{"round": 1, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 0.768, "machines": {"the one that answers": {"life": 2, "standstill_ms": 19.583}, "the one that asks": {"life": 2, "standstill_ms": 19.322}}}
+{"round": 2, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 0.868, "machines": {"the one that answers": {"life": 3, "standstill_ms": 32.907}, "the one that asks": {"life": 3, "standstill_ms": 17.085}}}
+{"round": 3, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 0.638, "machines": {"the one that answers": {"life": 4, "standstill_ms": 26.488}, "the one that asks": {"life": 4, "standstill_ms": 19.046}}}
+{"round": 4, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 2.585, "machines": {"the one that answers": {"life": 5, "standstill_ms": 22.702}, "the one that asks": {"life": 5, "standstill_ms": 19.977}}}
+{"round": 5, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 1.255, "machines": {"the one that answers": {"life": 6, "standstill_ms": 21.593}, "the one that asks": {"life": 6, "standstill_ms": 23.866}}}
+{"round": 6, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 0.63, "machines": {"the one that answers": {"life": 7, "standstill_ms": 25.876}, "the one that asks": {"life": 7, "standstill_ms": 21.909}}}
+{"round": 7, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 0.657, "machines": {"the one that answers": {"life": 8, "standstill_ms": 20.815}, "the one that asks": {"life": 8, "standstill_ms": 20.599}}}
+{"round": 8, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 1.409, "machines": {"the one that answers": {"life": 9, "standstill_ms": 24.352}, "the one that asks": {"life": 9, "standstill_ms": 24.149}}}
+{"round": 9, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm"], "took_ms": 0.372, "machines": {"the one that answers": {"life": 10, "standstill_ms": 17.781}, "the one that asks": {"life": 10, "standstill_ms": 18.218}}}
+{"round": 10, "killed": ["virtax-console", "virtax-control", "virtax-ingress", "virtax-keeper", "virtax-keeper", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-vmm", "virtax-worker", "virtax-worker"], "took_ms": 0.984, "machines": {"the one that answers": {"life": 11, "standstill_ms": 21.667}, "the one that asks": {"life": 11, "standstill_ms": 21.705}}}
+[895 times:] error: the machine's worker, or init in the machine, does not answer
+  machine: mch_b348b7ba2168eef47e60
+{
+ "at": "2027-01-01T07:55:48Z",
+ "kernel": "7.0.0-1021-aws",
+ "checks": {
+  "every round killed the worker, the storage server, the control node, and both machines' monitors and keepers": false,
+  "both machines went on each time": true,
+  "virtax had the machine running each time": true,
+  "the one TCP connection held, no answer lost, repeated or out of order": true,
+  "the same boot": false,
+  "the count in its memory is right": false,
+  "every block of its disk read back as written": false
+ },
+ "asked": null,
+ "broken": null,
+ "slowest_ms": null,
+ "disk": {
+  "writes": null,
+  "reads": null,
+  "wrong": null,
+  "errors": null
+ },
+ "standstill_ms": [
+  17.085,
+  17.781,
+  18.218,
+  19.046,
+  19.322,
+  19.583,
+  19.977,
+  20.599,
+  20.815,
+  21.593,
+  21.667,
+  21.705,
+  21.909,
+  22.702,
+  23.866,
+  24.149,
+  24.352,
+  25.876,
+  26.488,
+  32.907
+ ]
+}
+FAIL every round killed the worker, the storage server, the control node, and both machines' monitors and keepers
+ok   both machines went on each time
+ok   virtax had the machine running each time
+ok   the one TCP connection held, no answer lost, repeated or out of order
+FAIL the same boot
+FAIL the count in its memory is right
+FAIL every block of its disk read back as written
+##[error]Process completed with exit code 1.
