@@ -36,3 +36,9 @@ Recorded on Virtax 0.1.25 at [6653966](https://github.com/LSUDOKO/nine-lives/tre
 ## Would a second database agree?
 
 The [PostgreSQL experiment](continuity.md#postgresql-17) kept three transactions open at each of five monitor changes. After promotion I checked the receipts against the original client acknowledgements, retried the last transfer with both the same and a different amount, then made another transfer. The promoted database held six receipts and all ten writes from the other sessions. The whole balance was still there. The replica had shared the primary's worker, so I tested [archive recovery on a second runner](continuity.md#sqlite-on-another-runner) separately.
+
+## What if the original server cannot answer at all?
+
+I kept a second database live on another KVM runner and cut the primary's Virtax processes after a commit but before the response. The client received that answer and continued. Both trials lost the fifth reply, and both client histories agreed with every committed prefix. The slow part was waiting for the missing message through the CI artifact service. The [records](failover.md) distinguish that experiment from a four-guest TCP test and a separate read-only latency test.
+
+The price of the read result is another fully loaded service. The interrupted stream missed 4,895 deadlines. The first valid answer from either copy missed none. I would use this for redundant reads where both copies can independently answer correctly. Writes require an ordering and durability protocol.

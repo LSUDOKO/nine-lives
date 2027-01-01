@@ -134,6 +134,8 @@ The same kill on virtax's own monitor. The next answer never comes, and the mach
 
 ## Results
 
+**Can a client continue when a server stops answering?** In two experiments a second KVM runner answered the missing transaction automatically after the first lost its Virtax processes. Takeover took 27–28 seconds through the lab transport. In a separate four-guest trial a binary TCP client received all 300 replies over one connection. For read-only traffic, racing two loaded copies kept all 16,271 scheduled reads below 100 ms across 240 handoffs. [See the raw timings, failure cases and limits of each setup](docs/failover.md).
+
 **What happens to an acknowledged payment?** A synchronous PostgreSQL standby retained all five transfers and ten concurrent inserts after the primary stopped. A separate test restored a SQLite queue on another KVM runner from an uploaded archive. [Read the records, replay them offline or try the single-disk point command](docs/continuity.md). In-place recovery still requires the host kernel to survive.
 
 > **Read the times as those of this server.** The runs of this section are on GitHub's runners: KVM is nested and the server is shared. The same on [a real server](#on-a-real-server) is below.
