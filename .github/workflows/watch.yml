@@ -7,6 +7,10 @@ permissions:
   contents: read
 jobs:
   session:
+    strategy:
+      fail-fast: false
+      matrix:
+        minority: ["yes", "no"]
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -15,7 +19,7 @@ jobs:
           test -c /dev/kvm
           tools/one-server 0.1.30
           . ~/virtax/env
-          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 -m experiments.watch_trial
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" "MINORITY=${{ matrix.minority }}" python3 -m experiments.watch_trial
       - if: always()
         uses: actions/upload-artifact@v6
-        with: { name: watch, path: watch.json }
+        with: { name: "watch-${{ matrix.minority }}", path: watch.json }
