@@ -60,6 +60,8 @@ Use a patched monitor from the start. A stock guest whose monitor has already di
 
 ## For judges
 
+**What if the payment reply disappears?** The [retry test](docs/transactions.md#what-if-the-customer-never-receives-confirmation) disconnects before and after commit, changes the monitor and checks whether retrying the same ID moves money twice.
+
 **A SQLite transfer started under one monitor and finished under another.** In [the two-VM run](evidence/2026-12-29-transfers/transactions.json), a client held one TCP connection through three monitor kills and two live switches. Five transfers committed and one rolled back. The accounts finished with 9,677 and 323 cents, exactly the original 10,000. [Experiment and controls](docs/transactions.md) · [Guest code](prove/guest/ledger.py) · [Host orchestration](prove/transactions)
 
 **The pause is only part of the cost.** In [two runs of 20 pairs](evidence/2026-12-29-transfers), reading one byte per page across 128 MiB took a median of 439 ms and 249 ms respectively on the first pass after recovery. The immediate repeat took under 1 ms in the median on both runs. Test the application's working set before rolling out a new build to the fleet.
