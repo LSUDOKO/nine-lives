@@ -54,7 +54,7 @@ Each surviving guest advanced exactly one life per injection. The counter client
 
 The [corrected workflow](https://github.com/LSUDOKO/nine-lives/actions/runs/53108978486) again recorded 560 positive trials, two stopped controls and 237 reached injections at 26 sites, this time in 237 attempts. A young replacement produced a 180.21 ms client wait. The largest standstill was 136.093 ms during an ordinary monitor kill.
 
-[The first renewal job](https://github.com/LSUDOKO/nine-lives/actions/runs/53108978486/job/164460735505) deliberately exercised the unhealthy canary first. Later, a different guest stood still for 19.370 ms and took 11,844,511,076 ns from the start of handoff through guest verification. The tool stopped the rollout at the 10-second readiness budget and left three guests untouched. The job exited before writing its final JSON. The delay includes the guest probe and synchronous storage checks. The logs do not establish which part caused it.
+[The first renewal job](https://github.com/LSUDOKO/nine-lives/actions/runs/53108978486/job/164460735505) deliberately exercised the unhealthy canary first. Later, a different guest stood still for 19.370 ms and took 11,844,511,076 ns from the start of handoff through guest verification. The tool stopped the rollout at the 10-second readiness budget and left the remaining rollout targets untouched ([log excerpt](readiness-failure.txt)). The job exited before writing its final JSON. The delay includes the guest probe and synchronous storage checks. The logs do not establish which part caused it.
 
 ## What crossed a version boundary?
 
