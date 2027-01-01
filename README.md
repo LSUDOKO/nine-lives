@@ -134,6 +134,8 @@ The same kill on virtax's own monitor. The next answer never comes, and the mach
 
 ## Results
 
+**Can a client keep writing through a VMM kill?** With a prewarmed Virtax Linux copy and both backend connections ready, the slowest of 900 SQLite writes across three loaded single-worker trials took **44.09 ms**. Before preconnection we saw 112.31 ms. A separate two-runner Linux experiment recovered a missing serial reply in **7.06 ms after promotion**, with **22.52 s** elapsed through the CI transport and destination receipt. [Inspect the commands, timelines and limits](docs/warm.md).
+
 **What if the primary dies before announcing a commit?** In a [three-runner KVM test](docs/quorum.md), two surviving Virtax voters recovered the missing decision. Slot 3 ran once and the shared word reached 312. In a separate two-runner test all six stale writes were rejected and retried. These experiments use a small real-mode workload. The Linux recovery path below has different guarantees.
 
 **Can a client continue when a server stops answering?** In two experiments a second KVM runner answered the missing transaction automatically after the first lost its Virtax processes. Takeover took 27–28 seconds through the lab transport. In a separate four-guest trial a binary TCP client received all 300 replies over one connection. For read-only traffic, racing two loaded copies kept all 16,271 scheduled reads below 100 ms across 240 handoffs. [See the raw timings, failure cases and limits of each setup](docs/failover.md).
