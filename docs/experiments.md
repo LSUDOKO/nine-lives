@@ -10,11 +10,13 @@ On a second [Virtax](https://virtax.dev) machine I retried payment 9 for 153 cen
 
 **A SQLite transfer started under one monitor and finished under another.** In [the two-VM run](../evidence/2026-12-29-transfers/transactions.json), a client held one TCP connection through three monitor kills and two live switches. Five transfers committed and one rolled back. The accounts finished with 9,677 and 323 cents, exactly the original 10,000. [Experiment and controls](transactions.md) · [Guest code](../prove/guest/ledger.py) · [Host orchestration](../prove/transactions)
 
+**I repeated the payment test and killed both the monitor and its only keeper.** With kernel rescue on Virtax 0.1.30, the same guest survived five paired kills and four planned replacements. The second VM verified nine receipts and balances of 9,099 and 901 cents. Without rescue, the server stopped at the first paired kill. [Replay both runs](../evidence/2027-01-01-payment-loss).
+
 Each payment needs an ID that lasts, in the application: Nine Lives keeps the machine, and does not make a retry safe by itself. [The whole test](transactions.md).
 
 ## A client with a deadline
 
-**The client deadline remains open.** On two KVM hosts with 50 scheduled requests per second, [shorter TCP timers](../evidence/2027-01-01-port30/#do-earlier-tcp-retries-help-the-application) reduced the share taking at least 100 ms from 3.15% to 2.55%. The worst reply still took 162.85 ms. [Build and replay the 0.1.30 port](../evidence/2027-01-01-port30/#reproduce).
+**The client deadline remains open.** On Virtax 0.1.30 I tested a worker that prepares memory in the order the guest will read it. Across two KVM hosts at 50 requests per second, [the repeat trial](../evidence/2027-01-01-sweep/#repeat-with-bounded-retries) cut replies taking at least 100 ms from 569/2,766 to 91/2,770. The worst reply fell from 432.452 to 182.822 ms. This requires a guest page list and remains experimental. [Earlier TCP timer tests](../evidence/2027-01-01-port30/#do-earlier-tcp-retries-help-the-application) used a different build.
 
 **What does a busy client see?** In a [two-VM KVM trial](../evidence/2026-12-29-load), one TCP connection carried 5,792 timed requests through 30 crashes and 30 planned replacements while the server hashed data and completed 21,380 synced disk writes with readback. During planned replacements, the slowest request took 433 ms with demand paging and 211 ms with two experimental background workers. Even with those workers, every replacement window had a request above 100 ms. Check your application's timeout before scheduling an update.
 

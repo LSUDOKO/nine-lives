@@ -43,13 +43,18 @@ proof() { # NAME MINUTES PROOF ARGUMENT...
     sleep 5
 }
 
+# As much as the server has room for: 48 processors and 192 GiB give 200 machines, and one with 16 processors and 62 GiB.
+gib=$(free -g | awk 'NR == 2 { print $2 }')
+many=$((gib * 8 / 5 < 200 ? gib * 8 / 5 : 200))
+large=(--cpus $(($(nproc) / 3)) --memory $((gib / 3))G --fill $((gib * 1024 / 12)))
+
 proof everything 15 everything
 proof monitor 20 kills --kills 1000
 proof torn 30 kills --kills 1000 --target torn --every 0.6
-proof many 20 many --machines 200 --rounds 10
-proof many-everything 25 many --machines 200 --rounds 5 --all-of-virtax
+proof many 20 many --machines "$many" --rounds 10
+proof many-everything 25 many --machines "$many" --rounds 5 --all-of-virtax
 proof group 20 kills --kills 1000 --target group
-proof large 20 kills --kills 100 --cpus 16 --memory 64G --fill 16384
+proof large 20 kills --kills 100 "${large[@]}"
 proof crash 15 kills --kills 500 --target crash
 proof young 15 kills --kills 500 --target young
 proof cost 10 cost out/virtax-vmm
