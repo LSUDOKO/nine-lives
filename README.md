@@ -509,7 +509,7 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 
 ## What it costs
 
-A machine that nobody kills pays 0.2 MiB more memory for its monitor, in every run. In speed no steady cost shows, but the runs are noisy. A new machine is ready a little later. This is v0.4.0 on virtax 0.1.30, in ten CI runs of 1 January 2027, each with four machines of either kind in turns:
+A machine that nobody kills pays 0.2 MiB more memory for its monitor, in every run. In speed no steady cost shows, but the runs are noisy. A new machine is ready a little later. These are ten CI runs of 1 January 2027 on virtax 0.1.30, seven with the patches of v0.4.0 and three with those of some hours before, each with four machines of either kind in turns:
 
 | Over ten runs | Mean difference | 95% interval of the mean | Lowest | Highest |
 | --- | ---: | ---: | ---: | ---: |
