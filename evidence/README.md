@@ -1,5 +1,5 @@
 # What the runs showed
-[One new monitor at a time: 3,400 rounds of kills that tear the recovery](2027-01-01-one-at-a-time) · [The two failures before it](2027-01-01-torn-timeout)
+[One new monitor at a time: 12,400 rounds of kills that tear the recovery](2027-01-01-one-at-a-time) · [The two failures before it](2027-01-01-torn-timeout)
 
 [Every process killed at once, with the kernel module](2027-01-01-held) · [A run that a jumping clock failed](2027-01-01-clocks) · [Machines that went on outside their control group](2027-01-01-outside)
 [Fixed-rate request backlog during kills and renewals](2026-12-31-arrivals)
