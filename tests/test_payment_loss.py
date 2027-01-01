@@ -39,3 +39,19 @@ class PaymentLoss(unittest.TestCase):
         self.record["result"]["retries"][-1]["balances"] = [9098, 902]
         with self.assertRaises(ValueError):
             verify(self.record)
+
+    def test_missing_control_is_never_a_pass(self):
+        from experiments.replay_payments import audit
+
+        stop = dict(number=2, action="kill", phase="rollback", previous=50,
+                    keeper=51, members=[50, 51], exits=2, stopped=True)
+        control = dict(mode="control", expected_loss=True, passed=False, server="s", observer="o",
+                       retry_events=[], events=[dict(number=1, action="control", phase="committed",
+                                                     life=1, monitor=50), stop])
+        self.assertEqual(audit(self.record, control)["paired_losses"], [2, 3, 4, 7, 9])
+        for change in (dict(stopped=False), dict(exits=1), dict(members=[51]), dict(previous=72)):
+            bad = dict(control, events=[control["events"][0], dict(stop, **change)])
+            with self.assertRaises(ValueError):
+                audit(self.record, bad)
+        with self.assertRaises(ValueError):
+            audit(self.record, dict(control, events=[]))
