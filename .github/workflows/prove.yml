@@ -94,6 +94,9 @@ jobs:
           sudo journalctl -b --no-pager -u 'virtax*' > logs/worker.log 2> /dev/null || true
           sudo dmesg > logs/dmesg.log; sudo find logs -type s -delete; sudo chmod -R a+rX logs
           ls -la /run/virtax/vmm; sudo tail -n 40 /run/virtax/vmm/*.log
+      - if: always() && matrix.held
+        # The record itself, for whoever can read a log but not fetch an artifact.
+        run: test -s kills.json && echo "RECORD $(sudo gzip -9nc kills.json | base64 -w 0)"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "kills-${{ matrix.held || matrix.monitor }}-${{ matrix.target }}${{ matrix.size && '-big' }}", path: "kills.json\nkills.jsonl\nlogs" }
@@ -117,6 +120,9 @@ jobs:
         run: |
           sudo tail -n 60 /run/virtax/vmm/*.log; sudo dmesg | grep -E 'ninelives|BUG|WARN|Oops' | tail -60
           sudo journalctl -b --no-pager -u 'virtax*' | tail -150
+      - if: always()
+        # The record itself, for whoever can read a log but not fetch an artifact.
+        run: test -s everything.json && echo "RECORD $(sudo gzip -9nc everything.json | base64 -w 0)"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: everything, path: everything.json }
