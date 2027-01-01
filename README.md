@@ -452,7 +452,7 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 | What | Tests | Run by |
 | --- | --- | --- |
 | The patched monitor | 331 pass in CI. 112 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 29: 27 run in CI, and two, for an interrupt masked as its monitor died and for a disk that is still to come, are run by hand | `tools/build test` |
-| `ninelives`, the tool | 15 pass | `python3 tests/test_ninelives.py` |
+| `ninelives`, the tool | 28 pass | `python3 tests/test_ninelives.py` |
 | The website and its data | 37 pass | `cd site && bun run check` |
 
 <details>
