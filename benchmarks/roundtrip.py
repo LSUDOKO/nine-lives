@@ -34,8 +34,10 @@ def plan(heavy=False, hints=False):
         modes = ("hinted", "stage2", "stage4")
     if hints == "order":
         modes = ("duo", "stage2", "ordered")
-    if hints in ("service", "stripes"):
+    if hints in ("service", "stripes", "transport"):
         modes = ("default", "nodelay", "isolated") if hints == "service" else ("nodelay", "split2", "split4")
+    if hints == "transport":
+        modes = ("tcp-stock", "tcp-40", "tcp-20")
     rng = random.Random(52)
     return [(action, mode) for _ in range(10) for action in rng.sample(["renew", "kill"], 2)
             for mode in rng.sample(modes, 3)]
@@ -77,10 +79,16 @@ def verify(report):
             raise ValueError(f"invalid coverage {i}")
         if mode in ("hinted", "early", "duo", "stage2", "stage4", "ordered") and count != 128 << 20:
             raise ValueError("incomplete hinted mapping")
-        if hints in ("service", "stripes"):
+        if hints in ("service", "stripes", "transport"):
             if not fixed or count != 128 << 20:
                 raise ValueError("service trial needs fixed rate and identical coverage")
             check_service(row)
+            if hints == "transport":
+                original = rows[0]["default_us"]
+                expected = {"tcp-stock": original, "tcp-40": [40000, 8000], "tcp-20": [20000, 8000]}
+                if (len(original) != 2 or any(type(n) is not int or n <= 0 for n in original)
+                        or row["default_us"] != original or row["timers_us"] != expected[mode]):
+                    raise ValueError("wrong socket timer settings")
         if hints in ("stage", "order"):
             if not fixed:
                 raise ValueError("staging requires fixed arrivals")
@@ -186,7 +194,7 @@ def live(heavy=False, hints=False, fixed=False):
         if heavy:
             source = Path(temp) / "loaded.py"
             prefix = PROGRAM.with_name("hot26.py").read_text() if hints else ""
-            if hints in ("service", "stripes"):
+            if hints in ("service", "stripes", "transport"):
                 prefix += "\nSERVICE_PROFILE = True\n"
             if hints == "stripes":
                 import base64
@@ -220,7 +228,7 @@ def live(heavy=False, hints=False, fixed=False):
     tool = ROOT / "ninelives"
     build = 0
     options = ["fixed"] if fixed else []
-    if hints in ("service", "stripes"):
+    if hints in ("service", "stripes", "transport"):
         options.append(json.dumps([mode for _, mode in plan(heavy, hints)]))
     with subprocess.Popen(["vx", "machine", "exec", observer, "--", "python3", "-c",
                            PROGRAM.read_text(), address, str(len(plan(heavy, hints))), *options], text=True,
@@ -235,7 +243,7 @@ def live(heavy=False, hints=False, fixed=False):
                 if action == "renew":
                     build ^= 1
                     subprocess.run([tool, "install", files[build]], check=True, timeout=30)
-                mapping = "duo" if hints in ("service", "stripes") else mode
+                mapping = "duo" if hints in ("service", "stripes", "transport") else mode
                 if mapping in ("hinted", "early", "duo", "stage2", "stage4", "ordered"):
                     marker = base_marker.with_suffix("." + mapping)
                     with marker.open("xb") as dst:
@@ -289,14 +297,15 @@ if __name__ == "__main__":
     parser.add_argument("--order", action="store_true")
     profile = parser.add_mutually_exclusive_group()
     profile.add_argument("--service", action="store_true")
+    profile.add_argument("--transport", action="store_true")
     profile.add_argument("--stripes", action="store_true")
     args = parser.parse_args()
-    if (args.service or args.stripes) and (not args.live or not args.heavy or not args.fixed_rate or args.stage or args.order or args.hints or args.schedule):
+    if (args.service or args.stripes or args.transport) and (not args.live or not args.heavy or not args.fixed_rate or args.stage or args.order or args.hints or args.schedule):
         parser.error("--service requires --live --heavy --fixed-rate without other policies")
     if (args.stage or args.order) and (args.stage == args.order or not args.live or not args.heavy or not args.fixed_rate or args.hints or args.schedule):
         parser.error("--stage or --order requires --live --heavy --fixed-rate without other hint policies")
     hints = "order" if args.order else "stage" if args.stage else "schedule" if args.schedule else args.hints
-    data = live(args.heavy, "stripes" if args.stripes else "service" if args.service else hints, args.fixed_rate) if args.live else json.loads(args.verify.read_text())
+    data = live(args.heavy, "transport" if args.transport else "stripes" if args.stripes else "service" if args.service else hints, args.fixed_rate) if args.live else json.loads(args.verify.read_text())
     print(json.dumps(verify(data), indent=2))
     if data.get("hints") in ("stage", "order") and any(row["host_failed"] for row in data["rows"]):
         raise SystemExit("host advice failed on some ranges, inspect fallback counters")

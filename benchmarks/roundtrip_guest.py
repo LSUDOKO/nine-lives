@@ -11,7 +11,7 @@ from pathlib import Path
 
 def service_mode(conn, mode, workers):
     """Configure the lab service between windows, before any timed requests."""
-    if mode not in ("default", "nodelay", "isolated", "split2", "split4"):
+    if mode not in ("default", "nodelay", "isolated", "split2", "split4", "tcp-stock", "tcp-40", "tcp-20"):
         raise ValueError("bad service mode")
     if len(workers) != 3:
         raise RuntimeError("expected two CPU workers and one disk worker")
@@ -19,6 +19,22 @@ def service_mode(conn, mode, workers):
         os.sched_setaffinity(tid, {1, 2, 3} if mode == "isolated" else {0, 1, 2, 3})
     os.sched_setaffinity(0, {0} if mode == "isolated" else {0, 1, 2, 3})
     conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, int(mode != "default"))
+
+
+def timers(conn, mode, original):
+    """Linux 6.17 per-socket RTO floor and delayed ACK cap, both in us."""
+    options = (45, 46)
+    def read():
+        return tuple(conn.getsockopt(socket.IPPROTO_TCP, opt) for opt in options)
+    if original is None:
+        original = read()
+    policy = {"tcp-stock": original, "tcp-40": (40000, 8000), "tcp-20": (20000, 8000)}
+    for opt, value in zip(options, policy[mode]):
+        conn.setsockopt(socket.IPPROTO_TCP, opt, value)
+    actual = read()
+    if actual != policy[mode]:
+        raise RuntimeError(f"unexpected TCP timers {actual}")
+    return original, actual
 
 
 def retransmits(conn):
@@ -39,13 +55,18 @@ def serve(listener, mib=128):
     with conn, conn.makefile("rb") as requests:
         seq = 0
         mode = None
+        original = None
         for line in requests:
             if globals().get("SERVICE_PROFILE") and line.startswith(b"mode "):
                 if "workers" not in globals():
                     raise RuntimeError("service control requires the load generator")
                 mode = line.decode().strip().split()[1]
                 service_mode(conn, mode, workers)
-                conn.sendall(json.dumps([mode, retransmits(conn)]).encode() + b"\n")
+                ack = [mode, retransmits(conn)]
+                if mode.startswith("tcp-"):
+                    original, actual = timers(conn, mode, original)
+                    ack.append(actual)
+                conn.sendall(json.dumps(ack).encode() + b"\n")
                 continue
             seq += 1
             if mode:
@@ -131,6 +152,7 @@ def observe(host, count, fixed=False, modes=None):
             raise RuntimeError("invalid warmup")
         identity = [token, boot, pages]
         seq = 1
+        original = None
         for index in range(count):
             flag = Path(f"/tmp/recovered-{index}")
             if flag.exists():
@@ -143,13 +165,20 @@ def observe(host, count, fixed=False, modes=None):
                 trace = None
                 if modes:
                     conn.sendall(f"mode {modes[index]}\n".encode())
-                    mode, tx = json.loads(replies.readline())
+                    mode, tx, *peer = json.loads(replies.readline())
+                    if mode.startswith("tcp-"):
+                        original, actual = timers(conn, mode, original)
+                        if peer != [list(actual)]:
+                            raise RuntimeError("different endpoint timers")
                     if mode != modes[index]:
                         raise RuntimeError("server mode mismatch")
                     rx = retransmits(conn)
                     trace = []
                 row = fixed_window(conn, replies, identity, seq, flag, ready=ready, profile=trace)
                 if trace is not None:
+                    if mode.startswith("tcp-"):
+                        row["timers_us"] = actual
+                        row["default_us"] = original
                     row.update(service=trace, server_retrans_start=tx,
                                client_retrans=retransmits(conn)-rx)
                 seq = row["last"]
