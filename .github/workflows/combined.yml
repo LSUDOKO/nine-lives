@@ -1,0 +1,83 @@
+name: paired failure under load
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/combined.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          ref: 19308c97d0b710acecc371d2fcbb9dd0ee824be7
+          path: port
+          sparse-checkout: ports/0.1.30
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            .build/port30/.build/target
+            .build/port30/.build/zig
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: dual-30-${{ hashFiles('benchmarks/dual.diff') }}
+          restore-keys: port30-
+      - run: |
+          test -c /dev/kvm
+          sudo apt-get update -qq
+          sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" >/dev/null
+          cp -r port/ports/0.1.30 ports/
+          cat benchmarks/dual.diff >> ports/0.1.30/monitor.diff
+          ports/0.1.30/build
+      - uses: actions/upload-artifact@v6
+        with: { name: dual30, path: .build/port30/out/virtax-vmm, include-hidden-files: true }
+  loaded:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [drop-keeper, drop-spare, monitor, all-three]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with: { ref: fb939bb7373078df39c8d444628d95e624ed5a2f, path: baseline, sparse-checkout: prove }
+      - uses: actions/download-artifact@v6
+        with: { name: dual30, path: out }
+      - run: |
+          test -c /dev/kvm
+          cp baseline/prove/kills prove/kills
+          git apply benchmarks/dual-injection.diff
+          cp benchmarks/dual_injection.py prove/dual.py
+          chmod +x out/virtax-vmm
+          tools/one-server 0.1.30
+          sudo ./ninelives install out/virtax-vmm
+          sleep 3
+      - env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          test ! -e /dev/ninelives
+          . ~/virtax/env
+          count=50
+          if [[ "$TARGET" == all-three ]]; then count=1; fi
+          status=0
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/kills --cpus 4 --memory 4G --fill 1536 --target "$TARGET" --kills "$count" --out kills.json || status=$?
+          python3 - "$status" <<'PY'
+          import json, os, sys
+          r = json.load(open('kills.json'))
+          assert r['target'] == os.environ['TARGET'] and r['filled_mib'] == 1536
+          if r['target'] == 'all-three':
+              assert sys.argv[1] == '1' and len(r['kills']) == 1
+              assert r['kills'][0]['survived'] is False and r['phase'] == 'stopped' and r['broken']
+          else:
+              assert sys.argv[1] == '0' and all(r['checks'].values())
+              assert [e['life'] for e in r['kills']] == list(range(2, 52))
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: 'loaded-${{ matrix.target }}', path: kills.json }
