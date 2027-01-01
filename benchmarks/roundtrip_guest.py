@@ -52,6 +52,8 @@ def serve(listener, mib=128):
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     token = secrets.token_hex(16)
     conn, _ = listener.accept()
+    if globals().get("IMMEDIATE_REPLIES"):
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     with conn, conn.makefile("rb") as requests:
         seq = 0
         mode = None

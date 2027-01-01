@@ -1,0 +1,56 @@
+name: parallel preparation
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/lanes.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            .build/target
+            .build/zig
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: sweep-${{ hashFiles('benchmarks/sweep30.diff', 'patches/**') }}
+          restore-keys: build-${{ hashFiles('tools/release') }}-
+      - run: |
+          test -c /dev/kvm
+          sudo apt-get update -qq
+          sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
+          sed -i '/ am -q /a git apply ../../benchmarks/sweep30.diff && git apply ../../benchmarks/lanes.diff' tools/build
+          tools/build test
+      - uses: actions/upload-artifact@v6
+        with: { name: virtax-vmm, path: out/virtax-vmm }
+  measure:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with: { name: virtax-vmm, path: out }
+      - run: |
+          test -c /dev/kvm
+          chmod +x out/virtax-vmm
+      - run: tools/one-server
+      - run: |
+          strip -o out/virtax-vmm.new out/virtax-vmm
+          sudo ./ninelives install out/virtax-vmm
+          sleep 3
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 benchmarks/roundtrip.py --live --heavy --fixed-rate --lanes
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: "lanes-${{ matrix.trial }}", path: roundtrip.json }
