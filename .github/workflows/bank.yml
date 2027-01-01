@@ -1,0 +1,32 @@
+name: PostgreSQL continuity
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['experiments/continuity.py', '.github/workflows/bank.yml']
+permissions:
+  contents: read
+jobs:
+  bank:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          set -eo pipefail
+          test -c /dev/kvm
+          mkdir out
+          for pair in old:v0.3.0 new:v0.4.0; do
+            curl -fsSL --retry 3 --remote-name-all "https://github.com/LSUDOKO/nine-lives/releases/download/${pair#*:}/{virtax-vmm,SHA256SUMS}"
+            grep ' virtax-vmm$' SHA256SUMS | sha256sum --check
+            install -m755 virtax-vmm "out/${pair%:*}"
+          done
+          tools/one-server 0.1.30
+          sudo apt-get install -qqy "linux-headers-$(uname -r)" >/dev/null
+          sudo ./ninelives hold
+          sudo ./ninelives install --anyway out/old
+          sleep 3
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 -m experiments.continuity
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: bank, path: bank.json }
