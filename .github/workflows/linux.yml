@@ -1,4 +1,6 @@
 name: Linux memory takeover
+env:
+  ACTIVE: "yes"
 on:
   workflow_dispatch:
   pull_request:
