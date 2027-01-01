@@ -58,3 +58,9 @@ I also tested a different failure boundary on two KVM runners. The second Linux 
 ## Can writes continue while the source disappears?
 
 I gave the destination sole authority over receipts before injecting the failure. It could commit locally even while the source was unreachable. Across two KVM pairs, the slowest of 600 timed writes took 11.91 ms. I counted 276 more commits after the harness confirmed loss of the source processes. The cost is a second running copy, deterministic computation, isolated effects and a destination that must stay alive. The [records](host-loss.md) distinguish continued service from detecting a power failure.
+
+## What happens after the spare takes over?
+
+I stopped the writer after it committed payment 50 and before its reply. The survivor served the buyer, gained two virtual CPUs and supplied the point for a new replica. I forced a conversion to fail after dropping the original table inside a transaction. The rollback preserved its rows. The retry upgraded the replacement, which replayed 32 writes before joining.
+
+I then took away the older survivor at payment 175. The upgraded copy rebuilt the pair again. All 300 running totals matched on one buyer connection. The [repair timeline](regrow.md) shows the price of restoring redundancy while serving requests. The longest wait was almost a second.
