@@ -27,8 +27,16 @@ if ! [ -x out/virtax-vmm ]; then
 fi
 if [ -e ~/virtax/env ]; then . ~/virtax/env; fi
 if ! command -v vx > /dev/null || [ -z "${VIRTAX_API:-}" ]; then
-    echo "Installing virtax $VIRTAX_RELEASE as a cluster of one..."
-    tools/one-server
+    # Published binaries may trail the source pin. Select a server only on
+    # fresh installs. ninelives install still checks the actual server below.
+    release=$(out/virtax-vmm --help | python3 -c '
+import re, sys
+versions = set(re.findall(r"for virtax ([0-9]+[.][0-9]+[.][0-9]+)(?=[.]?(?:\s|$))", sys.stdin.read()))
+if len(versions) != 1:
+    sys.exit("Cannot determine a single stable Virtax release from the monitor")
+print(versions.pop())')
+    echo "Installing virtax $release as a cluster of one..."
+    tools/one-server "$release"
     . ~/virtax/env
 fi
 sudo ./ninelives install out/virtax-vmm

@@ -10,7 +10,7 @@
   <br>
   <a href="evidence/2026-12-28-moved"><img alt="4,000 of 4,000 deaths survived" src="https://img.shields.io/badge/deaths%20survived-4%2C000%20of%204%2C000-ff5a36?style=for-the-badge&labelColor=000000"></a>
   <a href="#unit-tests"><img alt="284 monitor tests pass" src="https://img.shields.io/badge/monitor%20tests-284%20pass-ffb454?style=for-the-badge&labelColor=000000"></a>
-  <a href="https://github.com/boxd-sh/virtax/releases/tag/v0.1.25"><img alt="For virtax 0.1.25" src="https://img.shields.io/badge/virtax-0.1.25-bfad9f?style=for-the-badge&labelColor=000000"></a>
+  <a href="https://github.com/boxd-sh/virtax/releases/tag/v0.1.30"><img alt="Source for virtax 0.1.30" src="https://img.shields.io/badge/virtax-0.1.30-bfad9f?style=for-the-badge&labelColor=000000"></a>
   <a href="https://virtax.dev/hackathon"><img alt="virtax holiday hackathon" src="https://img.shields.io/badge/virtax-holiday%20hackathon-4a150c?style=for-the-badge&labelColor=000000"></a>
   <a href="#licence"><img alt="Licence: PolyForm Noncommercial and Apache-2.0" src="https://img.shields.io/badge/licence-PolyForm%20NC%20%2B%20Apache--2.0-8a766b?style=for-the-badge&labelColor=000000"></a>
 </p>
@@ -249,16 +249,20 @@ If a check fails, the demo stops. Inspect `sudo ./ninelives history MACHINE` bef
 
 The guest stays up for inspection. The printed cleanup commands remove its disks and restore the stock monitor. They leave the cluster and host configuration in place. [Live run with 724 SQLite receipts](evidence/2026-12-29-transfers/try.txt) · [Live CI workflow](.github/workflows/try.yml)
 
+### Which build should I use?
+
+On a fresh server, `./try` pairs the downloaded monitor with the Virtax version it declares. The published Nine Lives v0.3.0 binary targets Virtax 0.1.25. To test the current source on Virtax 0.1.30, run `tools/build` before `./try`. The demo reuses the executable in `out/`. On an existing server the installer refuses a mismatched monitor.
+
 ### On a server that runs virtax 0.1.25 already
 
 ```sh
 git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
-curl -fsSLO https://github.com/LSUDOKO/nine-lives/releases/latest/download/virtax-vmm
+curl -fsSLO https://github.com/LSUDOKO/nine-lives/releases/download/v0.3.0/virtax-vmm
 sudo ./ninelives install virtax-vmm   # New machines run on it. Those that run now are left alone.
 sudo ./ninelives undo                 # Puts virtax's own monitor back.
 ```
 
-`tools/build` makes the same monitor from virtax's source.
+On a Virtax 0.1.30 server use `tools/build` and `sudo ./ninelives install out/virtax-vmm` instead.
 
 ## Use it
 
@@ -706,7 +710,7 @@ What ends a machine still:
 
 What a machine loses at a death: open connections over vsock, such as `vx machine exec` (not [`tools/exec`](#a-command-that-goes-on)), and console output that was not passed on yet. An order that was under way, such as a resize, may have to be given again.
 
-A guest that can crash its monitor gets a new one each time, so it may try more often than on stock virtax. Only x86-64 is supported, and only virtax 0.1.25.
+A guest that can crash its monitor gets a new one each time, so it may try more often than on stock virtax. Only x86-64 is supported. Match the server to the [monitor build](#which-build-should-i-use).
 
 ## Prior work
 
@@ -836,7 +840,7 @@ Patch 0011 and the kernel module are newer than the latest release. Until the ne
 
 | Release | What is in it |
 | --- | --- |
-| [**v0.3.0**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.3.0), the latest | For virtax 0.1.25. The patches that everything above was run with. Two are gone, as virtax fixed what they mended, and a machine that is paused as its monitor dies does not count the pause. `ninelives install` refuses a build for another release |
+| [**v0.3.0**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.3.0), the latest | For virtax 0.1.25. Two are gone, as virtax fixed what they mended, and a machine that is paused as its monitor dies does not count the pause. `ninelives install` refuses a build for another release |
 | [v0.2.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.2.0) | For virtax 0.1.23. Crashes, writes that crash a monitor, disks that follow their machine, the 26 places, and `tools/exec` |
 | [v0.1.1](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.1.1) | For virtax 0.1.22. The list of deaths is safe from a kill right after the takeover, and the standstill is counted from the kill |
 | [v0.1.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.1.0) | The first one |
