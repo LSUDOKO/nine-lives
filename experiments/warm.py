@@ -13,12 +13,25 @@ from experiments.tcp_trial import CLIENT, READ, SERVER
 from experiments.tcp_trial import audit as binary_audit
 from prove.lab import address, alive, holders, made, vx
 
-TOKEN = """import secrets,pathlib
-token=secrets.token_hex(32)
-pathlib.Path('/tmp/identity').write_text(token)
+TOKEN = """import secrets,socket,threading
+token=secrets.token_hex(32).encode()
+def identity():
+    with socket.create_server(('127.0.0.1',7010)) as server:
+        while True:
+            peer,_=server.accept()
+            with peer: peer.sendall(token)
+threading.Thread(target=identity,daemon=True).start()
 """
-IDENTITY = """import json,pathlib
-print(json.dumps([pathlib.Path(f).read_text().strip() for f in ('/proc/sys/kernel/random/boot_id','/tmp/identity')]))
+IDENTITY = """import json,pathlib,socket,time
+for _ in range(200):
+    try:
+        with socket.create_connection(('127.0.0.1',7010),1) as peer:
+            token=peer.makefile('rb').read(64).decode()
+            if len(token)==64: break
+    except OSError: pass
+    time.sleep(.05)
+else: raise TimeoutError('RAM identity unavailable')
+print(json.dumps([pathlib.Path('/proc/sys/kernel/random/boot_id').read_text().strip(),token]))
 """
 
 
