@@ -61,7 +61,7 @@ def synchronize(client):
 
 
 def clock_offset(client):
-    return min(-json.loads(client.stdout.readline())["now"] + time.monotonic() for _ in range(20))
+    return min(-json.loads(client.stdout.readline())["now"] + time.monotonic() for _ in range(50))
 
 
 def end(machine, said, target, pid, server):

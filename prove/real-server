@@ -8,6 +8,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit
 to=$(realpath -m "${1:?a folder for what the proofs say}")
 until=$((SECONDS + ${2:-120} * 60))
+kills=${KILLS:-1000}
 mkdir -p "$to"
 {
     date -u +%FT%TZ
@@ -24,7 +25,7 @@ sudo cloud-init status --wait > /dev/null 2>&1
 sudo systemctl stop unattended-upgrades apt-daily.timer apt-daily-upgrade.timer 2> /dev/null
 sudo apt-get update -qq && sudo apt-get install -qqy jq make gcc binutils "linux-headers-$(uname -r)" > /dev/null || exit 1
 
-tools/one-server > "$to/install.log" 2>&1 || { tail -20 "$to/install.log"; exit 1; }
+[ -e ~/virtax/env ] || tools/one-server > "$to/install.log" 2>&1 || { tail -20 "$to/install.log"; exit 1; }
 sudo ./ninelives hold && sudo ./ninelives install out/virtax-vmm || exit 1
 sleep 5
 # shellcheck source=/dev/null
@@ -38,8 +39,10 @@ proof() { # NAME MINUTES PROOF ARGUMENT...
     sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" timeout --kill-after=30s "${most}m" python3 "prove/$what" "$@" --out "$to/$name.json" > "$to/$name.log" 2>&1
     echo "$? $((SECONDS - began)) s: $name: prove/$what $*" | tee -a "$to/summary.txt"
     # The next one is to have the server to itself.
-    vx machine list --json | jq -r '.. | .id? // empty | select(startswith("mch_"))' | sort -u | xargs -rP 8 -I{} vx machine remove {} --disks all > /dev/null 2>> "$to/removed.log"
+    vx machine list --json | jq -r '.. | .id? // empty | select(startswith("mch_"))' | sort -u | xargs -rP 8 -I{} sh -c 'vx machine stop {} --force --wait && vx machine remove {} --disks all' > /dev/null 2>> "$to/removed.log"
     sudo cp -r /run/virtax/vmm "$to/monitors-$name" 2> /dev/null; sudo find "$to/monitors-$name" -type s -delete
+    # systemd waits longer before each start of a service that it started again: it is to forget that.
+    sudo systemctl reset-failed 'virtax*'
     sleep 5
 }
 
@@ -49,14 +52,14 @@ many=$((gib * 8 / 5 < 200 ? gib * 8 / 5 : 200))
 large=(--cpus $(($(nproc) / 3)) --memory $((gib / 3))G --fill $((gib * 1024 / 12)))
 
 proof everything 15 everything
-proof monitor 20 kills --kills 1000
-proof torn 30 kills --kills 1000 --target torn --every 0.6
+proof monitor 20 kills --kills "$kills"
+proof torn 30 kills --kills "$kills" --target torn --every 0.6
 proof many 20 many --machines "$many" --rounds 10
 proof many-everything 25 many --machines "$many" --rounds 5 --all-of-virtax
-proof group 20 kills --kills 1000 --target group
+proof group 20 kills --kills "$kills" --target group
 proof large 20 kills --kills 100 "${large[@]}"
-proof crash 15 kills --kills 500 --target crash
-proof young 15 kills --kills 500 --target young
+proof crash 15 kills --kills "$((kills / 2))" --target crash
+proof young 15 kills --kills "$((kills / 2))" --target young
 proof cost 10 cost out/virtax-vmm
 proof transactions 10 transactions out/virtax-vmm.new out/virtax-vmm
 proof oom 6 kills --kills 40 --target oom --every 1

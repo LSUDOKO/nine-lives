@@ -1803,10 +1803,10 @@ index 00000000..1b18740f
 +}
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 new file mode 100644
-index 00000000..e8492058
+index 00000000..219457d8
 --- /dev/null
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -0,0 +1,909 @@
+@@ -0,0 +1,915 @@
 +//! The keeper: the process that a machine's monitor leaves behind when it dies.
 +//!
 +//! It is made with `clone(CLONE_VM | CLONE_FILES)` and is no thread of the
@@ -2158,6 +2158,8 @@ index 00000000..e8492058
 +
 +/// Starts a process that `HEIR` names from before its first instruction, so that
 +/// a keeper killed at any instant leaves none that the next does not know.
++/// What it named before is not closed: of a keeper that was killed in `clone`
++/// it may be a number that the kernel took back, and that is another's by now.
 +///
 +/// # Safety
 +/// As of `clone`: the stack and what `start` reads outlive the child's use of them.
@@ -2167,10 +2169,7 @@ index 00000000..e8492058
 +    flags: libc::c_int,
 +    given: *mut libc::c_void,
 +) -> libc::pid_t {
-+    let before = HEIR.swap(-1, Ordering::AcqRel);
-+    if before >= 0 {
-+        sys::close(before);
-+    }
++    HEIR.store(-1, Ordering::Release);
 +    // SAFETY: as the caller answers for; the kernel writes the pidfd to a static.
 +    let child = unsafe {
 +        libc::clone(
@@ -2594,6 +2593,9 @@ index 00000000..e8492058
 +    /// knows all the same, and goes on only once that one is gone.
 +    #[test]
 +    fn a_monitor_that_was_started_is_known_at_once_and_gone_before_the_next() {
++        // The number of a pidfd that the kernel took back may be another file's since.
++        let other = std::fs::File::open("/dev/null").unwrap();
++        HEIR.store(other.as_raw_fd(), Ordering::Release);
 +        let mut stack = vec![0u128; 4096];
 +        // SAFETY: the child runs on the stack until it is gone, which is before this ends, and makes calls of the kernel alone.
 +        let child = unsafe {
@@ -2605,6 +2607,10 @@ index 00000000..e8492058
 +            )
 +        };
 +        assert!(child > 0);
++        assert!(
++            other.metadata().is_ok(),
++            "what has the number now is left open"
++        );
 +        while NAMED.load(Ordering::SeqCst) == -2 {
 +            std::thread::yield_now();
 +        }

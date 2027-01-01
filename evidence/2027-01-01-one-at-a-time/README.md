@@ -28,3 +28,11 @@ Each `seed-N.json.gz` is the whole record of one server: `zcat seed-17.json.gz |
 ## What this does not show
 
 One of the two failures was never seen again, so its cause is an inference. In the [shorter run](../2027-01-01-torn-timeout/#the-shorter-test-also-failed-on-a-second-run) a keeper said nothing for 10 s after its monitor was killed, and the storage server saw no two monitors there. It happened once, so 12,400 rounds without it do not prove it gone. [What it most likely waited for](../2027-01-01-torn-timeout/#the-likely-cause-the-logs-lock) is the log of the dead monitor. These rounds ran on earlier forms of patch 0012, which left out one line of that log. The patch as it is now leaves out all of them, and is otherwise the same as in the second run. If it comes again, `prove/kills` writes down what each thread of the keeper and the monitor waits on, and whether the machine comes back later.
+
+## What these rounds showed later
+
+`failed` in a record counts the new monitors that were tried in vain. There are 33 in the 12,400 rounds, and in 19 of them the proof had killed no new monitor. Mostly the next try had the machine some milliseconds later, so nothing failed and I did not see it. Then [run 53136408917](https://github.com/LSUDOKO/nine-lives/actions/runs/53136408917) had one that took 2,026 ms, which is round 286 of [`closed-number.json.gz`](closed-number.json.gz).
+
+The fault was in patch 0012 itself. As a keeper starts a new monitor, the kernel writes the number of a descriptor for it into the keeper's memory. If the keeper is killed inside that call, the kernel takes the number back, and what it wrote stays. The next keeper opens the file with the machine's state, which gets that number, as it is the lowest that is free. Then it closed what the number of the monitor before named, and that was this file. Its new monitor found no state and ended, and once it took two seconds to do so.
+
+The patch closes nothing there any more, and its test holds an open file under such a number.

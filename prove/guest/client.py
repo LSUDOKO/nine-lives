@@ -22,9 +22,10 @@ def clock():
     # The two servers' clocks differ, and drift. They are ones that nobody sets:
     # a clock of the day may jump in the middle of a run. By how much is told by these:
     # the one that was the least time on its way says it best.
-    for _ in range(20):
+    # What it prints may be late for a while as it begins, so they take two seconds.
+    for _ in range(50):
         print(json.dumps({"now": time.monotonic()}), flush=True)
-        time.sleep(0.01)
+        time.sleep(0.04)
 
 
 def end(**more):

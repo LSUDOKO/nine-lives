@@ -14,12 +14,12 @@ was written still holds the log's lock, and a keeper that had a word to say, as
 of an NMI whose delivery the kill cut short, could wait for it for ever. The
 thread that lends a keeper its storage turns the log off in it beforehand.
 ---
- worker/vmm/src/lives/keeper.rs | 144 ++++++++++++++++++++++++++++++---
+ worker/vmm/src/lives/keeper.rs | 150 ++++++++++++++++++++++++++++++---
  worker/vmm/src/lives/sys.rs    |   8 ++
- 2 files changed, 141 insertions(+), 11 deletions(-)
+ 2 files changed, 147 insertions(+), 11 deletions(-)
 
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
-index 71efaf90..e8492058 100644
+index 71efaf90..219457d8 100644
 --- a/worker/vmm/src/lives/keeper.rs
 +++ b/worker/vmm/src/lives/keeper.rs
 @@ -213,6 +213,7 @@ fn lend() {
@@ -75,7 +75,7 @@ index 71efaf90..e8492058 100644
  
  /// All that is needed to start a new monitor.
  struct Estate {
-@@ -322,12 +333,50 @@ fn handed_over_before() -> bool {
+@@ -322,12 +333,49 @@ fn handed_over_before() -> bool {
      if will.taken_on() || will.ended() {
          return true;
      }
@@ -99,6 +99,8 @@ index 71efaf90..e8492058 100644
 +
 +/// Starts a process that `HEIR` names from before its first instruction, so that
 +/// a keeper killed at any instant leaves none that the next does not know.
++/// What it named before is not closed: of a keeper that was killed in `clone`
++/// it may be a number that the kernel took back, and that is another's by now.
 +///
 +/// # Safety
 +/// As of `clone`: the stack and what `start` reads outlive the child's use of them.
@@ -108,10 +110,7 @@ index 71efaf90..e8492058 100644
 +    flags: libc::c_int,
 +    given: *mut libc::c_void,
 +) -> libc::pid_t {
-+    let before = HEIR.swap(-1, Ordering::AcqRel);
-+    if before >= 0 {
-+        sys::close(before);
-+    }
++    HEIR.store(-1, Ordering::Release);
 +    // SAFETY: as the caller answers for; the kernel writes the pidfd to a static.
 +    let child = unsafe {
 +        libc::clone(
@@ -130,7 +129,7 @@ index 71efaf90..e8492058 100644
  }
  
  /// The writes that are collected, also if a keeper was killed as it did.
-@@ -619,7 +668,6 @@ fn hand_over(
+@@ -619,7 +667,6 @@ fn hand_over(
      heirloom: &mut proto::Heirloom,
      handed: &[i32],
  ) -> anyhow::Result<Option<i32>> {
@@ -138,7 +137,7 @@ index 71efaf90..e8492058 100644
      let will: &super::heir::Will = Box::leak(Box::new(super::heir::Will::write(heirloom)?));
      WILL.store(std::ptr::from_ref(will).cast_mut(), Ordering::Release);
      let option = CString::new(OPTION)?;
-@@ -643,15 +691,14 @@ fn hand_over(
+@@ -643,15 +690,14 @@ fn hand_over(
      let mut stack = vec![0u128; 4096];
      // SAFETY: the stack and what `start` reads outlive the child's use of them, as CLONE_VFORK holds this process until then.
      let child = unsafe {
@@ -156,7 +155,7 @@ index 71efaf90..e8492058 100644
      let started = sys::now();
      loop {
          if will.taken_on() {
-@@ -690,6 +737,81 @@ fn hand_over(
+@@ -690,6 +736,88 @@ fn hand_over(
  mod tests {
      use super::*;
  
@@ -208,6 +207,9 @@ index 71efaf90..e8492058 100644
 +    /// knows all the same, and goes on only once that one is gone.
 +    #[test]
 +    fn a_monitor_that_was_started_is_known_at_once_and_gone_before_the_next() {
++        // The number of a pidfd that the kernel took back may be another file's since.
++        let other = std::fs::File::open("/dev/null").unwrap();
++        HEIR.store(other.as_raw_fd(), Ordering::Release);
 +        let mut stack = vec![0u128; 4096];
 +        // SAFETY: the child runs on the stack until it is gone, which is before this ends, and makes calls of the kernel alone.
 +        let child = unsafe {
@@ -219,6 +221,10 @@ index 71efaf90..e8492058 100644
 +            )
 +        };
 +        assert!(child > 0);
++        assert!(
++            other.metadata().is_ok(),
++            "what has the number now is left open"
++        );
 +        while NAMED.load(Ordering::SeqCst) == -2 {
 +            std::thread::yield_now();
 +        }

@@ -29,6 +29,11 @@ When the monitor is dead, its threads may have left any lock held. So the keeper
 it calls the kernel without the C library, and the monitor's allocator switches to a stretch
 that was set aside for it.
 
+It also never writes to the monitor's log. A thread that is killed as its line is written still has
+the log's lock, and nobody lets go of it. The keeper has the thread-local storage of the thread that
+makes it, and that thread turns the log off in it while the monitor is well. What a keeper has to
+say goes out with one call of the kernel.
+
 ## The journal
 
 Every device writes what it was told to the journal before the machine goes on from the write.
