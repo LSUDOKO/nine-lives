@@ -2,7 +2,7 @@ name: double failure
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['prove/dual.py', 'benchmarks/dual.diff', '.github/workflows/dual.yml']
+    paths: ['benchmarks/dual*', '.github/workflows/dual.yml']
 permissions:
   contents: read
 defaults: { run: { shell: bash } }
@@ -12,7 +12,14 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: cp benchmarks/dual.diff patches/0011-dual.patch
+      # Pin the original ten-patch monitor so the optional kernel rescue
+      # cannot mask failure of both keepers or alter this control.
+      - uses: actions/checkout@v4
+        with: { ref: fb939bb7373078df39c8d444628d95e624ed5a2f, path: baseline }
+      - run: |
+          mv patches original-patches
+          cp -r baseline/patches patches
+          cp benchmarks/dual.diff patches/0011-dual.patch
       - id: built
         uses: actions/cache@v4
         with:
@@ -49,6 +56,14 @@ jobs:
           - { monitor: nine, target: all-three, kills: 1, ends: true }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: fb939bb7373078df39c8d444628d95e624ed5a2f, path: baseline }
+      - run: |
+          cp baseline/prove/kills prove/kills
+          git apply benchmarks/dual-injection.diff
+          cp benchmarks/dual_injection.py prove/dual.py
+          test -c /dev/kvm
+          test ! -e /dev/ninelives
       - uses: actions/download-artifact@v4
         with: { name: virtax-vmm, path: out }
       - run: chmod +x out/virtax-vmm # An artifact does not keep it.
