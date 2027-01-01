@@ -832,7 +832,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [0009](patches/0009-Have-a-monitor-die-at-a-place-that-a-proof-names.patch) | +285 −1 | The 26 places and the counting device, only in the build for the proof |
 | [0010](patches/0010-Raise-a-vector-that-was-masked-as-its-monitor-died.patch) | +30 −2 | Raises again what was raised on a masked vector as the monitor died |
 | [0011](patches/0011-Have-a-machine-outlive-keeper-and-monitor-killed-at-.patch) | +501 −13 | Begins as a keeper where the kernel module made the process, and goes on with what a killed keeper left half done |
-| [0012](patches/0012-Have-one-new-monitor-at-a-time.patch) | +139 −11 | Ends the new monitor that a killed keeper started, and waits until it is gone, before another is started. Keeps a keeper from the log of the dead monitor |
+| [0012](patches/0012-Have-one-new-monitor-at-a-time.patch) | +141 −11 | Ends the new monitor that a killed keeper started, and waits until it is gone, before another is started. Keeps a keeper from the log of the dead monitor |
 
 </details>
 
