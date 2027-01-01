@@ -1,0 +1,102 @@
+name: double failure
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['benchmarks/dual*', '.github/workflows/dual.yml']
+permissions:
+  contents: read
+defaults: { run: { shell: bash } }
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      # Pin the original ten-patch monitor so the optional kernel rescue
+      # cannot mask failure of both keepers or alter this control.
+      - uses: actions/checkout@v4
+        with: { ref: fb939bb7373078df39c8d444628d95e624ed5a2f, path: baseline }
+      - run: |
+          mv patches original-patches
+          cp -r baseline/patches patches
+          cp benchmarks/dual.diff patches/0011-dual.patch
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: vmm-${{ hashFiles('tools/release', 'tools/build', 'patches/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build/target
+            .build/zig
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: build-${{ hashFiles('tools/release') }}-${{ hashFiles('patches/**') }}
+          restore-keys: build-${{ hashFiles('tools/release') }}-
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
+          tools/build test
+      - uses: actions/upload-artifact@v4
+        with: { name: virtax-vmm, path: out/virtax-vmm*, retention-days: 30 }
+  kills:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { monitor: nine, target: drop-keeper, kills: 50 }
+          - { monitor: nine, target: drop-spare, kills: 50 }
+          - { monitor: nine, target: monitor, kills: 100 }
+          - { monitor: nine, target: all-three, kills: 1, ends: true }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: fb939bb7373078df39c8d444628d95e624ed5a2f, path: baseline }
+      - run: |
+          cp baseline/prove/kills prove/kills
+          git apply benchmarks/dual-injection.diff
+          cp benchmarks/dual_injection.py prove/dual.py
+          test -c /dev/kvm
+          test ! -e /dev/ninelives
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: chmod +x out/virtax-vmm # An artifact does not keep it.
+      - run: df -h / /var/lib | cat
+      - run: tools/one-server
+      - if: matrix.monitor == 'nine'
+        run: sudo ./ninelives install out/virtax-vmm && sleep 3
+      - id: kills
+        # Short of the job's own limit, so that a proof that hangs still leaves its logs.
+        timeout-minutes: 25
+        run: |
+          . ~/virtax/env
+          guard=()
+          if [[ "${{ matrix.target }}" == storage ]]; then
+            guard=(timeout --kill-after=15s 12m)
+          fi
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" "${guard[@]}" python3 prove/kills --kills '${{ matrix.kills }}' --target '${{ matrix.target }}' --every '${{ matrix.every || 0.4 }}' ${{ matrix.shape }} --out kills.json
+        # A machine that ends is what the final control are to show.
+        continue-on-error: ${{ matrix.ends || false }}
+      - if: matrix.ends
+        run: |
+          python3 - <<'PYEND'
+          import json
+          r = json.load(open("kills.json"))
+          if len(r["kills"]) != 1 or r["kills"][0]["survived"] is not False:
+              raise SystemExit("expected one observed loss")
+          PYEND
+      - if: always()
+        run: |
+          mkdir -p logs && sudo cp -r /run/virtax/vmm logs/ 2> /dev/null || true
+          sudo journalctl -b --no-pager -u 'virtax*' > logs/worker.log 2> /dev/null || true
+          sudo dmesg > logs/dmesg.log; sudo find logs -type s -delete; sudo chmod -R a+rX logs
+          ls -la /run/virtax/vmm; sudo tail -n 40 /run/virtax/vmm/*.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "kills-${{ matrix.monitor }}-${{ matrix.target }}${{ matrix.size && '-big' }}", path: "kills.json\nkills.jsonl\nlogs" }

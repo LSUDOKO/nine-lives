@@ -1,0 +1,146 @@
+From 721c2a83324795bf4c22eee1d31f0fc9e133a731 Mon Sep 17 00:00:00 2001
+From: ARPIT SINGH <adoranto737@gmail.com>
+Date: Fri, 1 Jan 2027 07:38:46 +0000
+Subject: [PATCH] Elect one keeper after the monitor exits
+
+---
+ worker/vmm/src/lives/keeper.rs | 63 ++++++++++++++++++++++------------
+ 1 file changed, 42 insertions(+), 21 deletions(-)
+
+diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
+index 848544c..8c538a0 100644
+--- a/worker/vmm/src/lives/keeper.rs
++++ b/worker/vmm/src/lives/keeper.rs
+@@ -7,7 +7,7 @@
+ //! the thread-local storage that a thread of the monitor lends it: that thread
+ //! does nothing but wait for the keeper's own end, to make another.
+ //!
+-//! Awake, it is the only one left in that memory. It takes no lock and nothing
++//! After election only the winner may touch machine state. It takes no lock and nothing
+ //! of the C library that does.
+ 
+ use std::ffi::{CString, OsString};
+@@ -60,7 +60,11 @@ unsafe impl Sync for Program {}
+ static PROGRAM: OnceLock<Program> = OnceLock::new();
+ static MONITOR: AtomicI32 = AtomicI32::new(-1);
+ /// The pidfd of the thread that made the keeper, where the kernel gives one.
+-static LENDER: AtomicI32 = AtomicI32::new(-1);
++static LENDER: [AtomicI32; 2] = [const { AtomicI32::new(-1) }; 2];
++// Each new monitor is an exec with a fresh election. Never reset this
++// while an old keeper could still be scheduled in this address space.
++static CLAIM: AtomicU32 = AtomicU32::new(0);
++static SPARE: AtomicI32 = AtomicI32::new(0);
+ static KEEPER: AtomicI32 = AtomicI32::new(0);
+ /// The deaths before this monitor's own, for the keeper to add it to.
+ pub static DEATHS: OnceLock<Vec<proto::Death>> = OnceLock::new();
+@@ -177,27 +181,31 @@ fn ended_on_purpose() -> io::Result<()> {
+ pub fn wanted() {
+     static MADE: std::sync::Once = std::sync::Once::new();
+     MADE.call_once(|| {
+-        let spawned = std::thread::Builder::new()
+-            .name("virtax-kept".into())
+-            .spawn(lend);
+-        if let Err(error) = spawned {
+-            tracing::error!(%error, "the thread that makes the keeper cannot be started");
+-            KEEPER.store(-1, Ordering::Release);
++        for (slot, pid) in [&KEEPER, &SPARE].into_iter().enumerate() {
++            if let Err(error) = std::thread::Builder::new()
++                .name(format!("virtax-kept-{slot}"))
++                .spawn(move || lend(slot, pid))
++            {
++                tracing::error!(%error, slot, "cannot start keeper lender");
++                pid.store(-1, Ordering::Release);
++            }
+         }
+     });
+     let started = sys::now();
+-    while KEEPER.load(Ordering::Acquire) == 0 && sys::now() - started < 5_000_000_000 {
+-        std::thread::sleep(std::time::Duration::from_micros(50));
+-    }
+-    if KEEPER.load(Ordering::Acquire) <= 0 {
+-        tracing::error!("the monitor has no keeper: its machine ends with it");
++    for pid in [&KEEPER, &SPARE] {
++        while pid.load(Ordering::Acquire) == 0 && sys::now() - started < 5_000_000_000 {
++            std::thread::sleep(std::time::Duration::from_micros(50));
++        }
++        if pid.load(Ordering::Acquire) <= 0 {
++            tracing::error!("keeper redundancy degraded");
++        }
+     }
+ }
+ 
+ /// Makes the keeper, waits for its end, and makes the next. This thread's
+ /// thread-local storage is the keeper's too, so from the first on it makes
+ /// calls of the kernel only.
+-fn lend() {
++fn lend(slot: usize, pid: &'static AtomicI32) {
+     // SAFETY: a new private mapping, of no memory of anyone's.
+     let stack = unsafe {
+         libc::mmap(
+@@ -210,43 +218,56 @@ fn lend() {
+         )
+     };
+     if stack == libc::MAP_FAILED {
+-        KEEPER.store(-1, Ordering::Release);
++        pid.store(-1, Ordering::Release);
+         return;
+     }
+     // The keeper is ended by nothing but a SIGKILL of its own.
+     sys::block_signals(true);
+-    LENDER.store(sys::this_thread(), Ordering::Release);
++    LENDER[slot].store(sys::this_thread(), Ordering::Release);
+     loop {
+         // SAFETY: the stack is a mapping of STACK bytes that only the one keeper there is runs on, and `keep` takes no argument.
+         let keeper = unsafe {
+             libc::clone(
+-                keep,
++                if slot == 0 { keep } else { reserve },
+                 stack.byte_add(STACK),
+                 libc::CLONE_VM | libc::CLONE_FILES,
+                 null_mut(),
+             )
+         };
+         if keeper < 0 {
+-            KEEPER.store(-1, Ordering::Release);
++            pid.store(-1, Ordering::Release);
+             sys::sleep(10_000_000);
+             continue;
+         }
+-        KEEPER.store(keeper, Ordering::Release);
++        pid.store(keeper, Ordering::Release);
+         sys::ended(keeper, true);
+     }
+ }
+ 
+ extern "C" fn keep(_: *mut libc::c_void) -> libc::c_int {
+-    sys::name(c"virtax-keeper");
++    compete(0)
++}
++
++extern "C" fn reserve(_: *mut libc::c_void) -> libc::c_int {
++    compete(1)
++}
++
++fn compete(slot: usize) -> libc::c_int {
++    sys::name(if slot == 0 { c"virtax-keeper" } else { c"virtax-spare" });
+     // A process with a vhost is gone only once the kernel's own threads of it
+     // are, milliseconds after its processors stopped. The thread that made this
+     // keeper stops with them, so the standstill is counted from its end.
+-    let lender = LENDER.load(Ordering::Acquire);
++    let lender = LENDER[slot].load(Ordering::Acquire);
+     if lender >= 0 {
+         sys::gone(lender);
+     }
+     let died = sys::now();
+     sys::gone(MONITOR.load(Ordering::Acquire));
++    // Both processes share memory and descriptors, but never a stack or
++    // lender TLS. No allocator, journal access or device IO before winning.
++    if CLAIM.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
++        sys::exit(0);
++    }
+     let machine = MACHINE.load(Ordering::Acquire);
+     if machine.is_null() || OVER.load(Ordering::SeqCst) || !super::heir::is_ours() {
+         sys::exit(0);
+-- 
+2.56.1
+
