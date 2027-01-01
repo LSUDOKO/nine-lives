@@ -12,7 +12,7 @@ other asks it over one TCP connection. It needs `ninelives hold`.
 import argparse, json, os, subprocess, sys, time
 from pathlib import Path
 
-from lab import alive, here, lives, pair, vx
+from lab import RUN, alive, here, lives, pair, vx
 
 GROUPS = Path("/sys/fs/cgroup/system.slice")
 
@@ -31,6 +31,16 @@ def running():
             except OSError:
                 pass
     return found
+
+
+def group_of(pid):
+    """The control group that a process is in."""
+    return Path(f"/proc/{pid}/cgroup").read_text().strip().rsplit(":", 1)[1]
+
+
+def limits(path):
+    """What systemd limits a control group to. A group has no file for what systemd does not count in it."""
+    return {file.name: file.read_text().strip() for file in sorted(Path(f"/sys/fs/cgroup{path}").glob("*.max")) if file.name in ("memory.max", "cpu.max", "pids.max")}
 
 
 def wait(what, seconds, so, pause=0.01):
@@ -68,6 +78,8 @@ def main():
        " stdout=open('/var/tmp/said', 'w'), stderr=subprocess.STDOUT, start_new_session=True)",
        (here / "guest/client.py").read_text(), address)
     time.sleep(3)
+    home = {name: group_of(lives(one)["monitor"]) for name, one in both.items()}
+    bounds = {path: limits(path) for path in home.values()}
     rounds = []
     for number in range(1, given.rounds + 1):
         before = {name: lives(one) for name, one in both.items()}
@@ -79,8 +91,8 @@ def main():
         wait("the end of what was killed", 10, lambda: not any(alive(pid) for pid in killed))
         entry = dict(round=number, killed=sorted(killed.values()), took_ms=round(took, 3), machines={})
         for name, one in both.items():
-            now = wait(f"the next life of {name}", 20, lambda: (said := lives(one)) and said["life"] > before[name]["life"] and alive(said["monitor"]) and said)
-            entry["machines"][name] = now and dict(life=now["life"], standstill_ms=round((now["deaths"][-1]["at_ns"] - at) / 1e6 + now["deaths"][-1]["standstill_us"] / 1000, 3))
+            now = wait(f"the next life of {name}", 20, lambda: (said := lives(one)) and said["life"] > before[name]["life"] and alive(said["monitor"]) and alive(said["keeper"]) and said)
+            entry["machines"][name] = now and dict(life=now["life"], group=[group_of(now[one]) for one in ("monitor", "keeper")], standstill_ms=round((now["deaths"][-1]["at_ns"] - at) / 1e6 + now["deaths"][-1]["standstill_us"] / 1000, 3))
         rounds.append(entry)
         print(json.dumps(entry), flush=True)
         if not all(entry["machines"].values()):
@@ -88,6 +100,7 @@ def main():
         # systemd waits longer before each start: the next kill is to find virtax at work, not on its way.
         entry["virtax_back"] = bool(wait("virtax to reach into both machines", 180, lambda: all(within(one, "echo", "here") for one in both.values()), 1))
         entry["virtax_back_s"] = round((time.clock_gettime_ns(time.CLOCK_MONOTONIC) - at) / 1e9, 1)
+        entry["limits"] = {path: limits(path) for path in bounds}
         entry["phases"] = [json.loads(vx("machine", "get", one, "--json"))["phase"] for one in both.values()] if entry["virtax_back"] else []
         print(f"virtax is back after {entry['virtax_back_s']} s; the machines are {entry['phases']}", flush=True)
         if not entry["virtax_back"]:
@@ -104,6 +117,9 @@ def main():
         "every round killed the worker and the storage server (one program), the control node, and both machines' monitors and keepers":
             all(one["killed"].count("virtax-keeper") >= 2 and one["killed"].count("virtax-vmm") >= 2 and one["killed"].count("virtax-worker") == 2 and "virtax-control" in one["killed"] for one in rounds),
         "both machines went on each time": len(rounds) == given.rounds and all(all(one["machines"].values()) for one in rounds),
+        "what goes on is in the control group that the machine was in":
+            all(one and set(one["group"]) == {home[name]} for entry in rounds for name, one in entry["machines"].items()),
+        "systemd limits that group as before": all(bounds.values()) and all(entry.get("limits") == bounds for entry in rounds),
         "virtax came back each time, had both machines running and reached into them": all(one.get("phases") == ["running"] * 2 for one in rounds),
         "the one TCP connection held, no answer lost, repeated or out of order": said.get("asked", 0) > 1 and after.get("answered") == said["asked"] + 1 and not said["broken"],
         "the same boot": bool(after) and after.get("boot") == earlier.get("boot"),
@@ -112,6 +128,8 @@ def main():
     }
     still = sorted(one["standstill_ms"] for entry in rounds for one in entry["machines"].values() if one)
     result = dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), kernel=os.uname().release, rounds=rounds, checks=checks,
+                  # How often a keeper found that systemd had taken its group away.
+                  groups_made_again=sum(log.read_text(errors="replace").count("it is made again") for log in Path(RUN).glob("*.log")),
                   asked=said.get("asked"), broken=said.get("broken"), slowest_ms=max((took for _, took in said.get("slow") or []), default=None),
                   disk={key: after.get(key) for key in ("writes", "reads", "wrong", "errors")}, standstill_ms=still)
     given.out.write_text(json.dumps(result))

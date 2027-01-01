@@ -685,6 +685,8 @@ The committed runs hold 19,619 deaths on the patched monitor, from the first bui
 | [moved](evidence/2026-12-28-moved) | Nothing. In moving to virtax 0.1.25 a test showed that an interrupt raised on a masked vector as its monitor died would now be lost: our own mend of #2419 had covered that by raising one too many, and virtax's mend is exact | Patch 0010. The results on this page |
 | [held](evidence/2027-01-01-held) | **A machine was lost at the third kill of the run that kills the keeper at its work.** The proof had killed nine monitors in a row within 250 ms each, the bound under [Limits](#limits). Killed for want of memory, the machines went on, but systemd stops a service of which a process is killed so, and with the worker gone the proof could ask nothing more | The proof kills the keeper and not one young monitor after the other. Killed for want of memory, monitor and keeper are in a control group of their own |
 | [upgrade](https://github.com/LSUDOKO/nine-lives/actions/runs/53109849305) | The upgrade from v0.2.0 was refused before it began: virtax's connection into the first machine had timed out, still under the old monitor. The cause is not known. It passed in the run before with the same tools | Nothing yet |
+| [clocks](evidence/2027-01-01-clocks) | All 100 machines lived on, but the proof could not match its kills to the client's slow answers: one server's clock of the day had jumped by 0.29 s during the run | The proof goes by clocks that nobody sets |
+| [outside](evidence/2027-01-01-outside) | After a kill of every process, two machines went on outside their control group: systemd may take it away before the new keeper is in it. In the same run a check in a guest took 10.8 s after a renewal, over its limit, and the renewal stopped there. The cause of that is not known | The keeper makes the group again, and the proof looks at the group and its limits after each round |
 | [main, first try](https://github.com/LSUDOKO/nine-lives/actions/runs/52099097519/attempts/1) | **The job that kills the storage server with the monitor never ended.** Its runner stopped answering during the proof and left no log, so the cause is not known: it may be GitHub's, or the kills may have hung the host. The same job ran again and passed in four minutes, as it had in the five runs before it | The commands of that proof have a limit now, and so has its step, so that a proof that hangs fails and leaves its logs |
 
 [evidence/README.md](evidence/README.md) tells of all of them.
@@ -820,7 +822,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [0008](patches/0008-Let-a-machine-run-before-its-disks-are-joined.patch) | +348 −32 | Lets the machine run before its disks are joined |
 | [0009](patches/0009-Have-a-monitor-die-at-a-place-that-a-proof-names.patch) | +285 −1 | The 26 places and the counting device, only in the build for the proof |
 | [0010](patches/0010-Raise-a-vector-that-was-masked-as-its-monitor-died.patch) | +30 −2 | Raises again what was raised on a masked vector as the monitor died |
-| [0011](patches/0011-Have-a-machine-outlive-keeper-and-monitor-killed-at-.patch) | +418 −13 | Begins as a keeper where the kernel module made the process, and goes on with what a killed keeper left half done |
+| [0011](patches/0011-Have-a-machine-outlive-keeper-and-monitor-killed-at-.patch) | +501 −13 | Begins as a keeper where the kernel module made the process, and goes on with what a killed keeper left half done |
 
 </details>
 

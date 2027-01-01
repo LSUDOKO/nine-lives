@@ -61,7 +61,7 @@ def synchronize(client):
 
 
 def clock_offset(client):
-    return min(-json.loads(client.stdout.readline())["now"] + time.time() for _ in range(20))
+    return min(-json.loads(client.stdout.readline())["now"] + time.monotonic() for _ in range(20))
 
 
 def end(machine, said, target, pid, server):
@@ -214,7 +214,7 @@ def main():
             if not said:
                 raise RuntimeError("missing monitor before storage injection")
         with storage_trial.pinned() if storage_test else nullcontext() as server:
-            at = time.time()
+            at = time.monotonic()
             entry = dict(t_ms=round((at - began) * 1000, 1), target=target, pid=said["monitor"] if said else pid)
             killed_ns = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
             now = end(machine, said, target, pid, server)
@@ -259,7 +259,7 @@ def main():
     hung = threading.Timer(120, client.kill)
     hung.start()
     try:
-        drift = (clock_offset(client) - early) / (time.time() - began)
+        drift = (clock_offset(client) - early) / (time.monotonic() - began)
         client_said = json.loads(client.stdout.readline())
         client_said["slow"] = [[round(at * (1 + drift), 1), took] for at, took in client_said["slow"]]
     except json.JSONDecodeError:

@@ -35,7 +35,8 @@ def put(file):
 # Force a synced round trip per probe. The background writer can be between
 # completions for a long time on a saturated worker.
 PROBE = r"""#!/usr/bin/env python3
-import json, os, socket, tempfile
+import json, os, socket, tempfile, time
+began = time.monotonic()
 if os.path.exists("/tmp/hold-canary"):
     raise SystemExit(34)
 with socket.create_connection(("GUEST_ADDRESS", 7000), 5) as client:
@@ -43,6 +44,7 @@ with socket.create_connection(("GUEST_ADDRESS", 7000), 5) as client:
     value = json.loads(client.makefile().readline())
     if value["wrong"] or value["errors"] or not value["reads"]:
         raise SystemExit(31)
+answered = time.monotonic()
 data = os.urandom(4096)
 with tempfile.TemporaryFile(dir="/var/tmp", buffering=0) as file:
     if file.write(data) != len(data):
@@ -51,6 +53,8 @@ with tempfile.TemporaryFile(dir="/var/tmp", buffering=0) as file:
     file.seek(0)
     if file.read() != data:
         raise SystemExit(33)
+with open("/tmp/nine-ready.took", "a") as took:
+    print(f"up {began:.3f} s, the service answered in {answered - began:.3f} s, the synced write took {time.monotonic() - answered:.3f} s", file=took)
 """
 
 
@@ -124,6 +128,8 @@ def main():
             ready[match[1]] = int(match[2])
     if renewed.returncode:
         tool("status")
+        for one in machines:
+            print(one, "\n", vx("machine", "exec", one, "--", "sh", "-c", "cat /tmp/nine-ready.took; echo; cat /proc/uptime"), flush=True)
         sys.exit("renewal stopped early, skipping the broken-build trial")
     after = {one: (lives(one), all_of(asks, at)) for one, at in machines.items()}
     tool("status")

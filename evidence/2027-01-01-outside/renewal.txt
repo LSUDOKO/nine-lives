@@ -1,0 +1,46 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm.new
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+##[endgroup]
+│ Waiting for the disk dsk_eedd757d3fb6e1cdd2c8…
+│ Waiting for the disk dsk_6f7e338d6c7c5a1eef68…
+│ Creating machine mch_14b017c5b29386250def
+│ Creating machine mch_0782e4e9ca7050011bf0
+│ Waiting for the disk dsk_7bef8fc4e685799a05df…
+│ Creating machine mch_3be3e98eb15de80416a1
+│ Waiting for the disk dsk_db12ec57b35cbe1d75bf…
+│ Creating machine mch_cc32af96bf844dedf41e
+│ Waiting for the disk dsk_40edfbd32fad0dd17a75…
+│ Creating machine mch_d76a032fabfb106a91b4
+│ Waiting for the disk dsk_ada90cb1d689bc7a81e4…
+│ Creating machine mch_33494718e66d6de30d3b
+│ Waiting for the disk dsk_2dd264d63630aab9f15a…
+│ Creating machine mch_d7b2397e4a7cf0f57d9d
+$ ninelives install --anyway out/virtax-vmm.new
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew --dry-run --json mch_14b017c5b29386250def mch_3be3e98eb15de80416a1 mch_cc32af96bf844dedf41e mch_d76a032fabfb106a91b4 mch_33494718e66d6de30d3b mch_d7b2397e4a7cf0f57d9d
+["mch_14b017c5b29386250def", "mch_3be3e98eb15de80416a1", "mch_cc32af96bf844dedf41e", "mch_d76a032fabfb106a91b4", "mch_33494718e66d6de30d3b", "mch_d7b2397e4a7cf0f57d9d"]
+$ ninelives renew mch_14b017c5b29386250def
+ninelives: another Nine Lives operation is in progress
+$ ninelives renew --limit 1 --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 mch_14b017c5b29386250def mch_3be3e98eb15de80416a1 mch_cc32af96bf844dedf41e mch_d76a032fabfb106a91b4 mch_33494718e66d6de30d3b mch_d7b2397e4a7cf0f57d9d
+mch_14b017c5b29386250def: life 2, stood still for 46.954 ms
+mch_14b017c5b29386250def: replacement and keeper observed, handoff_ns=52392633
+mch_14b017c5b29386250def: guest check passed on the same boot, ready_ns=271496715
+$ ninelives renew --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 --canary mch_14b017c5b29386250def@2 mch_3be3e98eb15de80416a1 mch_cc32af96bf844dedf41e mch_d76a032fabfb106a91b4 mch_33494718e66d6de30d3b mch_d7b2397e4a7cf0f57d9d
+ninelives: mch_14b017c5b29386250def: after guest check failed (vx exit 34), check vx access and /opt/nine-ready
+$ ninelives renew --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 --canary mch_14b017c5b29386250def@2 mch_3be3e98eb15de80416a1 mch_cc32af96bf844dedf41e mch_d76a032fabfb106a91b4 mch_33494718e66d6de30d3b mch_d7b2397e4a7cf0f57d9d
+canary mch_14b017c5b29386250def life 2 verified
+mch_3be3e98eb15de80416a1: life 2, stood still for 23.882 ms
+mch_3be3e98eb15de80416a1: replacement and keeper observed, handoff_ns=27515407
+mch_3be3e98eb15de80416a1: guest check passed on the same boot, ready_ns=10822806295
+ninelives: mch_3be3e98eb15de80416a1 exceeded readiness budget of 10000 ms. Remaining machines left alone
+$ ninelives status
+renewal stopped early, skipping the broken-build trial
+MACHINE                   LIFE  MONITOR  KEEPER  LAST DEATH        STOOD STILL  BUILD
+mch_14b017c5b29386250def  2     8729     8778    renewed 12 s ago  47.0 ms      installed
+mch_0782e4e9ca7050011bf0  1     8276     8330    never             -            before
+mch_3be3e98eb15de80416a1  2     8808     8852    renewed 10 s ago  23.9 ms      installed
+mch_cc32af96bf844dedf41e  1     8389     8453    never             -            before
+mch_d76a032fabfb106a91b4  1     8454     8523    never             -            before
+mch_33494718e66d6de30d3b  1     8524     8595    never             -            before
+mch_d7b2397e4a7cf0f57d9d  1     8596     8685    never             -            before
+##[error]Process completed with exit code 1.
