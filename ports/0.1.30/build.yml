@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 defaults: { run: { shell: bash } }
-concurrency: { group: "port30-${{ github.ref }}", cancel-in-progress: true }
+concurrency: { group: "port30-${{ github.ref }}", cancel-in-progress: false }
 jobs:
   build:
     runs-on: ubuntu-26.04

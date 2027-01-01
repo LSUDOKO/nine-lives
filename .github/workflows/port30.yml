@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 defaults: { run: { shell: bash } }
-concurrency: { group: "port30-${{ github.ref }}", cancel-in-progress: true }
+concurrency: { group: "port30-${{ github.ref }}", cancel-in-progress: false }
 jobs:
   build:
     runs-on: ubuntu-26.04
@@ -90,10 +90,10 @@ jobs:
           PYEND
       - if: always()
         run: |
-          mkdir -p logs && sudo cp -r /run/virtax/vmm logs/ 2> /dev/null || true
+          mkdir -p logs
           sudo journalctl -b --no-pager -u 'virtax*' > logs/worker.log 2> /dev/null || true
           sudo dmesg > logs/dmesg.log; sudo find logs -type s -delete; sudo chmod -R a+rX logs
-          ls -la /run/virtax/vmm; sudo tail -n 40 /run/virtax/vmm/*.log
+          sudo find /run/virtax/vmm -maxdepth 1 -type f -name '*.log' -exec tail -n 40 -- {} +
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "kills-${{ matrix.monitor }}-${{ matrix.target }}${{ matrix.size && '-big' }}", path: "kills.json\nkills.jsonl\nlogs" }
@@ -113,7 +113,7 @@ jobs:
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm.new
       - if: always()
-        run: sudo tail -n 60 /run/virtax/vmm/*.log
+        run: sudo find /run/virtax/vmm -maxdepth 1 -type f -name '*.log' -exec tail -n 60 -- {} +
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: renewal, path: renew.json }
@@ -136,7 +136,7 @@ jobs:
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/renew out/virtax-vmm --back out/virtax-vmm.before --out upgrade.json
       - if: always()
-        run: sudo tail -n 60 /run/virtax/vmm/*.log
+        run: sudo find /run/virtax/vmm -maxdepth 1 -type f -name '*.log' -exec tail -n 60 -- {} +
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: upgrade, path: upgrade.json }
@@ -155,7 +155,7 @@ jobs:
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/points
       - if: always()
-        run: sudo tail -n 150 /run/virtax/vmm/*.log
+        run: sudo find /run/virtax/vmm -maxdepth 1 -type f -name '*.log' -exec tail -n 150 -- {} +
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: points, path: points.json }
@@ -175,7 +175,7 @@ jobs:
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" ~/sdk/bin/python prove/stream
       - if: always()
-        run: sudo tail -n 60 /run/virtax/vmm/*.log
+        run: sudo find /run/virtax/vmm -maxdepth 1 -type f -name '*.log' -exec tail -n 60 -- {} +
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: stream, path: stream.json }
@@ -194,7 +194,7 @@ jobs:
           . ~/virtax/env
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/shapes
       - if: always()
-        run: sudo tail -n 150 /run/virtax/vmm/*.log
+        run: sudo find /run/virtax/vmm -maxdepth 1 -type f -name '*.log' -exec tail -n 150 -- {} +
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: shapes, path: shapes.json }
