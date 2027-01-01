@@ -39,7 +39,7 @@ Nine Lives replaces a running VM’s monitor on the same server. A keeper holds 
 
 **Can I run without the rescue module?** I froze the monitor so it could not replace a dead keeper, killed one of two keepers, then killed the monitor. The guest survived [100 of 100 paired failures on 0.1.25](evidence/2027-01-01-resilience) and [100 of 100 on Virtax 0.1.30](evidence/2027-01-01-port30/#larger-guests-with-no-rescue-module). On 0.1.30 each surviving 4 GiB guest kept one TCP session and verified 1.5 GiB of memory at the end of its run. Without the kernel module below, killing both keepers and the monitor stopped the guest on both versions. This experimental build needs no extra rescue module.
 
-**What if the kills never let it finish?** I kill the monitor, then one or two keepers at their work, and sometimes the new monitor too. On 0.1.30 [the client of a 1,000-round run timed out](evidence/2027-01-01-torn-timeout): a killed keeper had left a new monitor that the next one did not know, and two monitors served one machine for some milliseconds, just as the stalls began. Since [patch 0012](patches/0012-Have-one-new-monitor-at-a-time.patch) the next keeper ends that one first, and [3,400 of 3,400 rounds](evidence/2027-01-01-one-at-a-time) on nine servers were survived, with the same connection, boot and memory count in each, and no disk block read back wrong. **One failure is still open.** A shorter run before the patch [stopped at round 63](evidence/2027-01-01-torn-timeout/#the-shorter-test-also-failed-on-a-second-run) as a keeper fell silent. It has not come again, and I do not know its cause.
+**What if the kills never let it finish?** I kill the monitor, then one or two keepers at their work, and sometimes the new monitor too. On 0.1.30 [the client of a 1,000-round run timed out](evidence/2027-01-01-torn-timeout): a killed keeper had left a new monitor that the next one did not know, and two monitors served one machine for some milliseconds, just as the stalls began. Since [patch 0012](patches/0012-Have-one-new-monitor-at-a-time.patch) the next keeper ends that one first, and [3,400 of 3,400 rounds](evidence/2027-01-01-one-at-a-time) on nine servers were survived, with the same connection, boot and memory count in each, and no disk block read back wrong. A shorter run before the patch [stopped at round 63](evidence/2027-01-01-torn-timeout/#the-shorter-test-also-failed-on-a-second-run) as a keeper fell silent. It [most likely waited for the log's lock](evidence/2027-01-01-torn-timeout/#the-likely-cause-the-logs-lock), which a killed thread had left held. The same patch has a keeper write to that log no more.
 
 **The client deadline remains open.** On two KVM hosts with 50 scheduled requests per second, [shorter TCP timers](evidence/2027-01-01-port30/#do-earlier-tcp-retries-help-the-application) reduced the share taking at least 100 ms from 3.15% to 2.55%. The worst reply still took 162.85 ms. [Build and replay the 0.1.30 port](evidence/2027-01-01-port30/#reproduce).
 
@@ -673,7 +673,7 @@ These six were not met by the proofs. They were found by reading virtax's code, 
 
 ## Runs that failed, and what they mended
 
-At the last count the committed runs held 19,619 deaths on the patched monitor. Four machines were lost, one left its client without answers, and one miscounted its lives. All but one of these are mended: the silent keeper of the run `torn` is still unexplained.
+At the last count the committed runs held 19,619 deaths on the patched monitor. Four machines were lost, one left its client without answers, and one miscounted its lives. All of these are mended, one of them by inference: nobody saw what the silent keeper of the run `torn` waited for.
 
 | Run | What went wrong | What changed |
 | --- | --- | --- |
@@ -692,7 +692,7 @@ At the last count the committed runs held 19,619 deaths on the patched monitor. 
 | [clocks](evidence/2027-01-01-clocks) | All 100 machines lived on, but the proof could not match its kills to the client's slow answers: one server's clock of the day had jumped by 0.29 s during the run | The proof goes by clocks that nobody sets |
 | [outside](evidence/2027-01-01-outside) | After a kill of every process, two machines went on outside their control group: systemd may take it away before the new keeper is in it. In the same run a check in a guest took 10.8 s after a renewal, over its limit, and the renewal stopped there. The cause of that is not known | The keeper makes the group again, and the proof looks at the group and its limits after each round |
 | [main, first try](https://github.com/LSUDOKO/nine-lives/actions/runs/52099097519/attempts/1) | **The job that kills the storage server with the monitor never ended.** Its runner stopped answering during the proof and left no log, so the cause is not known: it may be GitHub's, or the kills may have hung the host. The same job ran again and passed in four minutes, as it had in the five runs before it | The commands of that proof have a limit now, and so has its step, so that a proof that hangs fails and leaves its logs |
-| [torn](evidence/2027-01-01-torn-timeout) | The keeper is killed at its work, again and again. **In one run two monitors had the machine at once, and its client timed out** after 293 s. In another a keeper fell silent at kill 63 and the machine did not come back | Patch 0012: one new monitor at a time. The silent keeper is not explained. The proof now says what each process waits on if it happens again |
+| [torn](evidence/2027-01-01-torn-timeout) | The keeper is killed at its work, again and again. **In one run two monitors had the machine at once, and its client timed out** after 293 s. In another a keeper fell silent at kill 63 and the machine did not come back | Patch 0012: one new monitor at a time, and a keeper that never writes to the log, whose lock a killed thread may have left held. That this was the silent keeper's trouble is an inference. The proof now says what each process waits on if it happens again |
 
 [evidence/README.md](evidence/README.md) tells of all of them.
 
@@ -828,7 +828,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [0009](patches/0009-Have-a-monitor-die-at-a-place-that-a-proof-names.patch) | +285 −1 | The 26 places and the counting device, only in the build for the proof |
 | [0010](patches/0010-Raise-a-vector-that-was-masked-as-its-monitor-died.patch) | +30 −2 | Raises again what was raised on a masked vector as the monitor died |
 | [0011](patches/0011-Have-a-machine-outlive-keeper-and-monitor-killed-at-.patch) | +501 −13 | Begins as a keeper where the kernel module made the process, and goes on with what a killed keeper left half done |
-| [0012](patches/0012-Have-one-new-monitor-at-a-time.patch) | +112 −19 | Ends the new monitor that a killed keeper started, and waits until it is gone, before another is started |
+| [0012](patches/0012-Have-one-new-monitor-at-a-time.patch) | +139 −11 | Ends the new monitor that a killed keeper started, and waits until it is gone, before another is started. Keeps a keeper from the log of the dead monitor |
 
 </details>
 

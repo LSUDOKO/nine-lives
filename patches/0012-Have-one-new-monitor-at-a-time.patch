@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
-Date: Fri, 1 Jan 2027 11:20:59 +0000
+Date: Fri, 1 Jan 2027 17:26:18 +0530
 Subject: [PATCH] Have one new monitor at a time
 
 A keeper that was killed between the start of a new monitor and the moment it
@@ -9,45 +9,28 @@ served the machine's rings, and its net stalled for good. The kernel now names
 the new monitor to the keeper's memory before it runs, and the next keeper
 waits until that one is gone.
 
-A keeper at its work also no longer writes to the monitor's log, whose lock a
-dead thread may have left held.
+A keeper also writes to the monitor's log no more. A thread killed as its line
+was written still holds the log's lock, and a keeper that had a word to say, as
+of an NMI whose delivery the kill cut short, waited for it for ever.
 ---
- worker/vmm/src/lives/alloc.rs          |  6 ++
- worker/vmm/src/lives/keeper.rs         | 99 +++++++++++++++++++++++---
- worker/vmm/src/lives/sys.rs            |  8 +++
- worker/vmm/src/vm/arch/x86_64/state.rs | 18 ++---
- 4 files changed, 112 insertions(+), 19 deletions(-)
+ worker/vmm/src/lives/keeper.rs | 142 ++++++++++++++++++++++++++++++---
+ worker/vmm/src/lives/sys.rs    |   8 ++
+ 2 files changed, 139 insertions(+), 11 deletions(-)
 
-diff --git a/worker/vmm/src/lives/alloc.rs b/worker/vmm/src/lives/alloc.rs
-index 0888f29e..b7487dad 100644
---- a/worker/vmm/src/lives/alloc.rs
-+++ b/worker/vmm/src/lives/alloc.rs
-@@ -47,6 +47,12 @@ pub unsafe fn keep() {
-     KEEPING.store(true, Ordering::SeqCst);
- }
- 
-+/// Whether this is a keeper at its work, which takes no lock: a thread that
-+/// died may have left it held, the log's among them.
-+pub fn keeping() -> bool {
-+    KEEPING.load(Ordering::Relaxed)
-+}
-+
- fn aside(layout: Layout) -> *mut u8 {
-     let mut next = NEXT.load(Ordering::Relaxed);
-     loop {
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
-index 71efaf90..8fbb53bd 100644
+index 71efaf90..aa5f82eb 100644
 --- a/worker/vmm/src/lives/keeper.rs
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -259,6 +259,7 @@ pub fn keep_what_is_left() -> ! {
+@@ -259,6 +259,8 @@ pub fn keep_what_is_left() -> ! {
      let died = sys::now();
      sys::gone(MONITOR.load(Ordering::Acquire));
      let died = held::ended().map_or(died, |ended| ended.min(died));
 +    sys::end_after(ALL);
++    say_nothing();
      let machine = MACHINE.load(Ordering::Acquire);
      if machine.is_null()
          || OVER.load(Ordering::SeqCst)
-@@ -267,7 +268,6 @@ pub fn keep_what_is_left() -> ! {
+@@ -267,7 +269,6 @@ pub fn keep_what_is_left() -> ! {
      {
          end(0);
      }
@@ -55,7 +38,22 @@ index 71efaf90..8fbb53bd 100644
      // SAFETY: the monitor is gone with every thread it had, and this process has one.
      unsafe { alloc::keep() };
      // SAFETY: the machine was published whole, and the only one that takes it away is dead.
-@@ -293,9 +293,9 @@ fn end(code: i32) -> ! {
+@@ -283,6 +284,14 @@ pub fn keep_what_is_left() -> ! {
+     end(code)
+ }
+ 
++/// Has nothing that this thread calls write to the log from here on. A thread of
++/// the monitor that was killed as its line was written still has the log's lock,
++/// and nobody lets go of it: who waits for it waits for ever. A keeper says what
++/// it has to say with `sys::say`, which takes none.
++fn say_nothing() {
++    std::mem::forget(tracing::dispatcher::set_default(&tracing::Dispatch::none()));
++}
++
+ /// The keeper ends, and nothing is left to be kept.
+ fn end(code: i32) -> ! {
+     held::let_go();
+@@ -293,9 +302,9 @@ fn end(code: i32) -> ! {
  static ESTATE: AtomicPtr<Estate> = AtomicPtr::new(null_mut());
  /// The machine's writes that no device has taken: KVM says each only once.
  static UNSERVED: AtomicPtr<Vec<proto::Write>> = AtomicPtr::new(null_mut());
@@ -67,7 +65,7 @@ index 71efaf90..8fbb53bd 100644
  
  /// All that is needed to start a new monitor.
  struct Estate {
-@@ -322,12 +322,50 @@ fn handed_over_before() -> bool {
+@@ -322,12 +331,50 @@ fn handed_over_before() -> bool {
      if will.taken_on() || will.ended() {
          return true;
      }
@@ -122,7 +120,7 @@ index 71efaf90..8fbb53bd 100644
  }
  
  /// The writes that are collected, also if a keeper was killed as it did.
-@@ -619,7 +657,6 @@ fn hand_over(
+@@ -619,7 +666,6 @@ fn hand_over(
      heirloom: &mut proto::Heirloom,
      handed: &[i32],
  ) -> anyhow::Result<Option<i32>> {
@@ -130,7 +128,7 @@ index 71efaf90..8fbb53bd 100644
      let will: &super::heir::Will = Box::leak(Box::new(super::heir::Will::write(heirloom)?));
      WILL.store(std::ptr::from_ref(will).cast_mut(), Ordering::Release);
      let option = CString::new(OPTION)?;
-@@ -643,15 +680,14 @@ fn hand_over(
+@@ -643,15 +689,14 @@ fn hand_over(
      let mut stack = vec![0u128; 4096];
      // SAFETY: the stack and what `start` reads outlive the child's use of them, as CLONE_VFORK holds this process until then.
      let child = unsafe {
@@ -148,10 +146,44 @@ index 71efaf90..8fbb53bd 100644
      let started = sys::now();
      loop {
          if will.taken_on() {
-@@ -690,6 +726,47 @@ fn hand_over(
+@@ -690,6 +735,81 @@ fn hand_over(
  mod tests {
      use super::*;
  
++    /// The log of a monitor whose thread died with its lock.
++    struct Locked;
++
++    impl tracing::Subscriber for Locked {
++        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
++            true
++        }
++        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
++            tracing::span::Id::from_u64(1)
++        }
++        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
++        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
++        fn event(&self, _: &tracing::Event<'_>) {
++            panic!("it waits for the log");
++        }
++        fn enter(&self, _: &tracing::span::Id) {}
++        fn exit(&self, _: &tracing::span::Id) {}
++    }
++
++    #[test]
++    fn a_keeper_waits_for_no_log_of_the_dead_monitor() {
++        let says = |silent: bool| {
++            std::thread::spawn(move || {
++                let _log = tracing::subscriber::set_default(Locked);
++                if silent {
++                    say_nothing();
++                }
++                tracing::info!("an NMI was cut short");
++            })
++        };
++        assert!(says(false).join().is_err(), "a monitor says it in its log");
++        assert!(says(true).join().is_ok(), "a keeper does not");
++    }
++
 +    /// What the child finds: whether it was named before it began.
 +    static NAMED: AtomicI32 = AtomicI32::new(-2);
 +
@@ -215,35 +247,3 @@ index 981c8f66..3e33edfd 100644
  pub fn name(name: &std::ffi::CStr) {
      call(
          libc::SYS_prctl,
-diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
-index b64f9820..ebc21a00 100644
---- a/worker/vmm/src/vm/arch/x86_64/state.rs
-+++ b/worker/vmm/src/vm/arch/x86_64/state.rs
-@@ -671,14 +671,16 @@ pub(super) fn nmi_cut_short(events: &mut kvm_vcpu_events) {
-     {
-         return;
-     }
--    tracing::info!(
--        exception_injected = events.exception.injected,
--        exception_pending = events.exception.pending,
--        nmi_injected = events.nmi.injected,
--        nmi_pending = events.nmi.pending,
--        nmi_masked = events.nmi.masked,
--        "KVM gives an NMI as an exception of its vector, as a hypervisor under it tells one whose delivery was cut short: it is made the NMI injected"
--    );
-+    if !crate::lives::alloc::keeping() {
-+        tracing::info!(
-+            exception_injected = events.exception.injected,
-+            exception_pending = events.exception.pending,
-+            nmi_injected = events.nmi.injected,
-+            nmi_pending = events.nmi.pending,
-+            nmi_masked = events.nmi.masked,
-+            "KVM gives an NMI as an exception of its vector, as a hypervisor under it tells one whose delivery was cut short: it is made the NMI injected"
-+        );
-+    }
-     events.exception = Default::default();
-     events.exception_has_payload = 0;
-     events.exception_payload = 0;
--- 
-2.43.0
-

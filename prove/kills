@@ -299,6 +299,9 @@ def main():
     try:
         drift = (clock_offset(client) - early) / (time.monotonic() - began)
         client_said = json.loads(client.stdout.readline())
+        if client_said["broken"]:
+            # It said its clock as it gave up, which may be long ago: that tells no drift.
+            drift = 0
         client_said["slow"] = [[round(at * (1 + drift), 1), took] for at, took in client_said["slow"]]
     except json.JSONDecodeError:
         client_said = {"broken": "it hung, or said nothing"}

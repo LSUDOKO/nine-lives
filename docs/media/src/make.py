@@ -13,8 +13,8 @@ from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[3]
 out = root / "docs/media"
-run = root / "evidence/2026-12-28-moved"
-casts = root / "evidence/2026-12-27-recorded-again"
+run = root / "evidence/2027-01-01-thousand-0.1.30"
+casts = root / "evidence/2027-01-01-recorded"
 fonts = root / "site/node_modules"
 
 CSS = f"""
@@ -134,9 +134,9 @@ def chart(wide, tall, title, under, body):
 def kills():
     body, left, right = "", 96, 1130
     up = lambda ms, base: base - 170 * math.log10(ms / 5) / 2
-    for n, (name, said) in enumerate((("monitor", "The monitor killed"), ("mixed", "One of four at random: the monitor, its keeper, the new monitor at its work, or just after"), ("young", "The new monitor killed within 3 ms of taking over"), ("crash", "The monitor ended by the signal of a fault: SIGSEGV, SIGBUS, SIGILL or SIGABRT"))):
+    for n, (name, said) in enumerate((("monitor", "The monitor killed"), ("mixed", "One of four at random: the monitor, its keeper, the new monitor at its work, or just after"), ("young", "The new monitor killed within 3 ms of taking over"), ("crash", "The monitor ended by the signal of a fault: SIGSEGV, SIGBUS, SIGILL or SIGABRT"), ("group", "Monitor and keeper killed together by the kernel, with the module loaded"))):
         base = 318 + n * 252
-        all_kills = json.loads((run / f"nine-{name}.json").read_text())["kills"]
+        all_kills = json.loads((run / f"{'held' if name == 'group' else 'nine'}-{name}.json").read_text())["kills"]
         assert len(all_kills) == 1000 and all(k["survived"] for k in all_kills)
         # The machine does not stand still for a keeper's death.
         ms = {i: k["standstill_ms"] for i, k in enumerate(all_kills) if k["target"] != "keeper"}
@@ -155,7 +155,7 @@ def kills():
     for i in (1, 250, 500, 750, 1000):
         body += text(left + i * (right - left) / 1000, base + 24, f"{i:,}", 13, anchor="middle")
     body += text((left + right) / 2, base + 48, "kill number", 14, anchor="middle")
-    return chart(1300, base + 70, "4,000 deaths, 4,000 survived", "How long the machine stood still at each, counted from the signal. Log scale. Nested KVM on shared GitHub runners.", body)
+    return chart(1300, base + 70, "5,000 deaths, 5,000 survived", "How long the machine stood still at each, counted from the signal. Log scale. Nested KVM on shared GitHub runners.", body)
 
 
 def stages():
@@ -278,14 +278,17 @@ def takeover():
 def banner(wide, tall):
     lockup = (root / "brand/lockup.svg").read_text().replace("<svg ", '<svg width="330" ', 1)
     middle = json.loads((run / "nine-monitor.json").read_text())["summary"]["standstill_ms"]["p50"]
-    facts = (("4,000 / 4,000", "deaths survived"), (f"{middle:.1f} ms", "median standstill"), ("0", "answers or blocks lost"))
+    lived = [json.loads(path.read_text())["summary"] for path in run.glob("*-*.json") if path.stem.startswith(("nine-", "held-")) and path.stem != "nine-both"]
+    count = sum(one["survived"] for one in lived)
+    assert count == sum(one["kills"] for one in lived)
+    facts = ((f"{count:,} / {count:,}", "deaths survived"), (f"{middle:.1f} ms", "median standstill"), ("0", "answers or blocks lost"))
     return f"""<div style="position:relative;width:{wide}px;height:{tall}px;overflow:hidden;background:#0a0302">
     <img src="file://{root}/brand/art/cat.webp" style="position:absolute;right:{-60 if wide < 1400 else 0}px;top:0;height:{tall}px">
     <div style="position:absolute;inset:0;background:linear-gradient(90deg,#0a0302 30%,#0a030200 62%)"></div>
     <div style="position:absolute;left:72px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;width:760px">
       {lockup}
       <h1 style="font-weight:600;font-size:92px;line-height:.98;letter-spacing:-.035em;margin-top:38px">Kill it.<br>It goes on.</h1>
-      <p style="font-size:25px;line-height:1.35;color:#d9cbbd;margin-top:24px;white-space:nowrap">A running virtax machine that survives <span style="font:500 22px Mono;color:#ffb454">kill -9</span> of its own monitor.</p>
+      <p style="font-size:25px;line-height:1.35;color:#d9cbbd;margin-top:24px;white-space:nowrap">A virtax machine that goes on when every process that held it is dead.</p>
       <div style="display:flex;gap:44px;margin-top:34px">{"".join(f'<div><div style="font-size:29px;font-weight:600">{a}</div><div style="font-size:16px;color:#bfad9f;margin-top:2px">{b}</div></div>' for a, b in facts)}</div>
     </div></div>"""
 
@@ -298,6 +301,7 @@ def shot(page, body, path):
 
 CASTS = {
     "stock": ("virtax's own monitor, killed once", "recorded in real time"),
+    "all": ("Every process of virtax on the server, killed at once", "recorded in real time"),
     "kill": ("Nine Lives, the same kill, twice", "recorded in real time"),
     "exec": ("The same command through vx, and through tools/exec", "recorded in real time"),
     "renew": ("A new build of the monitor under five running machines", "recorded in real time"),

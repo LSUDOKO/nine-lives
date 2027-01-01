@@ -292,10 +292,10 @@ index 37202770..7b4060e2 100644
  pub mod storage;
 diff --git a/worker/vmm/src/lives/alloc.rs b/worker/vmm/src/lives/alloc.rs
 new file mode 100644
-index 00000000..b7487dad
+index 00000000..0888f29e
 --- /dev/null
 +++ b/worker/vmm/src/lives/alloc.rs
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,106 @@
 +//! The monitor's allocator. When the monitor dies its threads may leave the
 +//! locks of the C library's allocator held, and nobody ever lets them go. The
 +//! keeper, which goes on in the same memory, takes its own from a stretch that
@@ -343,12 +343,6 @@ index 00000000..b7487dad
 +/// No thread but the caller's runs in this memory any more.
 +pub unsafe fn keep() {
 +    KEEPING.store(true, Ordering::SeqCst);
-+}
-+
-+/// Whether this is a keeper at its work, which takes no lock: a thread that
-+/// died may have left it held, the log's among them.
-+pub fn keeping() -> bool {
-+    KEEPING.load(Ordering::Relaxed)
 +}
 +
 +fn aside(layout: Layout) -> *mut u8 {
@@ -1809,10 +1803,10 @@ index 00000000..1b18740f
 +}
 diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
 new file mode 100644
-index 00000000..8fbb53bd
+index 00000000..aa5f82eb
 --- /dev/null
 +++ b/worker/vmm/src/lives/keeper.rs
-@@ -0,0 +1,864 @@
+@@ -0,0 +1,907 @@
 +//! The keeper: the process that a machine's monitor leaves behind when it dies.
 +//!
 +//! It is made with `clone(CLONE_VM | CLONE_FILES)` and is no thread of the
@@ -2075,6 +2069,7 @@ index 00000000..8fbb53bd
 +    sys::gone(MONITOR.load(Ordering::Acquire));
 +    let died = held::ended().map_or(died, |ended| ended.min(died));
 +    sys::end_after(ALL);
++    say_nothing();
 +    let machine = MACHINE.load(Ordering::Acquire);
 +    if machine.is_null()
 +        || OVER.load(Ordering::SeqCst)
@@ -2096,6 +2091,14 @@ index 00000000..8fbb53bd
 +        }
 +    };
 +    end(code)
++}
++
++/// Has nothing that this thread calls write to the log from here on. A thread of
++/// the monitor that was killed as its line was written still has the log's lock,
++/// and nobody lets go of it: who waits for it waits for ever. A keeper says what
++/// it has to say with `sys::say`, which takes none.
++fn say_nothing() {
++    std::mem::forget(tracing::dispatcher::set_default(&tracing::Dispatch::none()));
 +}
 +
 +/// The keeper ends, and nothing is left to be kept.
@@ -2540,6 +2543,40 @@ index 00000000..8fbb53bd
 +#[cfg(test)]
 +mod tests {
 +    use super::*;
++
++    /// The log of a monitor whose thread died with its lock.
++    struct Locked;
++
++    impl tracing::Subscriber for Locked {
++        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
++            true
++        }
++        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
++            tracing::span::Id::from_u64(1)
++        }
++        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
++        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
++        fn event(&self, _: &tracing::Event<'_>) {
++            panic!("it waits for the log");
++        }
++        fn enter(&self, _: &tracing::span::Id) {}
++        fn exit(&self, _: &tracing::span::Id) {}
++    }
++
++    #[test]
++    fn a_keeper_waits_for_no_log_of_the_dead_monitor() {
++        let says = |silent: bool| {
++            std::thread::spawn(move || {
++                let _log = tracing::subscriber::set_default(Locked);
++                if silent {
++                    say_nothing();
++                }
++                tracing::info!("an NMI was cut short");
++            })
++        };
++        assert!(says(false).join().is_err(), "a monitor says it in its log");
++        assert!(says(true).join().is_ok(), "a keeper does not");
++    }
 +
 +    /// What the child finds: whether it was named before it began.
 +    static NAMED: AtomicI32 = AtomicI32::new(-2);
@@ -4475,7 +4512,7 @@ index 98020fd0..34a43f1d 100644
      ports.insert(u64::from(layout::PCI_PORTS), 8, configuration);
      memory.insert(layout::ECAM, layout::ECAM_SIZE, ecam);
 diff --git a/worker/vmm/src/vm/arch/x86_64/state.rs b/worker/vmm/src/vm/arch/x86_64/state.rs
-index bfdd1f73..ebc21a00 100644
+index bfdd1f73..b64f9820 100644
 --- a/worker/vmm/src/vm/arch/x86_64/state.rs
 +++ b/worker/vmm/src/vm/arch/x86_64/state.rs
 @@ -300,10 +300,30 @@ pub fn save_processor_as(
@@ -4523,31 +4560,6 @@ index bfdd1f73..ebc21a00 100644
      Ok((
          saved::Processor {
              cpuid: cpuid.as_slice().iter().map(bytes).collect(),
-@@ -656,14 +671,16 @@ pub(super) fn nmi_cut_short(events: &mut kvm_vcpu_events) {
-     {
-         return;
-     }
--    tracing::info!(
--        exception_injected = events.exception.injected,
--        exception_pending = events.exception.pending,
--        nmi_injected = events.nmi.injected,
--        nmi_pending = events.nmi.pending,
--        nmi_masked = events.nmi.masked,
--        "KVM gives an NMI as an exception of its vector, as a hypervisor under it tells one whose delivery was cut short: it is made the NMI injected"
--    );
-+    if !crate::lives::alloc::keeping() {
-+        tracing::info!(
-+            exception_injected = events.exception.injected,
-+            exception_pending = events.exception.pending,
-+            nmi_injected = events.nmi.injected,
-+            nmi_pending = events.nmi.pending,
-+            nmi_masked = events.nmi.masked,
-+            "KVM gives an NMI as an exception of its vector, as a hypervisor under it tells one whose delivery was cut short: it is made the NMI injected"
-+        );
-+    }
-     events.exception = Default::default();
-     events.exception_has_payload = 0;
-     events.exception_payload = 0;
 diff --git a/worker/vmm/src/vm/hotplug.rs b/worker/vmm/src/vm/hotplug.rs
 index 02a47cea..18f5c6ef 100644
 --- a/worker/vmm/src/vm/hotplug.rs

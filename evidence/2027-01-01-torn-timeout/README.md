@@ -29,3 +29,11 @@ The storage server said the same of four kills in this run, and of none in the s
 The [post-merge job](https://github.com/LSUDOKO/nine-lives/actions/runs/53122292881/job/164502038718) planned 100 rounds. It confirmed 62 recoveries. Round 63 interrupted two keepers. The [journal](short.lives) records monitor 11414 handing over to 11483 with a 19.737 ms standstill. The [harness](short.json) found no qualifying successor within its time limit. The client reported a timeout 78.4 seconds into its run.
 
 The injector can kill the child of a keeper at work. Its list of targeted children is missing from this archive, so the journal alone cannot tell us whether the injector also killed 11483. The earlier long run had a different symptom. Both remain failures. The same audit command above checks this second report against the last journal transition. [Archive ID and digest](short.tsv)
+
+### The likely cause: the log's lock
+
+Monitor 11483 had the machine at 10:06:04.945452. Its log ends 0.7 ms later, on a whole line: `the machine is restored`. The line that always follows, `listening`, never came. So it was killed as it wrote, and a thread that is killed as its `write` returns does not come back to let go of the log's lock.
+
+Its keeper lived. The kernel module made no other, and the worker's log says at 10:06:11 that the monitor's socket took its call and did not answer. A keeper waits for nothing but the death of its monitor, with one exception that reading the code showed: if a processor was stopped in the middle of the delivery of an NMI, the code that reads it says so in the log. A monitor that takes a machine on sends such an NMI in the same millisecond. The keeper then waits for a lock that a dead thread holds.
+
+I did not catch the keeper at it, so this is what fits and not what was seen. [Patch 0012](../../patches/0012-Have-one-new-monitor-at-a-time.patch) takes the log away from a keeper as it begins, whatever the line, and a test shows that it then waits for none.
