@@ -54,3 +54,7 @@ I also tested recovery of a stock Linux point. Twice the returning voter had los
 In three trials the slowest transaction was always the first. The gateway had already accepted the client when it began connecting to the primary and standby. I moved those connections ahead of the listener and made the buyer wait for readiness. I kept request one in the sample. All 900 writes in the next three trials finished within 44.09 ms, including the three transitions to the surviving service. The cost is an already running copy and two reserved connections.
 
 I also tested a different failure boundary on two KVM runners. The second Linux copy reproduced the answer I withheld on the first. Resuming it took 7.06 ms through the serial response, but waiting for the missing message and recording the result took the full interval to 22.52 seconds. The [timelines and limitations](warm.md) explain why these numbers answer different questions.
+
+## Can writes continue while the source disappears?
+
+I gave the destination sole authority over receipts before injecting the failure. It could commit locally even while the source was unreachable. Across two KVM pairs, the slowest of 600 timed writes took 11.91 ms. I counted 276 more commits after the harness confirmed loss of the source processes. The cost is a second running copy, deterministic computation, isolated effects and a destination that must stay alive. The [records](host-loss.md) distinguish continued service from detecting a power failure.

@@ -50,6 +50,8 @@ These are observed maxima on disposable runners. The comparison changes the read
 
 ## Can a whole Linux kernel continue on a second runner?
 
+This section describes the original timeout-based run. The current [active experiment](host-loss.md) records receipts on the destination while the primary disappears. The old two-runner records remain reproducible offline.
+
 [This separate test](https://github.com/LSUDOKO/nine-lives/actions/runs/53190191474) ran on two Ubuntu runners with distinct boot IDs. Each hosted a Virtax SQLite witness. A separate QEMU/KVM guest ran a two-vCPU Linux kernel with an initramfs service. Its only application I/O was the serial stream. The guest had no network, persistent disks or credentials. It has no migration callback.
 
 1. The primary executed inputs 1–4. The source stopped its CPUs and exported a QEMU migration stream. The destination checked its SHA-256 and loaded it paused. The source continued on its original runner.
