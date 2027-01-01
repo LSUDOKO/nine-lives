@@ -1,4 +1,6 @@
 # What the runs showed
+[**The run of v0.4.0: 9,100 deaths on virtax 0.1.30, all survived**](2027-01-01-thousand-0.1.30), [run 53139622918](https://github.com/LSUDOKO/nine-lives/actions/runs/53139622918) · [The sessions recorded with it](2027-01-01-recorded), [run 53140206418](https://github.com/LSUDOKO/nine-lives/actions/runs/53140206418)
+
 [One new monitor at a time: 12,400 rounds of kills that tear the recovery](2027-01-01-one-at-a-time) · [The two failures before it](2027-01-01-torn-timeout)
 
 [Every process killed at once, with the kernel module](2027-01-01-held) · [A run that a jumping clock failed](2027-01-01-clocks) · [Machines that went on outside their control group](2027-01-01-outside)

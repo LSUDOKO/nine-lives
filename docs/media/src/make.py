@@ -159,7 +159,7 @@ def kills():
 
 
 def stages():
-    said = json.loads((run / "stages.json").read_text())["kills"]
+    said = json.loads((root / "evidence/2026-12-28-moved/stages.json").read_text())["kills"]
     middle = sorted(said, key=sum)[450:550]
     parts = [sum(k[i] for k in middle) / 1e5 for i in range(5)]
     names = [("Read the machine", "the keeper wakes and reads the processors from KVM"), ("Free its devices", "disk sessions closed, taps taken from vhost"),
@@ -239,7 +239,7 @@ def architecture():
 
 
 def takeover():
-    said = json.loads((run / "stages.json").read_text())["kills"]
+    said = json.loads((root / "evidence/2026-12-28-moved/stages.json").read_text())["kills"]
     middle = sorted(said, key=sum)[450:550]
     ends = [sum(sum(k[:i]) for k in middle) / 1e5 for i in range(6)]
     xs = dict(monitor=250, journal=430, keeper=610, kvm=790, heir=970)
