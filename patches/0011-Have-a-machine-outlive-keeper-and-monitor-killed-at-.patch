@@ -13,20 +13,20 @@ had read of the machine, and the monitor it had started, it leaves in that
 memory: the writes that KVM says only once are not lost, and a monitor that had
 not taken the machine yet is not to get it any more.
 ---
- worker/vmm/src/lives/held.rs     | 273 +++++++++++++++++++++++++++++++
+ worker/vmm/src/lives/held.rs     | 274 +++++++++++++++++++++++++++++++
  worker/vmm/src/lives/keeper.rs   | 133 +++++++++++++--
  worker/vmm/src/lives/mod.rs      |   4 +
  worker/vmm/src/lives/snapshot.rs |   9 +-
  worker/vmm/src/lives/sys.rs      |  94 +++++++++++
- 5 files changed, 500 insertions(+), 13 deletions(-)
+ 5 files changed, 501 insertions(+), 13 deletions(-)
  create mode 100644 worker/vmm/src/lives/held.rs
 
 diff --git a/worker/vmm/src/lives/held.rs b/worker/vmm/src/lives/held.rs
 new file mode 100644
-index 00000000..b62e67ec
+index 00000000..1b18740f
 --- /dev/null
 +++ b/worker/vmm/src/lives/held.rs
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,274 @@
 +//! The monitor's memory and descriptors outlive every process that has them.
 +//!
 +//! The keeper outlives the monitor, and dies with it when one kill takes both:
@@ -132,8 +132,8 @@ index 00000000..b62e67ec
 +
 +/// Has the calling process in the control group at `path`. systemd takes the
 +/// group of a service away once every process in it is dead, which may be before
-+/// this one is in it: it is made again then, and systemd goes on with it, limits
-+/// and all, as it starts the service. Whether the process is in it.
++/// this one is in it: it is made again then, and systemd goes on with it as it
++/// starts the service. Whether the process is in it.
 +fn join(path: &CStr) -> bool {
 +    for _ in 0..JOINS {
 +        let group = sys::open(path, libc::O_PATH | libc::O_DIRECTORY);
@@ -146,6 +146,7 @@ index 00000000..b62e67ec
 +                return true;
 +            }
 +        }
++        sys::say("virtax-keeper: the control group of the monitor is gone: it is made again\n");
 +        sys::make_directory(path);
 +    }
 +    false

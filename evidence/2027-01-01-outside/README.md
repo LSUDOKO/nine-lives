@@ -6,9 +6,11 @@ Two jobs of [run 53115953123](https://github.com/LSUDOKO/nine-lives/actions/runs
 
 [everything.json](everything.json) is its record. In four rounds every process of virtax was killed and both machines went on. The fifth kill did not meet them: the list of what it killed has neither their monitors nor their keepers, and both monitors wrote to their logs 11 s later.
 
-The proof kills by control group, and after the fourth round the two machines were in none of virtax's. When every process of a service is dead, systemd takes the service's control group away. The new keeper, which the kernel module makes, joined the group that its monitor had been in, but did not look whether it could. If systemd was first, the keeper, and every monitor after it, stayed where the kernel makes processes: in no service's group, so without the service's limits on memory and processors, and out of reach of a stop of the service.
+The proof kills by control group, so after the fourth round the two machines were in none of virtax's. The record does not say how they left it. What the code allows is this: when every process of a service is dead, systemd takes the service's control group away. The new keeper, which the kernel module makes, joined the group that its monitor had been in, but did not look whether it could. If systemd was first, the keeper, and every monitor after it, stayed where the kernel makes processes, in no service's group.
 
-That is a fault of patch 0011, in the published code since it came. The keeper now makes the group again if it is gone, and joins that. systemd goes on with a group that it finds as it starts the service. The test `a_group_that_was_taken_away_is_made_again` fails without the change and passes with it. `prove/everything` now checks the group of each monitor and keeper after each round, where before only a kill that missed could show it.
+What that costs: systemd no longer counts the machine to the service, and a limit that an operator sets on the service does not hold for it. virtax's own unit sets none on memory or processors, and a stop of the service leaves the monitors alone either way.
+
+It is a fault of patch 0011, in this repository since the patch came, and in no release. The keeper now makes the group again if it is gone, says so in the monitor's log, and joins it. The test `a_group_that_was_taken_away_is_made_again` fails without the change and passes with it; there is no systemd in that test. `prove/everything` now checks after each round that monitor and keeper are in the group the machine began in, and that systemd's limits on it are what they were. Before, only a kill that missed could show it.
 
 ## `renewal`
 
