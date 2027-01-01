@@ -1,0 +1,86 @@
+diff --git a/worker/vmm/src/lives/heir.rs b/worker/vmm/src/lives/heir.rs
+index 294b7f3..f50757c 100644
+--- a/worker/vmm/src/lives/heir.rs
++++ b/worker/vmm/src/lives/heir.rs
+@@ -498,7 +498,9 @@ pub fn overlap(
+         return jobs;
+     }
+     let Some(base) = SAID_IN.get() else { return jobs };
+-    let Ok(file) = File::open(base.with_extension("sweep")) else { return jobs };
++    let twin = base.with_extension("twin").exists();
++    let marker = if twin { "twin" } else { "sweep" };
++    let Ok(file) = File::open(base.with_extension(marker)) else { return jobs };
+     use std::io::Read;
+     let mut bytes = Vec::new();
+     if file.take(65537).read_to_end(&mut bytes).is_err() {
+@@ -506,37 +508,43 @@ pub fn overlap(
+     }
+     let Some(spans) = scan_ranges(&bytes) else { return jobs };
+     let present = gate.present();
+-    let Some((id, cell)) = cpus.iter().enumerate()
+-        .find(|(i, _)| present.get(*i) == Some(&false)) else { return jobs };
+-    let cell = cell.clone();
+-    let gate = gate.clone();
+-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+-    if let Ok(job) = std::thread::Builder::new().spawn(move || {
+-        'ranges: for (mut pos, end) in spans {
+-            while pos < end {
+-                if std::time::Instant::now() >= deadline || gate.present_now().contains(&id) {
+-                    break 'ranges;
+-                }
+-                // Even a parked processor briefly locks its cell at startup.
+-                // Never block behind KVM_RUN or hold a lock across backoff.
+-                let cpu = match cell.try_lock() {
+-                    Ok(cpu) => cpu,
+-                    Err(std::sync::TryLockError::WouldBlock) => {
+-                        std::thread::sleep(std::time::Duration::from_micros(50));
+-                        continue;
++    let width = if twin { 2 } else { 1 };
++    let parked: Vec<_> = cpus.iter().enumerate()
++        .filter(|(i, _)| present.get(*i) == Some(&false)).take(width).collect();
++    if parked.len() != width { return jobs; }
++    for (lane, (id, cell)) in parked.into_iter().enumerate() {
++        // Disjoint runs let each worker prepare consecutive guest frames.
++        let spans: Vec<_> = spans.iter().copied().skip(lane).step_by(width).collect();
++        let cell = cell.clone();
++        let gate = gate.clone();
++        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
++        if let Ok(job) = std::thread::Builder::new().spawn(move || {
++            'ranges: for (mut pos, end) in spans {
++                while pos < end {
++                    if std::time::Instant::now() >= deadline || gate.present_now().contains(&id) {
++                        break 'ranges;
++                    }
++                    // Even a parked processor briefly locks its cell at startup.
++                    // Never block behind KVM_RUN or hold a lock across backoff.
++                    let cpu = match cell.try_lock() {
++                        Ok(cpu) => cpu,
++                        Err(std::sync::TryLockError::WouldBlock) => {
++                            std::thread::sleep(std::time::Duration::from_micros(50));
++                            continue;
++                        }
++                        Err(_) => break 'ranges,
++                    };
++                    if gate.present_now().contains(&id) || !advance(cpu.as_raw_fd(), &mut pos, end) {
++                        break 'ranges;
+                     }
+-                    Err(_) => break 'ranges,
+-                };
+-                if gate.present_now().contains(&id) || !advance(cpu.as_raw_fd(), &mut pos, end) {
+-                    break 'ranges;
+                 }
+             }
++            if let Some(machine) = lock(&SAID).as_deref() {
++                say(machine);
++            }
++        }) {
++            jobs.push(job);
+         }
+-        if let Some(machine) = lock(&SAID).as_deref() {
+-            say(machine);
+-        }
+-    }) {
+-        jobs.push(job);
+     }
+     jobs
+ }

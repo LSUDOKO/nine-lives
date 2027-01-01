@@ -40,6 +40,8 @@ def plan(heavy=False, hints=False):
         modes = ("tcp-stock", "tcp-40", "tcp-20")
     if hints == "sweep":
         modes = ("demand", "forward", "reverse")
+    if hints == "lanes":
+        modes = ("demand", "forward", "twin")
     if hints == "feedback":
         modes = ("demand", "forward", "adaptive")
     rng = random.Random(52)
@@ -49,7 +51,7 @@ def plan(heavy=False, hints=False):
 
 def sweep_order(order, mode):
     # Reverse 512 KiB blocks, preserving ascending runs within each block.
-    if mode == "forward":
+    if mode in ("forward","twin"):
         return order
     if mode != "reverse" or len(order) != 65536:
         raise ValueError("invalid sweep")
@@ -91,7 +93,7 @@ def verify(report):
         raise ValueError("missing identity or wrong working set")
     seq, build = 1, 0
     fixed = "period_ns" in rows[0]
-    if hints in ("sweep", "feedback") and not fixed:
+    if hints in ("sweep", "feedback", "lanes") and not fixed:
         raise ValueError("direction trial requires fixed arrivals")
     result = {}
     traffic = {}
@@ -114,7 +116,7 @@ def verify(report):
         if (type(count) is not int or count % 4096 or not 0 <= count <= 256 << 20
                 or (count == 0) != (mode == "demand")):
             raise ValueError(f"invalid coverage {i}")
-        if mode in ("adaptive", "forward", "reverse", "hinted", "early", "duo", "stage2", "stage4", "ordered") and count != 128 << 20:
+        if mode in ("twin", "adaptive", "forward", "reverse", "hinted", "early", "duo", "stage2", "stage4", "ordered") and count != 128 << 20:
             raise ValueError("incomplete hinted mapping")
         if hints in ("service", "stripes", "transport"):
             if not fixed or count != 128 << 20:
@@ -233,6 +235,8 @@ def live(heavy=False, hints=False, fixed=False):
             prefix = PROGRAM.with_name("hot26.py").read_text() if hints else ""
             if hints in ("service", "stripes", "transport"):
                 prefix += "\nSERVICE_PROFILE = True\n"
+            if hints == "lanes":
+                prefix += "\nIMMEDIATE_REPLIES = True\n"
             if hints == "stripes":
                 import base64
                 lib = Path(temp) / "scan.so"
@@ -257,7 +261,7 @@ def live(heavy=False, hints=False, fixed=False):
         bitmap = bytes.fromhex(vx("machine", "exec", server, "--", "cat", "/tmp/checked-pages"))
         if len(bitmap) != 65536 or max(bitmap) > 1 or sum(bitmap) != 32768:
             raise ValueError("invalid guest hint")
-        if hints in ("order", "sweep", "feedback"):
+        if hints in ("order", "sweep", "feedback", "lanes"):
             order = bytes.fromhex(vx("machine", "exec", server, "--", "cat", "/tmp/checked-order"))
             check_order(order, bitmap)
         base_marker = hint_path(server)
@@ -281,9 +285,9 @@ def live(heavy=False, hints=False, fixed=False):
                     build ^= 1
                     subprocess.run([tool, "install", files[build]], check=True, timeout=30)
                 mapping = "duo" if hints in ("service", "stripes", "transport") else mode
-                if mode in ("adaptive", "forward", "reverse"):
+                if mode in ("twin", "adaptive", "forward", "reverse"):
                     lead = lead_pages(rows, action) if mode == "adaptive" else 0
-                    marker = base_marker.with_suffix(".sweep")
+                    marker = base_marker.with_suffix(".twin" if mode=="twin" else ".sweep")
                     with marker.open("xb") as dst:
                         dst.write(rotated(order, lead) if mode == "adaptive" else sweep_order(order, mode))
                 elif mapping in ("hinted", "early", "duo", "stage2", "stage4", "ordered"):
@@ -301,7 +305,7 @@ def live(heavy=False, hints=False, fixed=False):
                     if ("period_ns" in sample) != fixed:
                         raise RuntimeError("observer used the wrong arrival mode")
                 finally:
-                    if mapping in ("adaptive", "forward", "reverse", "hinted", "early", "duo", "stage2", "stage4", "ordered"):
+                    if mapping in ("twin", "adaptive", "forward", "reverse", "hinted", "early", "duo", "stage2", "stage4", "ordered"):
                         marker.unlink()
                     elif mode != "demand":
                         policy(Path(RUN), server, "off")
@@ -340,17 +344,18 @@ if __name__ == "__main__":
     parser.add_argument("--stage", action="store_true")
     parser.add_argument("--order", action="store_true")
     profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--lanes", action="store_true")
     profile.add_argument("--feedback", action="store_true")
     profile.add_argument("--sweep", action="store_true")
     profile.add_argument("--service", action="store_true")
     profile.add_argument("--transport", action="store_true")
     profile.add_argument("--stripes", action="store_true")
     args = parser.parse_args()
-    if (args.feedback or args.sweep or args.service or args.stripes or args.transport) and (not args.live or not args.heavy or not args.fixed_rate or args.stage or args.order or args.hints or args.schedule):
+    if (args.lanes or args.feedback or args.sweep or args.service or args.stripes or args.transport) and (not args.live or not args.heavy or not args.fixed_rate or args.stage or args.order or args.hints or args.schedule):
         parser.error("a service or sweep trial requires --live --heavy --fixed-rate without other policies")
     if (args.stage or args.order) and (args.stage == args.order or not args.live or not args.heavy or not args.fixed_rate or args.hints or args.schedule):
         parser.error("--stage or --order requires --live --heavy --fixed-rate without other hint policies")
-    hints = "feedback" if args.feedback else "sweep" if args.sweep else "order" if args.order else "stage" if args.stage else "schedule" if args.schedule else args.hints
+    hints = "lanes" if args.lanes else "feedback" if args.feedback else "sweep" if args.sweep else "order" if args.order else "stage" if args.stage else "schedule" if args.schedule else args.hints
     data = live(args.heavy, "transport" if args.transport else "stripes" if args.stripes else "service" if args.service else hints, args.fixed_rate) if args.live else json.loads(args.verify.read_text())
     print(json.dumps(verify(data), indent=2))
     if data.get("hints") in ("stage", "order") and any(row["host_failed"] for row in data["rows"]):
