@@ -1,0 +1,19 @@
+# virtax main at ffa62d95, as it is, with the new tests
+
+$ cargo test -q -p virtax-worker --bins what_a_host_service_started
+running 2 tests
+services::host::tests::what_a_host_service_started_ends_with_it_before_it_is_started_again --- FAILED
+services::host::tests::what_a_host_service_started_is_killed_after_the_patience_too --- FAILED
+failures:
+---- services::host::tests::what_a_host_service_started_ends_with_it_before_it_is_started_again stdout ----
+thread 'services::host::tests::what_a_host_service_started_ends_with_it_before_it_is_started_again' (30826) panicked at worker/bin/src/services/host/tests.rs:2759:5:
+3 copies were started, and what 3 of them started runs still: [30849, 30909, 31013]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+---- services::host::tests::what_a_host_service_started_is_killed_after_the_patience_too stdout ----
+thread 'services::host::tests::what_a_host_service_started_is_killed_after_the_patience_too' (30827) panicked at worker/bin/src/services/host/tests.rs:2784:5:
+the service's program is ended, and [30854], which it started, runs on 20s later
+failures:
+    services::host::tests::what_a_host_service_started_ends_with_it_before_it_is_started_again
+    services::host::tests::what_a_host_service_started_is_killed_after_the_patience_too
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 1387 filtered out; finished in 20.10s
+error: test failed, to rerun pass `-p virtax-worker --bin virtax-worker`

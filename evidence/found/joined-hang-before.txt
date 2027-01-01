@@ -1,0 +1,24 @@
+# virtax main at ffa62d95, as it is, with the new tests (in sdk/python, after ./generate)
+
+$ python -m pytest -q --tb=short tests/test_inside.py -k 'broke or until_it_can'
+F..F                                                                     [100%]
+=================================== FAILURES ===================================
+______ test_a_joined_command_whose_call_broke_ends_when_it_is_read_again _______
+tests/test_inside.py:434: in test_a_joined_command_whose_call_broke_ends_when_it_is_read_again
+    assert not reading.is_alive(), "read again after its call broke, the command waits for good (10 s here)"
+E   AssertionError: read again after its call broke, the command waits for good (10 s here)
+E   assert not True
+E    +  where True = is_alive()
+E    +    where is_alive = <Thread(Thread-22 (<lambda>), started daemon 140674968037056)>.is_alive
+__ test_a_program_that_joins_again_until_it_can_goes_on_once_the_api_is_back ___
+tests/test_inside.py:498: in test_a_program_that_joins_again_until_it_can_goes_on_once_the_api_is_back
+    assert said == [virtax.Output(bytes=b"one\n"), virtax.Exited(code=0)], (
+E   AssertionError: the API has answered again since, and the program has [Output(bytes=b'one\n')] after 45 s
+E   assert [Output(bytes=b'one\n')] == [Output(bytes...xited(code=0)]
+E     
+E     Right contains one more item: Exited(code=0)
+E     Use -v to get more diff
+=========================== short test summary info ============================
+FAILED tests/test_inside.py::test_a_joined_command_whose_call_broke_ends_when_it_is_read_again
+FAILED tests/test_inside.py::test_a_program_that_joins_again_until_it_can_goes_on_once_the_api_is_back
+2 failed, 2 passed, 17 deselected in 55.73s

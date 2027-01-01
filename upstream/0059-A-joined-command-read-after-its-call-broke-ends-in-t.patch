@@ -1,0 +1,213 @@
+From 9e523e7a2af94e25d4ae37a9e7a253e8d99b6eba Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 05:03:47 +0000
+Subject: [PATCH] A joined command read after its call broke ends, in the
+ blocking Python client too
+
+---
+ sdk/python/src/virtax/_io/blocking.py |   7 ++
+ sdk/python/tests/test_inside.py       | 142 ++++++++++++++++++++++++++
+ 2 files changed, 149 insertions(+)
+
+diff --git a/sdk/python/src/virtax/_io/blocking.py b/sdk/python/src/virtax/_io/blocking.py
+index d9939533..43484e42 100644
+--- a/sdk/python/src/virtax/_io/blocking.py
++++ b/sdk/python/src/virtax/_io/blocking.py
+@@ -301,6 +301,7 @@ class Pending(Generic[Item]):
+         self._items = items
+         self._read: queue.Queue[tuple[bool, Item | None] | BaseException] = queue.Queue()
+         self._reader: threading.Thread | None = None
++        self._over = False
+ 
+     def _reading(self) -> None:
+         try:
+@@ -311,6 +312,10 @@ class Pending(Generic[Item]):
+             self._read.put(failed)
+ 
+     def next(self, within: float | None) -> Item | object:
++        """The next item; TIMED_OUT when none came within WITHIN seconds; StopIteration at the end, and ever after the
++        end or a failure: the thread has put its last by then."""
++        if self._over:
++            raise StopIteration
+         if self._reader is None:
+             self._reader = threading.Thread(target=self._reading, daemon=True)
+             self._reader.start()
+@@ -319,9 +324,11 @@ class Pending(Generic[Item]):
+         except queue.Empty:
+             return TIMED_OUT
+         if isinstance(got, BaseException):
++            self._over = True
+             raise got
+         more, item = got
+         if not more:
++            self._over = True
+             raise StopIteration
+         return item
+ 
+diff --git a/sdk/python/tests/test_inside.py b/sdk/python/tests/test_inside.py
+index 349a2271..6996b740 100644
+--- a/sdk/python/tests/test_inside.py
++++ b/sdk/python/tests/test_inside.py
+@@ -3,6 +3,10 @@
+ from __future__ import annotations
+ 
+ import asyncio
++import contextlib
++import socket
++import threading
++from collections.abc import Iterator
+ from datetime import timedelta
+ 
+ import pytest
+@@ -10,6 +14,7 @@ import pytest
+ import virtax
+ from virtax._async._wire import AsyncWire
+ from virtax._async._wire import Method as AsyncMethod
++from virtax._dial import dialing
+ from virtax._proto.virtax.cluster import cluster_pb2
+ from virtax._proto.virtax.control import machine_pb2
+ from virtax._proto.virtax.machine import model_pb2
+@@ -356,3 +361,140 @@ def test_a_join_again_types_the_end_again_when_it_was_typed() -> None:
+     sent.clear()
+     asyncio.run(command._type_again(b"5678", False))
+     assert [one.WhichOneof("typed") for one in sent] == ["bytes"]
++
++
++class Way:
++    """A way to the fake of control that a test can cut: every connection through it ends at once."""
++
++    def __init__(self, port: int) -> None:
++        self._port = port
++        self._open: list[socket.socket] = []
++        self.away = False
++        self._listening = socket.create_server(("127.0.0.1", 0))
++        self.port = int(self._listening.getsockname()[1])
++        threading.Thread(target=self._serve, daemon=True).start()
++
++    def _serve(self) -> None:
++        with contextlib.suppress(OSError):
++            while True:
++                near, _ = self._listening.accept()
++                if self.away:
++                    near.close()
++                    continue
++                far = socket.create_connection(("127.0.0.1", self._port))
++                self._open += [near, far]
++                threading.Thread(target=self._carry, args=(near, far), daemon=True).start()
++                threading.Thread(target=self._carry, args=(far, near), daemon=True).start()
++
++    def _carry(self, come: socket.socket, go: socket.socket) -> None:
++        with contextlib.suppress(OSError):
++            while piece := come.recv(65536):
++                go.sendall(piece)
++
++    def cut(self) -> None:
++        cut, self._open = self._open, []
++        for one in cut:
++            with contextlib.suppress(OSError):
++                one.shutdown(socket.SHUT_RDWR)
++            one.close()
++
++    def close(self) -> None:
++        with contextlib.suppress(OSError):
++            self._listening.shutdown(socket.SHUT_RDWR)
++        self._listening.close()
++        self.cut()
++
++
++@pytest.fixture
++def way(control: str) -> Iterator[Way]:
++    before = dialing.port
++    made = Way(before)
++    dialing.port = made.port
++    try:
++        yield made
++    finally:
++        dialing.port = before
++        made.close()
++
++
++TERMINAL = virtax.Terminal(columns=80, rows=24)
++
++
++def test_a_joined_command_whose_call_broke_ends_when_it_is_read_again(way: Way) -> None:
++    with virtax.Client("127.0.0.1") as client:
++        joined = client.inside.exec(running(client), ["sh"], as_="twice", keep=True, terminal=TERMINAL).join_again()
++        way.cut()
++        with pytest.raises(virtax.Unavailable) as broke:
++            next(joined)
++        assert isinstance(broke.value.failure, virtax.ConnectionLost)
++        said: list[object] = []
++        reading = threading.Thread(target=lambda: said.append(list(joined)), daemon=True)
++        reading.start()
++        reading.join(10)
++        assert not reading.is_alive(), "read again after its call broke, the command waits for good (10 s here)"
++        assert said == [[]]
++
++
++def test_an_asyncio_joined_command_whose_call_broke_ends_when_it_is_read_again(way: Way) -> None:
++    async def run() -> None:
++        async with virtax.AsyncClient("127.0.0.1") as client:
++            machine = await _async_machine(client)
++            first = await client.inside.exec(machine, ["sh"], as_="twice-aio", keep=True, terminal=TERMINAL)
++            joined = await first.join_again()
++            way.cut()
++            with pytest.raises(virtax.Unavailable) as broke:
++                await joined.__anext__()
++            assert isinstance(broke.value.failure, virtax.ConnectionLost)
++
++            async def rest() -> list[object]:
++                return [one async for one in joined]
++
++            assert await asyncio.wait_for(rest(), 10) == []
++
++    asyncio.run(run())
++
++
++def test_a_command_not_joined_again_ends_when_it_is_read_after_its_call_broke(way: Way) -> None:
++    with virtax.Client("127.0.0.1") as client:
++        first = client.inside.exec(running(client), ["sh"], as_="once", keep=True, terminal=TERMINAL)
++        way.cut()
++        with pytest.raises(virtax.Unavailable) as broke:
++            next(first)
++        assert isinstance(broke.value.failure, virtax.ConnectionLost)
++        assert list(first) == []
++
++
++def test_a_program_that_joins_again_until_it_can_goes_on_once_the_api_is_back(way: Way) -> None:
++    """The loop a caller of join_again writes: what the command says is read, and it is joined again when its call
++    broke, as often as that takes."""
++    with virtax.Client("127.0.0.1") as client:
++        command = client.inside.exec(running(client), ["sh"], as_="loop", keep=True, terminal=TERMINAL).join_again()
++        command.send(virtax.Chunk(bytes=b"echo one\n"))
++        said: list[virtax.Written] = []
++        refused: list[virtax.VirtaxError] = []
++
++        def program() -> None:
++            nonlocal command
++            while True:
++                with contextlib.suppress(virtax.Unavailable):
++                    for one in command:
++                        said.append(one)
++                        if one == virtax.Output(bytes=b"one\n"):
++                            way.away = True
++                            way.cut()
++                if said and isinstance(said[-1], virtax.Exited):
++                    return
++                try:
++                    command = command.join_again()
++                    command.send(virtax.Chunk(bytes=b"exit\n"))
++                except virtax.Unavailable as error:
++                    refused.append(error)
++                    way.away = False
++
++        running_program = threading.Thread(target=program, daemon=True)
++        running_program.start()
++        running_program.join(45)
++        assert refused, "the API was away for one join"
++        assert said == [virtax.Output(bytes=b"one\n"), virtax.Exited(code=0)], (
++            f"the API has answered again since, and the program has {said} after 45 s"
++        )
+-- 
+2.43.0
+

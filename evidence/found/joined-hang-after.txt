@@ -1,0 +1,9 @@
+# virtax main at ffa62d95, with the mend (upstream/0059-A-joined-command-read-after-its-call-broke-ends-in-t.patch)
+
+$ python -m pytest -q --tb=short tests/test_inside.py -k 'broke or until_it_can'
+....                                                                     [100%]
+4 passed, 17 deselected in 11.56s
+
+# all tests of the Python SDK
+$ python -m pytest -q
+198 passed in 121.29s (0:02:01)
