@@ -9,6 +9,7 @@ from pathlib import Path
 
 from experiments.council.protocol import (
     check,
+    device,
     digest,
     execute,
     initial,
@@ -65,6 +66,7 @@ def exchange(report, slot, ballot, owner, members, phase, proposal, prev):
 
 
 def run(r):
+    device()  # Pin before creating a voter VM triggers device events.
     me = r["id"]
     r["vm"] = start()
     prev = initial()

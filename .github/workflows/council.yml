@@ -30,7 +30,6 @@ jobs:
           PY
           npm ci --ignore-scripts --prefix experiments/relay
           tools/one-server 0.1.30
-      - run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
       - uses: ./experiments/council
         env:
           NODE_ID: ${{ matrix.id }}
