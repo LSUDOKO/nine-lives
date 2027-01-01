@@ -39,15 +39,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { seed: 9, kills: 300 }
-          - { seed: 10, kills: 300 }
-          - { seed: 11, kills: 300 }
-          - { seed: 12, kills: 300 }
-          - { seed: 13, kills: 300 }
-          - { seed: 14, kills: 300 }
-          - { seed: 15, kills: 300 }
-          - { seed: 16, kills: 300 }
-          - { seed: 17, kills: 1000 }
+          - { seed: 20, kills: 1000 }
+          - { seed: 21, kills: 1000 }
+          - { seed: 22, kills: 1000 }
+          - { seed: 23, kills: 1000 }
+          - { seed: 24, kills: 1000 }
+          - { seed: 25, kills: 1000 }
+          - { seed: 26, kills: 1000 }
+          - { seed: 27, kills: 1000 }
+          - { seed: 28, kills: 1000 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
