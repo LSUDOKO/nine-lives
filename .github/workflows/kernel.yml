@@ -19,6 +19,7 @@ jobs:
           uname -r; lscpu | grep -E 'Vendor|Model name'
           sudo apt-get update -qq && sudo apt-get install -qqy "linux-headers-$(uname -r)" > /dev/null
           make -C "/lib/modules/$(uname -r)/build" M="$PWD/kernel" modules
+          sudo dmesg --clear  # what is said from here on may be the module's doing
           sudo insmod kernel/ninelives.ko && ls -l /dev/ninelives
       - run: sudo prove/probes/kept/run
       - if: always()

@@ -19,10 +19,11 @@ def ask(what):
 
 
 def clock():
-    # The two servers' clocks differ, and drift. By how much is told by these:
+    # The two servers' clocks differ, and drift. They are ones that nobody sets:
+    # a clock of the day may jump in the middle of a run. By how much is told by these:
     # the one that was the least time on its way says it best.
     for _ in range(20):
-        print(json.dumps({"now": time.time()}), flush=True)
+        print(json.dumps({"now": time.monotonic()}), flush=True)
         time.sleep(0.01)
 
 
@@ -33,14 +34,14 @@ def end(**more):
 
 
 before, asked, slow, buckets = json.loads(ask("all")), 1, [], {}
-began, broken = time.time(), None
+began, broken = time.monotonic(), None
 print(json.dumps({"began": began}), flush=True)
 clock()
 try:
-    while (now := time.time()) - began < seconds and not os.path.exists("/tmp/enough"):
+    while (now := time.monotonic()) - began < seconds and not os.path.exists("/tmp/enough"):
         asked += 1
         answer = ask(str(asked))
-        took = (time.time() - now) * 1000
+        took = (time.monotonic() - now) * 1000
         if answer != f"{asked} {asked}":
             broken = f"asked {asked}, answered {answer!r}"
             break
@@ -51,7 +52,7 @@ try:
         time.sleep(0.002)
     after = json.loads(ask("all"))
 except OSError as error:
-    end(broken=f"after {time.time() - began:.1f} s: {error}", asked=asked, slow=slow, buckets=buckets, before=before)
+    end(broken=f"after {time.monotonic() - began:.1f} s: {error}", asked=asked, slow=slow, buckets=buckets, before=before)
 steps, chain = after.pop("both")
 own = b"nine lives"
 for _ in range(steps):
