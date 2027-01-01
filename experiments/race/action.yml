@@ -1,0 +1,5 @@
+name: Optimistic shared page trial
+description: Propose independent KVM CPU writes and replay stale proposals
+runs:
+  using: node24
+  main: index.mjs
