@@ -90,6 +90,32 @@ def restore(journal, original, disk, point, target, net):
     return replica
 
 
+def client(observer, report):
+    def request(ip, key, value, status, expected):
+        token, seen, ledger = json.loads(
+            vx(
+                "machine",
+                "exec",
+                observer,
+                "--",
+                "python3",
+                "-c",
+                CLIENT,
+                ip,
+                json.dumps([key, value]),
+            )
+        )
+        require(
+            token
+            and token == report.setdefault("token", token)
+            and seen == status
+            and ledger == expected,
+            f"bad response at {key}",
+        )
+
+    return request
+
+
 def run(args, report):
     journal = Journal(args.directory / "journal.sqlite")
     net = made("network", "create", "--name", "witness")
@@ -129,6 +155,7 @@ def run(args, report):
     )
     observer = create(other, "observer", args.target, "sleep", "infinity")
     report.update(source=source, observer=observer, origin=info(source)["on"])
+    request = client(observer, report)
     ip = address(source)
     for i in range(1, 7):
         journal.append(1, i, i * 17)
@@ -173,7 +200,7 @@ def run(args, report):
         str(args.directory),
         "--resume",
     ]
-    result = subprocess.run(child + ["--interrupt"], timeout=90)
+    result = subprocess.run(child + ["--interrupt"], timeout=90, check=False)
     require(result.returncode == -signal.SIGKILL, "replayer did not crash")
     subprocess.run(child, timeout=120, check=True)
     report.update(json.loads((args.directory / "completed.json").read_text()))
@@ -195,28 +222,7 @@ def resume(args):
     ip = address(report["restored"])
     history = journal.history()
 
-    def request(ip, key, value, status, expected):
-        token, seen, ledger = json.loads(
-            vx(
-                "machine",
-                "exec",
-                observer,
-                "--",
-                "python3",
-                "-c",
-                CLIENT,
-                ip,
-                json.dumps([key, value]),
-            )
-        )
-        require(
-            token
-            and token == report.setdefault("token", token)
-            and seen == status
-            and ledger == expected,
-            f"bad response at {key}",
-        )
-
+    request = client(observer, report)
     prefix = 3 if args.interrupt else 4
     request(ip, 0, 0, "read", history[:prefix])
     report["prefix"] = prefix
