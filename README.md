@@ -55,9 +55,22 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 
 **What it is for.** A fix of the monitor goes under running machines with `ninelives renew`, without moving or restarting one, and if the new build does not work the one before goes on. A bug in the monitor, an operator's `kill`, a restart of virtax or a server short of memory no longer end the machines on it.
 
-**What it costs.** 0.2 MiB of memory for each machine. In speed nothing shows that is larger than the noise between runs, which is some percent. [Measurements](#what-it-costs).
+**What it needs.** One server. No second server, no copy of a machine's memory that is sent anywhere, and no answer held back until such a copy is safe. So while nothing dies a machine pays 0.2 MiB of memory, and in speed nothing shows that is larger than the noise between runs, which is some percent. [Measurements](#what-it-costs).
 
-**What still ends a machine.** The host's own kernel or its hardware. And, if the module is not loaded, monitor and keeper killed in the same instant.
+**What it goes on from.** Not only from quiet work. The first five rows are [fifteen kills at harder moments](#fifteen-shapes-of-a-machine): 15 of 15 in CI, and [15 of 15 on a real server](evidence/2027-01-01-real-server/console/shapes.txt). The others have proofs of their own.
+
+| What virtax does with a machine | When its monitor is killed |
+| --- | --- |
+| Pause and resume | It stays paused, and goes on when it is resumed |
+| Give it processors, memory, a disk, a net; take processors and disks away | It has what it is to have. Also with eight kills in the middle while processors come and go, and eight while a disk does |
+| Capture a point, hibernate, wake | All three work after a death, and the woken machine outlives the next one |
+| Restart, and switch off | It outlives the next kill after a restart. A machine that was switching itself off is off, not left running |
+| Start the storage server again | It goes on, and its disk with it |
+| Lose the storage server in the same instant | [60 of 60](#with-the-storage-server-gone-as-well), no block lost |
+| Run a command | With [`tools/exec`](#a-command-that-goes-on) the command and every byte of its input and output |
+| Move to a new build of the monitor | `ninelives renew`, in place. [A broken build](#a-new-build-and-a-broken-one) is given up at the first machine |
+
+**What still ends a machine.** The host's own kernel or its hardware: outliving the server takes a copy on another one, and the price of keeping it. And, on a server that cannot load the module, monitor and keeper killed in the same instant.
 
 **What it does for virtax.** Making and proving this found faults in virtax itself. 63 are reported, each with a test that fails; virtax has closed 56 of them as done. [The list](#faults-found-in-virtax).
 
@@ -78,10 +91,10 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 | 5 min | [Death at 26 places](#death-at-each-of-26-places) | Why "at any instruction" is more than luck |
 | 2 min | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | A fault of virtax that these proofs found, confirmed and fixed in 0.1.24 |
 | 2 min | [The replay](https://nine-lives.adoranto737.workers.dev/runs) | Each of 9,100 deaths and the answers around it |
-| 10 min | [`./try`](#try-it) on an empty server | Three kills of the monitor during SQLite commits |
+| 10 min | [`./try`](#try-it) on an empty server | Three kills of the monitor during SQLite commits, and one of monitor and keeper together |
 | No server | `./try --offline` | Checks the archived runs on a laptop |
 
-**What it does with virtax.** It changes the monitor itself: 40 files, 4,754 lines added and 98 taken away. The new monitor builds the machine with virtax's own `prepare` and `restore`, the code that moves machines between servers. The worker, the storage server, the control plane and virtax's kernel module are as virtax ships them. Our own module is beside them, and only if you load it.
+**What it does with virtax.** It changes the monitor itself: 40 files, 4,754 lines added and 98 taken away. The new monitor builds the machine with virtax's own `prepare` and `restore`, the code that moves machines between servers. The worker, the storage server, the control plane and virtax's kernel module are as virtax ships them. Our own module is beside them: `ninelives install` loads it, and `--no-module` leaves it out.
 
 **What was hard.**
 
@@ -114,7 +127,7 @@ The same kill on virtax's own monitor. The next answer never comes, and the mach
 | Memory and running processes | Lost | Kept |
 | Open TCP connections | Lost | Kept |
 | A command that runs in the machine | Lost | Kept, and with [`tools/exec`](#a-command-that-goes-on) its input and output too |
-| The monitor and everything that guards it are killed at once | The machine is gone | With [the module](#when-nobody-is-left), the machine goes on |
+| The monitor and everything that guards it are killed at once | The machine is gone | The machine goes on, by [the kernel module](#when-nobody-is-left) |
 | The storage server dies in the same instant | The machine is gone | The machine goes on, and its disk when the server is back |
 | A new build of the monitor | Move each machine away, or restart it | `ninelives renew`, in place |
 | A new build that is broken | | The build before it goes on with the machine, and the update stops there |
@@ -175,11 +188,7 @@ What the four machines did meanwhile, and what they lost:
 
 ### When nobody is left
 
-One kill may take the monitor and its keeper together: that of their control group, or the kernel's own when the host is short of memory. With [`kernel/ninelives.c`](kernel/ninelives.c) loaded, the machine goes on all the same. The module holds the memory and the descriptors that the last process leaves, and has the kernel make the next keeper in them. [How it works](docs/design.md#when-nobody-is-left).
-
-```sh
-sudo ./ninelives hold                 # Builds it for the kernel that runs, and loads it. undo takes it away.
-```
+One kill may take the monitor and its keeper together: that of their control group, or the kernel's own when the host is short of memory. With [`kernel/ninelives.c`](kernel/ninelives.c), which `ninelives install` loads, the machine goes on all the same. The module holds the memory and the descriptors that the last process leaves, and has the kernel make the next keeper in them. [How it works](docs/design.md#when-nobody-is-left).
 
 These are of [the same run](https://github.com/LSUDOKO/nine-lives/actions/runs/53139622918). Each row is one machine that lived through all of its deaths:
 
@@ -196,7 +205,7 @@ These are of [the same run](https://github.com/LSUDOKO/nine-lives/actions/runs/5
 
 [`prove/many`](prove/many) does it to a full server. On a runner with 4 processors, 20 machines had their monitors killed in the same 3 ms, five times, and went on after 41 to 239 ms. In five more rounds every process of virtax went with them, 21 machines at once, and all went on after 30 to 200 ms. Every one of the 20 TCP connections lasted the whole time ([data](evidence/2027-01-01-thousand-0.1.30/many-all-of-virtax.json)).
 
-What it asks of you: the kernel's headers on the server, a build for each new kernel, and no Secure Boot, or a key of your own to sign it with. [Earlier runs, and the ones that failed](evidence/2027-01-01-held).
+What it asks of you: `make`, `gcc` and the kernel's headers on the server, and no Secure Boot, or a key of your own to sign it with. Where one of these is missing, `install` puts the monitor in place all the same, and says that it did so without the module and why. After an update of the kernel, `ninelives hold` builds it again. [Earlier runs, and the ones that failed](evidence/2027-01-01-held).
 
 ## On a real server
 
@@ -241,7 +250,7 @@ git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
 ./try
 ```
 
-A [SQLite writer](prove/receipts.py) commits numbered receipts with WAL and full synchronization. The script kills the monitor three times. Before the first kill and after each recovery it reads a consistent snapshot, checks SQLite integrity and verifies every receipt number and amount. A different boot or writer ID, missing row or stalled count fails the run. The writer stops adding rows at 100,000.
+A [SQLite writer](prove/receipts.py) commits numbered receipts with WAL and full synchronization. The script kills the monitor three times, and then the monitor and its keeper together. Before the first kill and after each recovery it reads a consistent snapshot, checks SQLite integrity and verifies every receipt number and amount. A different boot or writer ID, missing row or stalled count fails the run. The writer stops adding rows at 100,000.
 
 ### Which build should I use?
 
@@ -252,8 +261,7 @@ The one for the virtax that the server runs: the installer refuses any other. v0
 ```sh
 git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
 curl -fsSLO https://github.com/LSUDOKO/nine-lives/releases/download/v0.4.0/virtax-vmm
-sudo ./ninelives install virtax-vmm   # New machines run on it. Those that run now are left alone.
-sudo ./ninelives hold                 # If you want the kernel module as well.
+sudo ./ninelives install virtax-vmm   # The kernel module and the monitor. Machines that run now are left alone.
 sudo ./ninelives undo                 # Puts virtax's own monitor back.
 ```
 
@@ -267,9 +275,9 @@ sudo ./ninelives undo                 # Puts virtax's own monitor back.
 | `ninelives watch` | The same, as it changes |
 | `ninelives history MACHINE` | Each death: when, how long the machine stood still, how long after it its disks went on, how many new monitors were tried in vain |
 | `ninelives kill MACHINE` | Ends its monitor with SIGKILL, and says what came of it. Refuses if the machine has no keeper |
-| `ninelives install FILE` | Puts a patched `virtax-vmm` in the place of the one that is there. It refuses one that is for another release of virtax than the server runs, unless you say `--anyway` |
+| `ninelives install FILE` | Loads [the kernel module](#when-nobody-is-left), unless you say `--no-module`, and puts a patched `virtax-vmm` in the place of the one that is there. It refuses one that is for another release of virtax than the server runs, unless you say `--anyway` |
 | `ninelives renew [MACHINE...]` | Has machines go on under the build that is installed now, one after the other |
-| `ninelives hold` | Builds and loads [the kernel module](#when-nobody-is-left). Machines that start or are renewed from then on also outlive one kill of monitor and keeper |
+| `ninelives hold` | The module alone, after an update of the kernel or where `install` went on without it. Machines that start or are renewed from then on also outlive one kill of monitor and keeper |
 | `ninelives undo` | Puts virtax's own `virtax-vmm` back, and takes the module away |
 
 `MACHINE` is an id or the beginning of one. `status` and `history` print JSON with `--json`.
@@ -779,9 +787,8 @@ On GitHub, fork this repository and start the [prove workflow](.github/workflows
 tools/one-server                      # A cluster of one.
 . ~/virtax/env
 tools/build                           # out/virtax-vmm from virtax's source and the patches.
-sudo ./ninelives install out/virtax-vmm
+sudo ./ninelives install out/virtax-vmm # And the kernel module.
 sudo -E env "PATH=$PATH" python3 prove/kills --kills 1000 --target mixed
-sudo ./ninelives hold                 # From here on with the kernel module.
 sudo -E env "PATH=$PATH" python3 prove/kills --kills 100 --target group
 sudo -E env "PATH=$PATH" python3 prove/everything
 sudo -E env "PATH=$PATH" python3 prove/shapes
@@ -812,7 +819,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | Path | What is there |
 | --- | --- |
 | [`patches/`](patches) | The change to virtax, as twelve commits. The same twelve are on the branch `nine-lives` of [a fork](https://github.com/LSUDOKO/virtax) |
-| [`kernel/`](kernel) | The optional kernel module, under GPL-2.0 |
+| [`kernel/`](kernel) | The kernel module, under GPL-2.0 |
 | [`ninelives`](ninelives) | The operator's tool |
 | [`try`](try) | The whole thing on an empty server |
 | [`tools/`](tools) | Builds the monitor from virtax's source; installs virtax on one server; `tools/exec` |
@@ -846,7 +853,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 | Release | What is in it |
 | --- | --- |
-| [**v0.4.0**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.4.0), the latest | For virtax 0.1.30. With [the kernel module](#when-nobody-is-left) a machine outlives a kill of everything that virtax runs. No two new monitors at once, and a keeper that waits for no log |
+| [**v0.4.0**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.4.0), the latest | For virtax 0.1.30. With [the kernel module](#when-nobody-is-left) a machine outlives a kill of everything that virtax runs. No two new monitors at once, and a keeper that waits for no log. Its own `ninelives` loads the module with `hold`; that of `main` does it with `install` |
 | [v0.3.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.3.0) | For virtax 0.1.25. Two patches are gone, as virtax fixed what they mended, and a machine that is paused as its monitor dies does not count the pause. `ninelives install` refuses a build for another release |
 | [v0.2.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.2.0) | For virtax 0.1.23. Crashes, writes that crash a monitor, disks that follow their machine, the 26 places, and `tools/exec` |
 | [v0.1.1](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.1.1) | For virtax 0.1.22. The list of deaths is safe from a kill right after the takeover, and the standstill is counted from the kill |
