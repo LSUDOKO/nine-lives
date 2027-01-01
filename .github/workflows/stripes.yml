@@ -1,0 +1,45 @@
+name: parallel page checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['benchmarks/stripes.py', 'benchmarks/scan.c', '.github/workflows/stripes.yml']
+permissions:
+  contents: read
+jobs:
+  two-guests:
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: |
+            .build/port26/.build/target
+            .build/port26/.build/zig
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: port26-stage-${{ hashFiles('benchmarks/hot26.diff', 'benchmarks/stage26.diff') }}
+          restore-keys: port26-
+      - run: |
+          test -c /dev/kvm
+          sudo apt-get update -qq
+          sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" > /dev/null
+          cat benchmarks/hot26.diff benchmarks/stage26.diff >> ports/0.1.26/monitor.diff
+          ports/0.1.26/build
+          cp -r .build/port26/out out
+      - run: tools/one-server 0.1.26
+      - run: |
+          strip -o out/virtax-vmm.new out/virtax-vmm
+          sudo ./ninelives install out/virtax-vmm
+          sleep 3
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 benchmarks/roundtrip.py --live --heavy --fixed-rate --stripes
+          python3 benchmarks/service_delay.py roundtrip.json
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: "stripes-${{ matrix.trial }}", path: roundtrip.json }
