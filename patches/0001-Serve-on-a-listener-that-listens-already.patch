@@ -39,10 +39,10 @@ index a3127213..e48f67f1 100644
          std::fs::create_dir_all(parent)?;
      }
 diff --git a/program/src/lib.rs b/program/src/lib.rs
-index 22791c43..10edfcce 100644
+index cc49f65e..d02ca787 100644
 --- a/program/src/lib.rs
 +++ b/program/src/lib.rs
-@@ -142,6 +142,20 @@ pub async fn serve_tcp_watched(
+@@ -149,6 +149,20 @@ pub async fn serve_tcp_watched(
          })
  }
  

@@ -174,40 +174,40 @@ class Tool(unittest.TestCase):
         self.server("0.1.23")
         tool.install(self.build("0.1.23"))
         self.assertIn("Nine Lives", tool.MONITOR.read_text())
-        self.server("0.1.25")
-        tool.install(self.build("0.1.25"))
-        tool.install(self.build("0.1.25"))
+        self.server("0.1.30")
+        tool.install(self.build("0.1.30"))
+        tool.install(self.build("0.1.30"))
         tool.undo()
-        self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.25")
+        self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.30")
         self.assertFalse(tool.OWN.exists())
 
     def test_undo_after_an_upgrade_leaves_the_newer_monitor(self):
         self.server("0.1.23")
         tool.install(self.build("0.1.23"))
-        self.server("0.1.25")
+        self.server("0.1.30")
         tool.undo()
-        self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.25")
+        self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.30")
         self.assertFalse(tool.OWN.exists())
 
     def test_undo_says_so_when_virtax_s_own_monitor_was_not_kept(self):
-        self.server("0.1.25")
-        tool.MONITOR.write_bytes(self.build("0.1.25").read_bytes())
+        self.server("0.1.30")
+        tool.MONITOR.write_bytes(self.build("0.1.30").read_bytes())
         with self.assertRaises(tool.Refused):
             tool.undo()
 
     def test_undo_does_not_put_back_a_monitor_of_another_release(self):
         self.server("0.1.23")
         tool.install(self.build("0.1.23"))
-        self.server("0.1.25")
-        tool.MONITOR.write_bytes(self.build("0.1.25").read_bytes())  # As a tool that knew no releases left it.
+        self.server("0.1.30")
+        tool.MONITOR.write_bytes(self.build("0.1.30").read_bytes())  # As a tool that knew no releases left it.
         with self.assertRaises(tool.Refused):
             tool.undo()
 
     def test_a_build_for_another_release_is_installed_only_if_asked_twice(self):
-        self.server("0.1.25")
-        with self.assertRaisesRegex(tool.Refused, "0.1.23.*0.1.25"):
+        self.server("0.1.30")
+        with self.assertRaisesRegex(tool.Refused, "0.1.23.*0.1.30"):
             tool.install(self.build("0.1.23"))
-        self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.25")
+        self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.30")
         tool.install(self.build("0.1.23"), anyway=True)
         self.assertIn("0.1.23", tool.MONITOR.read_text())
 
@@ -222,7 +222,7 @@ class Tool(unittest.TestCase):
                 tool.renew(["a", "mch_a"])
 
     def test_rollout_stops_after_budget_breach(self):
-        self.server("0.1.25")
+        self.server("0.1.30")
         first = self.say("mch_a")
         self.say("mch_b")
         after = dict(tool.machine("a"), life=2)
@@ -239,7 +239,7 @@ class Tool(unittest.TestCase):
                 tool.renew(["a"])
 
     def test_real_renewal_signal_reaches_only_the_canary(self):
-        self.server("0.1.25")
+        self.server("0.1.30")
         first = self.say("mch_a")
         self.say("mch_b")
         old = self.started[0]
@@ -275,7 +275,7 @@ class Tool(unittest.TestCase):
         end.assert_not_called()
 
     def test_slow_healthy_guest_stops_fleet_even_with_short_pause(self):
-        self.server("0.1.25")
+        self.server("0.1.30")
         first = self.say("mch_a")
         self.say("mch_b")
         now = dict(tool.machine("a"), life=2)
@@ -296,7 +296,7 @@ class Tool(unittest.TestCase):
             self.assertEqual(tool.renew(args + ["--limit", "1"]), 0)
 
     def test_guest_probe_failure_stops_before_second_machine(self):
-        self.server("0.1.25")
+        self.server("0.1.30")
         first = self.say("mch_a")
         self.say("mch_b")
         now = dict(tool.machine("a"), life=2)
