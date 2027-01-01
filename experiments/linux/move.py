@@ -11,7 +11,10 @@ from pathlib import Path
 
 from experiments.duplex import transact, transport
 from experiments.fenced_point import require
+from experiments.linux import active
 from experiments.offsite import BOOT, start
+
+FAST = os.environ.get("ACTIVE") == "yes"
 
 IMAGE = Path("mail/ready-88/state.bin")
 
@@ -139,7 +142,7 @@ def run(r, src):
 
         def step(i):
             if i:
-                port.write(bytes([17 * i]))
+                port.write(bytes([active.amount(i)]))
             while True:
                 line = port.readline()
                 require(line, "serial closed")
@@ -197,6 +200,8 @@ def run(r, src):
                 check=True,
             )
             r["loss"] = json.loads(Path("loss.json").read_text())
+            if FAST:
+                transport("send", "ready-7", r["image"])
         else:
             q("migrate-incoming", uri="exec:cat " + str(IMAGE))
             wait()
@@ -212,6 +217,9 @@ def run(r, src):
             require(r["states"][-1] == reply, "divergent execution")
             q("stop")
             transact(vm, 1, 5, b"85")
+            if FAST:
+                active.serve(r, vm, q, step)
+                return
             began = time.monotonic_ns()
             transport("send", "ask-6", [6])
             try:
@@ -237,6 +245,9 @@ def run(r, src):
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         a, b = [json.loads(Path(f).read_text()) for f in sys.argv[1:]]
+        if FAST:
+            print(active.audit(a, b))
+            sys.exit(0)
         audit(a, b)
 
         print("Resume to reply ms", b["resume_ns"] / 1e6)
