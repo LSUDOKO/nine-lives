@@ -37,7 +37,7 @@ proof() { # NAME MINUTES PROOF ARGUMENT...
     if ((SECONDS > until)); then echo "not run, no time: $name" | tee -a "$to/summary.txt"; return; fi
     local began=$SECONDS says=(--out "$to/$name.json")
     [ "$what" = record ] && says=("$to/casts")
-    sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" timeout --kill-after=30s "${most}m" python3 "prove/$what" "$@" "${says[@]}" > "$to/$name.log" 2>&1
+    sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" timeout --kill-after=30s "${most}m" "${PY:-python3}" "prove/$what" "$@" "${says[@]}" > "$to/$name.log" 2>&1
     echo "$? $((SECONDS - began)) s: $name: prove/$what $*" | tee -a "$to/summary.txt"
     # The next one is to have the server to itself.
     vx machine list --json | jq -r '.. | .id? // empty | select(startswith("mch_"))' | sort -u | xargs -rP 8 -I{} sh -c 'vx machine stop {} --force --wait && vx machine remove {} --disks all' > /dev/null 2>> "$to/removed.log"
@@ -68,6 +68,20 @@ proof crash 15 kills --kills "$((kills / 2))" --target crash
 proof young 15 kills --kills "$((kills / 2))" --target young
 proof transactions 10 transactions out/virtax-vmm.new out/virtax-vmm
 proof oom 6 kills --kills 40 --target oom --every 1
+proof mixed 15 kills --kills "$((kills / 2))" --target mixed
+proof both 15 kills --kills "$((kills / 2))" --target both
+proof storage 10 kills --kills 60 --target storage --every 2
+proof shapes 15 shapes
+proof shrink 10 shrink
+# It talks to virtax through virtax's own Python package.
+curl -fsSL https://bootstrap.pypa.io/virtualenv.pyz -o /tmp/v.pyz && python3 /tmp/v.pyz -q ~/sdk && ~/sdk/bin/pip install -q virtax==0.1.30
+PY=~/sdk/bin/python proof stream 10 stream
+proof renew 10 renew out/virtax-vmm.new
+if [ -e out/virtax-vmm.points ]; then # tools/build makes it: it can be told to die at a place.
+    sudo ./ninelives install out/virtax-vmm.points > /dev/null; sleep 3
+    proof points 20 points
+fi
+sudo ./ninelives install out/virtax-vmm > /dev/null; sleep 3
 # The last one, as it leaves virtax's own monitor installed.
 proof cost 10 cost out/virtax-vmm
 proof record-stock 5 record --stock
