@@ -7,7 +7,7 @@ import subprocess
 import threading
 from pathlib import Path
 
-from guest.ledger import CASES, require
+from guest.ledger import CASES, RETRIES, require
 from lab import here, lives, pair, vx
 
 TOOL = here.parent / "ninelives"
@@ -41,33 +41,36 @@ def main():
     require(args.new.read_bytes() != args.original.read_bytes(), "need distinct monitor binaries")
     server, _, observer, address, _ = pair(f"ledger-{os.getpid()}", program=PROGRAM)
     events = []
-    report = dict(server=server, observer=observer, events=events, passed=False)
+    report = dict(server=server, observer=observer, events=events, retry_events=[], passed=False)
     args.out.write_text(json.dumps(report))
     with subprocess.Popen(["vx", "machine", "exec", observer, "--", "python3", "-c",
                            PROGRAM.read_text(), address], text=True, stdout=subprocess.PIPE) as client:
         timeout = threading.Timer(300, client.kill)
         timeout.start()
         try:
-            for n, (action, phase) in enumerate(CASES, 1):
+            for n, (action, phase) in enumerate(CASES + RETRIES, 1):
                 observed = json.loads(client.stdout.readline())
                 require(observed == [n, action, phase], f"unexpected boundary {observed}")
                 print(f"Transfer {n}: {phase}, {action}", flush=True)
                 event = dict(number=n, phase=phase, action=action)
-                events.append(event)
+                target = events if n <= len(CASES) else report["retry_events"]
+                target.append(event)
                 args.out.write_text(json.dumps(report))
-                event.update(change(server, action, args.original if n == len(CASES) else args.new))
+                event.update(change(server, action, args.original if n in (len(CASES), len(CASES)+len(RETRIES)) else args.new))
                 vx("machine", "exec", observer, "--", "touch", f"/tmp/release-{n}")
             result = json.loads(client.stdout.readline())
             require(client.wait(20) == 0, "observer failed")
             require(result["receipts"] == [[1, 17], [3, 51], [4, 68], [5, 85], [6, 102]]
                     and result["balances"] == [9677, 323], "incorrect final ledger")
+            require(len(result["retries"]) == 4 and result["retries"][-1]["balances"] == [9099, 901],
+                    "retry ledger did not reconcile")
             report.update(result=result, passed=True)
         finally:
             timeout.cancel()
             if client.poll() is None:
                 client.kill()
             args.out.write_text(json.dumps(report, indent=2))
-    print("PASS: one TCP session, three kills, two renewals, five committed transfers and one rollback")
+    print("PASS: six transfers on one connection, four unanswered payments retried across handoffs")
 
 
 if __name__ == "__main__":

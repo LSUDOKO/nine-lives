@@ -34,12 +34,12 @@ def snapshot(path):
         reader.close()
 
 
-def serve(listener, path):
+def serve(listener, path, retries=False):
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
-        run_writer(db, listener, path)
+        run_writer(db, listener, path, retries)
 
 
-def run_writer(db, listener, path):
+def run_writer(db, listener, path, retries):
     require(db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",), "WAL unavailable")
     db.executescript("""
         PRAGMA synchronous=FULL;
@@ -74,6 +74,8 @@ def run_writer(db, listener, path):
             send(conn, [token, boot, number, snapshot(path)])
         db.close()
         send(conn, snapshot(path))
+    if retries:
+        retry_server(listener, path, (token, boot))
     # Keep PID 1 alive until the client has returned its verdict.
     if __name__ == "__main__":
         time.sleep(600)
@@ -108,6 +110,80 @@ def observe(host, port, pause):
         return dict(boot=identity[1], session=identity[0], **final)
 
 
+# In both phases the first socket closes without a reply. Only the server
+# decides whether that first transaction committed. Retry payloads are identical.
+RETRIES = (("kill", "open"), ("renew", "committed"),
+           ("kill", "committed"), ("renew", "open"))
+
+
+def apply_once(db, number, amount, commit=True):
+    db.execute("BEGIN IMMEDIATE")
+    old = db.execute("SELECT cents FROM receipts WHERE id=?", (number,)).fetchone()
+    if old is not None:
+        db.rollback()
+        return "duplicate" if old == (amount,) else "conflict"
+    db.execute("UPDATE accounts SET cents=cents-? WHERE id=1", (amount,))
+    db.execute("UPDATE accounts SET cents=cents+? WHERE id=2", (amount,))
+    db.execute("INSERT INTO receipts VALUES(?,?)", (number, amount))
+    if commit:
+        db.commit()
+    return "applied"
+
+
+def retry_server(listener, path, identity):
+    listener.settimeout(90)
+    for number, (_, phase) in enumerate(RETRIES, len(CASES)+1):
+        with closing(sqlite3.connect(path, isolation_level=None)) as first:
+            first.execute("PRAGMA synchronous=FULL")
+            with listener.accept()[0] as lost, lost.makefile("rb") as incoming:
+                lost.settimeout(60)
+                transfer = json.loads(incoming.readline())
+                require(transfer == [number, number*17], "bad initial payment")
+                require(apply_once(first, *transfer, commit=phase == "committed") == "applied",
+                        "reused payment ID")
+            # The client sees EOF and the host changes the monitor. Hold
+            # the original SQLite connection until the client returns.
+            retry, _ = listener.accept()
+        # Closing the first writer rolls back any pending transaction.
+        with retry, retry.makefile("rb") as requests:
+            retry.settimeout(60)
+            before = snapshot(path)
+            for _ in range(3):
+                key, cents = json.loads(requests.readline())
+                require(key == number and cents in (number*17, number*17+1), "bad retry")
+                with closing(sqlite3.connect(path, isolation_level=None)) as writer:
+                    writer.execute("PRAGMA synchronous=FULL")
+                    decision = apply_once(writer, key, cents)
+                send(retry, [*identity, key, decision, before, snapshot(path)])
+
+
+def retry_client(host, port, pause, result):
+    receipts = result["receipts"].copy()
+    rows = []
+    for number, (action, phase) in enumerate(RETRIES, len(CASES)+1):
+        payment = [number, number*17]
+        with socket.create_connection((host, port), 60) as lost:
+            send(lost, payment)
+            require(lost.recv(1) == b"", "expected an unanswered request")
+        pause(number, action, phase)
+        prior = expected(receipts + [payment] if phase == "committed" else receipts)
+        receipts.append(payment)
+        statuses = []
+        with socket.create_connection((host, port), 60) as retry, retry.makefile("rb") as replies:
+            for request in (payment, payment, [number, number*17+1]):
+                send(retry, request)
+                token, boot, seq, status, before, visible = json.loads(replies.readline())
+                require((token, boot, seq) == (result["session"], result["boot"], number),
+                        "payment server changed")
+                require(before == prior, "wrong pre-retry state")
+                require(visible == expected(receipts), "retry changed the ledger")
+                statuses.append(status)
+        require(statuses == ["applied" if phase == "open" else "duplicate", "duplicate", "conflict"],
+                "wrong retry decision")
+        rows.append(dict(number=number, before=before, decisions=statuses, **visible))
+    return rows
+
+
 def wait_for_host(number, action, phase):
     print(json.dumps([number, action, phase]), flush=True)
     until = time.monotonic() + 60
@@ -119,6 +195,8 @@ def wait_for_host(number, action, phase):
 if __name__ == "__main__":
     if len(sys.argv) == 1:
         with socket.create_server(("0.0.0.0", 7000)) as sock:
-            serve(sock, "/var/tmp/ledger.db")
+            serve(sock, "/var/tmp/ledger.db", retries=True)
     else:
-        print(json.dumps(observe(sys.argv[1], 7000, wait_for_host)), flush=True)
+        result = observe(sys.argv[1], 7000, wait_for_host)
+        result["retries"] = retry_client(sys.argv[1], 7000, wait_for_host, result)
+        print(json.dumps(result), flush=True)
