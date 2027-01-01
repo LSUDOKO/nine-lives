@@ -33,14 +33,14 @@ def running():
     return found
 
 
-def group(pid):
+def group_of(pid):
     """The control group that a process is in."""
     return Path(f"/proc/{pid}/cgroup").read_text().strip().rsplit(":", 1)[1]
 
 
 def limits(path):
-    """What systemd limits a control group to."""
-    return {name: Path(f"/sys/fs/cgroup{path}/{name}").read_text().strip() for name in ("memory.max", "cpu.max", "pids.max")}
+    """What systemd limits a control group to. A group has no file for what systemd does not count in it."""
+    return {file.name: file.read_text().strip() for file in sorted(Path(f"/sys/fs/cgroup{path}").glob("*.max")) if file.name in ("memory.max", "cpu.max", "pids.max")}
 
 
 def wait(what, seconds, so, pause=0.01):
@@ -78,7 +78,7 @@ def main():
        " stdout=open('/var/tmp/said', 'w'), stderr=subprocess.STDOUT, start_new_session=True)",
        (here / "guest/client.py").read_text(), address)
     time.sleep(3)
-    home = {name: group(lives(one)["monitor"]) for name, one in both.items()}
+    home = {name: group_of(lives(one)["monitor"]) for name, one in both.items()}
     bounds = {path: limits(path) for path in home.values()}
     rounds = []
     for number in range(1, given.rounds + 1):
@@ -92,7 +92,7 @@ def main():
         entry = dict(round=number, killed=sorted(killed.values()), took_ms=round(took, 3), machines={})
         for name, one in both.items():
             now = wait(f"the next life of {name}", 20, lambda: (said := lives(one)) and said["life"] > before[name]["life"] and alive(said["monitor"]) and alive(said["keeper"]) and said)
-            entry["machines"][name] = now and dict(life=now["life"], group=[group(now[one]) for one in ("monitor", "keeper")], standstill_ms=round((now["deaths"][-1]["at_ns"] - at) / 1e6 + now["deaths"][-1]["standstill_us"] / 1000, 3))
+            entry["machines"][name] = now and dict(life=now["life"], group=[group_of(now[one]) for one in ("monitor", "keeper")], standstill_ms=round((now["deaths"][-1]["at_ns"] - at) / 1e6 + now["deaths"][-1]["standstill_us"] / 1000, 3))
         rounds.append(entry)
         print(json.dumps(entry), flush=True)
         if not all(entry["machines"].values()):
@@ -119,7 +119,7 @@ def main():
         "both machines went on each time": len(rounds) == given.rounds and all(all(one["machines"].values()) for one in rounds),
         "what goes on is in the control group that the machine was in":
             all(one and set(one["group"]) == {home[name]} for entry in rounds for name, one in entry["machines"].items()),
-        "systemd limits that group as before": bool(bounds) and all(entry.get("limits") == bounds for entry in rounds),
+        "systemd limits that group as before": all(bounds.values()) and all(entry.get("limits") == bounds for entry in rounds),
         "virtax came back each time, had both machines running and reached into them": all(one.get("phases") == ["running"] * 2 for one in rounds),
         "the one TCP connection held, no answer lost, repeated or out of order": said.get("asked", 0) > 1 and after.get("answered") == said["asked"] + 1 and not said["broken"],
         "the same boot": bool(after) and after.get("boot") == earlier.get("boot"),
