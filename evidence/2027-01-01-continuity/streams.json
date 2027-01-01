@@ -1,0 +1,110 @@
+{
+  "passed": true,
+  "machines": [
+    "mch_3b54c1f0697e14ae62aa",
+    "mch_fc529d9681d98a4303fb",
+    "mch_bc91e44022221098a333"
+  ],
+  "events": [
+    {
+      "machine": "mch_3b54c1f0697e14ae62aa",
+      "previous": 7693,
+      "keeper": 7770,
+      "members": [
+        7693,
+        7770
+      ],
+      "exits": 2,
+      "monitor": 7968,
+      "pause_us": 18576
+    },
+    {
+      "machine": "mch_fc529d9681d98a4303fb",
+      "previous": 7771,
+      "keeper": 7858,
+      "members": [
+        7771,
+        7858
+      ],
+      "exits": 2,
+      "monitor": 8030,
+      "pause_us": 18432
+    },
+    {
+      "machine": "mch_3b54c1f0697e14ae62aa",
+      "previous": 7968,
+      "monitor": 8089,
+      "pause_us": 13014
+    },
+    {
+      "machine": "mch_fc529d9681d98a4303fb",
+      "previous": 8030,
+      "monitor": 8149,
+      "pause_us": 17149
+    }
+  ],
+  "responses": [
+    [
+      "992603b9-0877-4d65-90c9-25b759e6fb41",
+      3,
+      "1-0"
+    ],
+    [
+      "992603b9-0877-4d65-90c9-25b759e6fb41",
+      3,
+      "2-0"
+    ],
+    [
+      "992603b9-0877-4d65-90c9-25b759e6fb41",
+      3,
+      "3-0"
+    ],
+    [
+      "992603b9-0877-4d65-90c9-25b759e6fb41",
+      3,
+      "4-0"
+    ],
+    [
+      "992603b9-0877-4d65-90c9-25b759e6fb41",
+      3,
+      "5-0"
+    ]
+  ],
+  "ledger": [
+    [
+      "1-0",
+      [
+        "amount",
+        "17"
+      ]
+    ],
+    [
+      "2-0",
+      [
+        "amount",
+        "34"
+      ]
+    ],
+    [
+      "3-0",
+      [
+        "amount",
+        "51"
+      ]
+    ],
+    [
+      "4-0",
+      [
+        "amount",
+        "68"
+      ]
+    ],
+    [
+      "5-0",
+      [
+        "amount",
+        "85"
+      ]
+    ]
+  ]
+}
