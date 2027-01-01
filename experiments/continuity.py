@@ -1,13 +1,12 @@
 """Disposable Virtax/KVM lab. Three guests, synchronous WAL and an external witness."""
 
 import json
-import os
-from pathlib import Path
 import secrets
 import shlex
 import subprocess
 import time
 from contextlib import ExitStack
+from pathlib import Path
 
 from experiments.payment_loss import interrupt
 from prove.lab import address, alive, lives, made, vx
@@ -76,7 +75,7 @@ def handoff(vm, action, event):
         broken.chmod(0o755)
         tool("install", "--anyway", broken)
         try:
-            result = subprocess.run([TOOL, "renew", vm], timeout=60)
+            result = subprocess.run([TOOL, "renew", vm], timeout=60, check=False)
             require(result.returncode == 1, "broken build accepted")
             eventually(lambda: lives(vm)["life"] > before["life"])
             require(lives(vm)["deaths"][-1]["failed"] > 0, "failure not recorded")
@@ -116,13 +115,18 @@ def audit(r):
         "lost concurrent write",
     )
     require(
-        len(set(r["sessions"] + [r["backend"]])) == 3
-        and all(pid.isdigit() for pid in r["sessions"]),
+        len(r["sessions"]) == 2
+        and len(set(r["sessions"] + [r["backend"]])) == 3
+        and all(
+            pid.isdigit() and int(pid) > 0 for pid in r["sessions"] + [r["backend"]]
+        ),
         "wrong sessions",
     )
 
     require(
-        len(set(r["machines"])) == 3 and len(r["events"]) == len(STEPS),
+        len(r["machines"]) == 3
+        and len(set(r["machines"])) == 3
+        and len(r["events"]) == len(STEPS),
         "missing guest or step",
     )
     previous = r["initial"]
@@ -140,6 +144,7 @@ def audit(r):
         if action == "paired":
             require(
                 event["exits"] == 2
+                and event["keeper"] != previous
                 and event["members"] == sorted([previous, event["keeper"]]),
                 "missing paired exit",
             )
@@ -149,7 +154,9 @@ def audit(r):
         "missing client acknowledgement",
     )
     require(
-        r["fenced"] and r["sync"] and r["boot_before"] == r["boot_after"],
+        r["fenced"] is True
+        and r["sync"] is True
+        and r["boot_before"] == r["boot_after"],
         "unsafe transition",
     )
     require(r["retry"] == ["duplicate", "conflict", "applied"], "retry mismatch")
@@ -283,7 +290,7 @@ pg_ctl -D {DATA} -l /tmp/log -o "-c listen_addresses=*" start -w""",
             writers.append(session(commands))
         for i, action in enumerate(STEPS, 1):
             eventually(
-                lambda: guest(
+                lambda i=i: guest(
                     observer,
                     f"if test -f /tmp/open{i} && test -f /tmp/w1-{i} && test -f /tmp/w2-{i}; then echo yes; fi",
                 )
