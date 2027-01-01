@@ -1,5 +1,5 @@
 # What the runs showed
-[Every process killed at once, with the kernel module](2027-01-01-held) · [A run that a jumping clock failed](2027-01-01-clocks)
+[Every process killed at once, with the kernel module](2027-01-01-held) · [A run that a jumping clock failed](2027-01-01-clocks) · [Machines that went on outside their control group](2027-01-01-outside)
 [Fixed-rate request backlog during kills and renewals](2026-12-31-arrivals)
 [Virtax 0.1.26 before and after the shutdown correction](2026-12-29-port26)
 

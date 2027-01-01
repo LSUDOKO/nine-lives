@@ -159,7 +159,7 @@ its own code a keeper begins. From then on:
 3. A thread of the kernel takes that memory on (`kthread_use_mm`) and the descriptors, and makes a
    process there with `user_mode_thread`, as the kernel itself makes init. The process has the
    monitor's credentials, and its first instruction is the one the monitor named.
-4. It sets its thread-local storage, goes back into the monitor's control group, takes on the
+4. It sets its thread-local storage, goes back into the monitor's control group, which it makes again if systemd took it away, takes on the
    monitor's limits and file mask, and is the keeper. All that follows is as after any other death.
 
 The keeper lets go of the memory when its work is done. It is the module's only promise that needs a

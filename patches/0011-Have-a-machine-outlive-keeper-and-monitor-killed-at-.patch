@@ -13,20 +13,20 @@ had read of the machine, and the monitor it had started, it leaves in that
 memory: the writes that KVM says only once are not lost, and a monitor that had
 not taken the machine yet is not to get it any more.
 ---
- worker/vmm/src/lives/held.rs     | 213 +++++++++++++++++++++++++++++++
- worker/vmm/src/lives/keeper.rs   | 133 +++++++++++++++++--
+ worker/vmm/src/lives/held.rs     | 273 +++++++++++++++++++++++++++++++
+ worker/vmm/src/lives/keeper.rs   | 133 +++++++++++++--
  worker/vmm/src/lives/mod.rs      |   4 +
  worker/vmm/src/lives/snapshot.rs |   9 +-
- worker/vmm/src/lives/sys.rs      |  72 +++++++++++
- 5 files changed, 418 insertions(+), 13 deletions(-)
+ worker/vmm/src/lives/sys.rs      |  94 +++++++++++
+ 5 files changed, 500 insertions(+), 13 deletions(-)
  create mode 100644 worker/vmm/src/lives/held.rs
 
 diff --git a/worker/vmm/src/lives/held.rs b/worker/vmm/src/lives/held.rs
 new file mode 100644
-index 00000000..976855f0
+index 00000000..b62e67ec
 --- /dev/null
 +++ b/worker/vmm/src/lives/held.rs
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,273 @@
 +//! The monitor's memory and descriptors outlive every process that has them.
 +//!
 +//! The keeper outlives the monitor, and dies with it when one kill takes both:
@@ -38,7 +38,7 @@ index 00000000..976855f0
 +//! Without the module all is as before: a machine ends when both are killed.
 +
 +use std::ffi::CStr;
-+use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
++use std::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 +
 +use super::{keeper, sys};
 +
@@ -47,6 +47,8 @@ index 00000000..976855f0
 +const HOLD: usize = 0xc018_3901;
 +const KEEPER: usize = 0xc008_3902;
 +const DROP: usize = 0x4008_3903;
++/// How often a control group that is taken away meanwhile is made again.
++const JOINS: usize = 100;
 +
 +#[repr(C)]
 +struct Hold {
@@ -57,8 +59,9 @@ index 00000000..976855f0
 +
 +static HELD: AtomicI32 = AtomicI32::new(-1);
 +static ID: AtomicU64 = AtomicU64::new(0);
-+/// The control group that the monitor was in, open on its list of processes.
-+static GROUP: AtomicI32 = AtomicI32::new(-1);
++/// The control group that the monitor was in: its directory, as text that ends
++/// with a zero byte, or null.
++static GROUP: AtomicPtr<libc::c_char> = AtomicPtr::new(std::ptr::null_mut());
 +/// What the process is limited to, by the number of each limit: now, and at most.
 +static LIMITS: [[AtomicU64; 2]; 16] = [const { [const { AtomicU64::new(0) }; 2] }; 16];
 +/// Which permissions the files that it makes do not have: a process that the
@@ -120,11 +123,32 @@ index 00000000..976855f0
 +        .ok()
 +        .and_then(|all| {
 +            let group = all.lines().find_map(|line| line.strip_prefix("0::/"))?;
-+            std::ffi::CString::new(format!("/sys/fs/cgroup/{group}/cgroup.procs")).ok()
++            std::ffi::CString::new(format!("/sys/fs/cgroup/{group}")).ok()
 +        });
 +    if let Some(group) = group {
-+        GROUP.store(sys::open(&group, libc::O_WRONLY), Ordering::Relaxed);
++        GROUP.store(group.into_raw(), Ordering::Relaxed);
 +    }
++}
++
++/// Has the calling process in the control group at `path`. systemd takes the
++/// group of a service away once every process in it is dead, which may be before
++/// this one is in it: it is made again then, and systemd goes on with it, limits
++/// and all, as it starts the service. Whether the process is in it.
++fn join(path: &CStr) -> bool {
++    for _ in 0..JOINS {
++        let group = sys::open(path, libc::O_PATH | libc::O_DIRECTORY);
++        if group >= 0 {
++            let list = sys::open_at(group, c"cgroup.procs", libc::O_WRONLY);
++            let joined = list >= 0 && sys::write(list, b"0");
++            sys::close(list);
++            sys::close(group);
++            if joined {
++                return true;
++            }
++        }
++        sys::make_directory(path);
++    }
++    false
 +}
 +
 +/// The calling process's own, read without a moment in which it is another.
@@ -157,9 +181,9 @@ index 00000000..976855f0
 +extern "C" fn begin() -> ! {
 +    sys::block_signals(true);
 +    let group = GROUP.load(Ordering::Relaxed);
-+    if group >= 0 {
-+        // A group that is gone since is none to be in.
-+        sys::write(group, b"0");
++    // SAFETY: what is stored is null, or text that ends with a zero byte and is never given back.
++    if !group.is_null() && !join(unsafe { CStr::from_ptr(group) }) {
++        sys::say("virtax-keeper: it cannot be in the control group of the monitor\n");
 +    }
 +    sys::mask(MASK.load(Ordering::Relaxed));
 +    for (limit, [now, most]) in LIMITS.iter().enumerate() {
@@ -231,6 +255,42 @@ index 00000000..976855f0
 +            is
 +        };
 +        assert_eq!(read, is);
++    }
++
++    #[test]
++    #[ignore = "needs root and a control group of version 2"]
++    fn a_group_that_was_taken_away_is_made_again() {
++        let mounts = std::fs::read_to_string("/proc/mounts").unwrap();
++        let root = mounts
++            .lines()
++            .map(|line| line.split(' ').collect::<Vec<_>>())
++            .find(|mount| mount[2] == "cgroup2")
++            .unwrap()[1];
++        let name = format!("nine-lives-{}", std::process::id());
++        let group = std::path::Path::new(root).join(&name);
++        let path = std::ffi::CString::new(group.to_str().unwrap()).unwrap();
++        // SAFETY: the child makes system calls alone, and ends.
++        let child = unsafe { libc::fork() };
++        if child == 0 {
++            let joined = join(&path);
++            // SAFETY: as above.
++            unsafe {
++                libc::raise(libc::SIGSTOP);
++                libc::_exit(i32::from(!joined));
++            }
++        }
++        let mut status = 0;
++        // SAFETY: the child is this process's own.
++        unsafe { libc::waitpid(child, &raw mut status, libc::WUNTRACED) };
++        let listed = std::fs::read_to_string(group.join("cgroup.procs"));
++        // SAFETY: as above.
++        unsafe {
++            libc::kill(child, libc::SIGCONT);
++            libc::waitpid(child, &raw mut status, 0);
++        }
++        std::fs::remove_dir(&group).ok();
++        assert_eq!(listed.unwrap().trim(), child.to_string());
++        assert_eq!(status, 0);
 +    }
 +
 +    #[test]
@@ -545,18 +605,23 @@ index cff2de9b..b1541a5f 100644
      loop {
          vcpu.set_kvm_immediate_exit(1);
 diff --git a/worker/vmm/src/lives/sys.rs b/worker/vmm/src/lives/sys.rs
-index cc7e814d..3a38b503 100644
+index cc7e814d..981c8f66 100644
 --- a/worker/vmm/src/lives/sys.rs
 +++ b/worker/vmm/src/lives/sys.rs
-@@ -48,6 +48,78 @@ pub fn close(descriptor: i32) {
+@@ -48,6 +48,100 @@ pub fn close(descriptor: i32) {
      call(libc::SYS_close, [descriptor as usize, 0, 0, 0, 0, 0]);
  }
  
 +pub fn open(path: &std::ffi::CStr, flags: i32) -> i32 {
++    open_at(libc::AT_FDCWD, path, flags)
++}
++
++/// The same, of a path that begins at the directory `at`.
++pub fn open_at(at: i32, path: &std::ffi::CStr, flags: i32) -> i32 {
 +    let opened = call(
 +        libc::SYS_openat,
 +        [
-+            libc::AT_FDCWD as usize,
++            at as usize,
 +            path.as_ptr().addr(),
 +            (flags | libc::O_CLOEXEC) as usize,
 +            0,
@@ -567,8 +632,24 @@ index cc7e814d..3a38b503 100644
 +    i32::try_from(opened).unwrap_or(-1)
 +}
 +
-+pub fn write(descriptor: i32, bytes: &[u8]) {
++/// A directory that all may look into, if there is none.
++pub fn make_directory(path: &std::ffi::CStr) {
 +    call(
++        libc::SYS_mkdirat,
++        [
++            libc::AT_FDCWD as usize,
++            path.as_ptr().addr(),
++            0o755,
++            0,
++            0,
++            0,
++        ],
++    );
++}
++
++/// Whether all of `bytes` was taken.
++pub fn write(descriptor: i32, bytes: &[u8]) -> bool {
++    let written = call(
 +        libc::SYS_write,
 +        [
 +            descriptor as usize,
@@ -579,6 +660,7 @@ index cc7e814d..3a38b503 100644
 +            0,
 +        ],
 +    );
++    usize::try_from(written) == Ok(bytes.len())
 +}
 +
 +pub fn ioctl(descriptor: i32, order: usize, argument: usize) -> isize {

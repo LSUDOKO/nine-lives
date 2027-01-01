@@ -33,6 +33,11 @@ def running():
     return found
 
 
+def group(pid):
+    """The control group that a process is in."""
+    return Path(f"/proc/{pid}/cgroup").read_text().strip().rsplit(":", 1)[1]
+
+
 def wait(what, seconds, so, pause=0.01):
     until = time.monotonic() + seconds
     while time.monotonic() < until:
@@ -68,6 +73,7 @@ def main():
        " stdout=open('/var/tmp/said', 'w'), stderr=subprocess.STDOUT, start_new_session=True)",
        (here / "guest/client.py").read_text(), address)
     time.sleep(3)
+    home = {name: group(lives(one)["monitor"]) for name, one in both.items()}
     rounds = []
     for number in range(1, given.rounds + 1):
         before = {name: lives(one) for name, one in both.items()}
@@ -79,8 +85,8 @@ def main():
         wait("the end of what was killed", 10, lambda: not any(alive(pid) for pid in killed))
         entry = dict(round=number, killed=sorted(killed.values()), took_ms=round(took, 3), machines={})
         for name, one in both.items():
-            now = wait(f"the next life of {name}", 20, lambda: (said := lives(one)) and said["life"] > before[name]["life"] and alive(said["monitor"]) and said)
-            entry["machines"][name] = now and dict(life=now["life"], standstill_ms=round((now["deaths"][-1]["at_ns"] - at) / 1e6 + now["deaths"][-1]["standstill_us"] / 1000, 3))
+            now = wait(f"the next life of {name}", 20, lambda: (said := lives(one)) and said["life"] > before[name]["life"] and alive(said["monitor"]) and alive(said["keeper"]) and said)
+            entry["machines"][name] = now and dict(life=now["life"], group=[group(now[one]) for one in ("monitor", "keeper")], standstill_ms=round((now["deaths"][-1]["at_ns"] - at) / 1e6 + now["deaths"][-1]["standstill_us"] / 1000, 3))
         rounds.append(entry)
         print(json.dumps(entry), flush=True)
         if not all(entry["machines"].values()):
@@ -104,6 +110,8 @@ def main():
         "every round killed the worker and the storage server (one program), the control node, and both machines' monitors and keepers":
             all(one["killed"].count("virtax-keeper") >= 2 and one["killed"].count("virtax-vmm") >= 2 and one["killed"].count("virtax-worker") == 2 and "virtax-control" in one["killed"] for one in rounds),
         "both machines went on each time": len(rounds) == given.rounds and all(all(one["machines"].values()) for one in rounds),
+        "what goes on is in the control group that the machine was in":
+            all(one and set(one["group"]) == {home[name]} for entry in rounds for name, one in entry["machines"].items()),
         "virtax came back each time, had both machines running and reached into them": all(one.get("phases") == ["running"] * 2 for one in rounds),
         "the one TCP connection held, no answer lost, repeated or out of order": said.get("asked", 0) > 1 and after.get("answered") == said["asked"] + 1 and not said["broken"],
         "the same boot": bool(after) and after.get("boot") == earlier.get("boot"),
