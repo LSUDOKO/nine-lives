@@ -1,0 +1,37 @@
+│ Waiting for the disk dsk_20f9b75405a37793711a…
+│ Waiting for the disk dsk_75bf768fbf00fb864081…
+│ Creating machine mch_a00750c0ed9a1e65982b
+│ Creating machine mch_79fa0d23b71c66b14e7b
+ ok  killed as it was made
+│ Pausing machine mch_a00750c0ed9a1e65982b
+│ Resuming machine mch_a00750c0ed9a1e65982b
+ ok  killed while paused: it stays paused, and goes on when it is resumed
+ ok  killed after it was given processors
+ ok  killed after a processor was taken away
+     its disk stood still for up to 2.2 s
+ ok  killed after it was given memory
+│ Waiting for the disk dsk_2457acee7b2e90f3ee7d…
+ ok  killed after it was given a disk
+ ok  killed after the disk was taken away
+ ok  killed after it was given a net
+ ok  killed eight times while processors came and went
+     its disk stood still for up to 1.7 s
+ ok  killed eight times while a disk came and went
+     its disk stood still for up to 1.5 s
+ ok  killed while the storage server was started again
+ ok  a point captured after a death
+│ Hibernating machine mch_a00750c0ed9a1e65982b
+│ Waiting for: its vmm does not say what it holds, but it is there (1 looks in a row): it is looked at again later (the vmm's connection failed: transport error)
+│ Waking machine mch_a00750c0ed9a1e65982b
+ ok  hibernated and woken after a death, and killed again
+│ Stopping machine mch_a00750c0ed9a1e65982b
+│ Waiting for: its disk waits for room in the pool, which has 62.4 GiB free for the worker worker-0, under the 16 GiB it keeps for new disks, points and memory
+│ Waiting for: its disk waits for room in the pool, which has 62.3 GiB free for the worker worker-0, under the 16 GiB it keeps for new disks, points and memory
+│ Starting machine mch_a00750c0ed9a1e65982b
+ ok  restarted by itself after a death, and killed again
+│ Starting machine mch_a00750c0ed9a1e65982b
+│ Starting machine mch_a00750c0ed9a1e65982b
+│ Starting machine mch_a00750c0ed9a1e65982b
+│ Starting machine mch_a00750c0ed9a1e65982b
+│ Starting machine mch_a00750c0ed9a1e65982b
+ ok  killed five times as it switched itself off: it is off, and not left running with nothing in it

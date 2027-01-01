@@ -9,6 +9,7 @@
   <a href="https://github.com/LSUDOKO/nine-lives/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/LSUDOKO/nine-lives?style=for-the-badge&color=ff5a36&labelColor=000000"></a>
   <br>
   <a href="evidence/2027-01-01-thousand-0.1.30"><img alt="9,100 of 9,100 deaths survived" src="https://img.shields.io/badge/deaths%20survived-9%2C100%20of%209%2C100-ff5a36?style=for-the-badge&labelColor=000000"></a>
+  <a href="#on-a-real-server"><img alt="Proved on a real server: 15,915 deaths" src="https://img.shields.io/badge/real%20server-15%2C915%20deaths%20survived-ff5a36?style=for-the-badge&labelColor=000000"></a>
   <a href="#unit-tests"><img alt="331 monitor tests pass" src="https://img.shields.io/badge/monitor%20tests-331%20pass-ffb454?style=for-the-badge&labelColor=000000"></a>
   <a href="https://github.com/boxd-sh/virtax/releases/tag/v0.1.30"><img alt="Source for virtax 0.1.30" src="https://img.shields.io/badge/virtax-0.1.30-bfad9f?style=for-the-badge&labelColor=000000"></a>
   <a href="https://virtax.dev/hackathon"><img alt="virtax holiday hackathon" src="https://img.shields.io/badge/virtax-holiday%20hackathon-4a150c?style=for-the-badge&labelColor=000000"></a>
@@ -49,7 +50,7 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 | Both by the out-of-memory killer ¹ | **40 of 40** | 25.5 ms | 64.9 ms at most |
 | Every process of virtax on the server ¹ | **10 of 10 rounds**, both machines | 23.2 ms | 37.1 ms at most |
 
-¹ With [the kernel module](#when-nobody-is-left) loaded. [Every row, with its data](#results). KVM was nested and the servers were shared, so read the times as those of GitHub's runners.
+¹ With [the kernel module](#when-nobody-is-left) loaded. [Every row, with its data](#results). These are of GitHub's runners, where KVM is nested. **[On a real server](#on-a-real-server)** with 501 machines on it, every process of virtax was killed three times, and all 501 ran again within 1.2 s each time.
 
 **What it is for.** A fix of the monitor goes under running machines with `ninelives renew`, without moving or restarting one, and if the new build does not work the one before goes on. A bug in the monitor, an operator's `kill`, a restart of virtax or a server short of memory no longer end the machines on it.
 
@@ -61,7 +62,7 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 
 ## Contents
 
-[For judges](#for-judges) · [The problem](#the-problem) · [Results](#results) · [Try it](#try-it) · [Use it](#use-it) · [A command that goes on](#a-command-that-goes-on) · [How it works](#how-it-works) · [When the monitor crashes](#when-the-monitor-crashes) · [Everything that was tested](#everything-that-was-tested) · [What it costs](#what-it-costs) · [Faults found in virtax](#faults-found-in-virtax) · [Runs that failed](#runs-that-failed-and-what-they-mended) · [Limits](#limits) · [Operating it](docs/operate.md) · [Experiments](docs/experiments.md) · [Prior work](#prior-work) · [Paper and deck](#the-paper-and-the-deck) · [Run the proofs](#run-the-proofs-yourself) · [Repository](#the-repository) · [Releases](#releases) · [Licence](#licence)
+[For judges](#for-judges) · [The problem](#the-problem) · [Results](#results) · [On a real server](#on-a-real-server) · [Try it](#try-it) · [Use it](#use-it) · [A command that goes on](#a-command-that-goes-on) · [How it works](#how-it-works) · [When the monitor crashes](#when-the-monitor-crashes) · [Everything that was tested](#everything-that-was-tested) · [What it costs](#what-it-costs) · [Faults found in virtax](#faults-found-in-virtax) · [Runs that failed](#runs-that-failed-and-what-they-mended) · [Limits](#limits) · [Operating it](docs/operate.md) · [Experiments](docs/experiments.md) · [Prior work](#prior-work) · [Paper and deck](#the-paper-and-the-deck) · [Run the proofs](#run-the-proofs-yourself) · [Repository](#the-repository) · [Releases](#releases) · [Licence](#licence)
 
 ## For judges
 
@@ -69,6 +70,7 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 | --- | --- | --- |
 | 1 min | [The recording above](docs/media/all.gif), and [one kill on stock virtax](#the-problem) | What changes |
 | 2 min | [`prove/everything`](prove/everything) and [what it printed](evidence/2027-01-01-thousand-0.1.30/console/everything.txt) | Every process killed, and what is checked after it |
+| 2 min | [On a real server](#on-a-real-server) | 500 machines killed at once, with no hypervisor under them |
 | 5 min | [`kernel/ninelives.c`](kernel/ninelives.c), 357 lines | How a process is made in the memory of a dead one |
 | 5 min | [docs/design.md](docs/design.md) | The keeper, the journal, and the write in the middle |
 | 5 min | [`patches/`](patches) | Twelve commits on virtax 0.1.30, each with one purpose |
@@ -118,7 +120,7 @@ The same kill on virtax's own monitor. The next answer never comes, and the mach
 
 ## Results
 
-> **Read the times as those of this server.** All runs are on GitHub's runners: KVM is nested and the server is shared. On hardware of your own they will differ.
+> **Read the times as those of this server.** The runs of this section are on GitHub's runners: KVM is nested and the server is shared. The same on [a real server](#on-a-real-server) is below.
 
 All of this is from [one run](https://github.com/LSUDOKO/nine-lives/actions/runs/53139622918) of 1 January 2027, on virtax 0.1.30 with the patches that are released as v0.4.0. Each row is one machine that lived through all of its 1,000 deaths. [All of the data](evidence/2027-01-01-thousand-0.1.30).
 
@@ -194,6 +196,38 @@ These are of [the same run](https://github.com/LSUDOKO/nine-lives/actions/runs/5
 [`prove/many`](prove/many) does it to a full server. On a runner with 4 processors, 20 machines had their monitors killed in the same 3 ms, five times, and went on after 41 to 239 ms. In five more rounds every process of virtax went with them, 21 machines at once, and all went on after 30 to 200 ms. Every one of the 20 TCP connections lasted the whole time ([data](evidence/2027-01-01-thousand-0.1.30/many-all-of-virtax.json)).
 
 What it asks of you: the kernel's headers on the server, a build for each new kernel, and no Secure Boot, or a key of your own to sign it with. [Earlier runs, and the ones that failed](evidence/2027-01-01-held).
+
+## On a real server
+
+GitHub's runners are virtual machines on shared hosts. So the released monitor also went through the proofs on a whole server of its own: an AWS `m5zn.metal` with 48 processors, 188 GiB and **no hypervisor under it**. 15,915 deaths, and every machine went on from each.
+
+<p align="center">
+  <img src="docs/media/chart-real.png" alt="A dot for each of 200 machines in each of ten rounds, and of 201 machines in each of five: when it ran again after the first kill. All of them by 234 ms, and by 345 ms when all of virtax was killed." width="100%">
+</p>
+
+| What is killed at once | Rounds | Machines that went on | Half of them within | The last one after |
+| --- | ---: | ---: | ---: | ---: |
+| The monitor of each of 200 machines | 10 | **2,000 of 2,000** | 135.7 ms | 234.1 ms |
+| Every process of virtax, 201 machines on it ¹ | 5 | **1,005 of 1,005** | 223.9 ms | 344.9 ms |
+| The monitor of each of 500 machines | 5 | **2,500 of 2,500** | 438.5 ms | 742.1 ms |
+| Every process of virtax, 501 machines on it ¹ | 3 | **1,503 of 1,503** | 696.9 ms | 1,175.7 ms |
+
+| What is killed | Survived | Standstill: half within | 99 of 100 within | Longest | Client's wait: half within | On GitHub: standstill, wait |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| The monitor, with `kill -9` | **1,000 of 1,000** | 20.3 ms | 36.5 ms | 67.0 ms | 22.5 ms | 16.7 ms, 37.4 ms |
+| The monitor, by a crash | **500 of 500** | 16.6 ms | 47.7 ms | 113.7 ms | 18.5 ms | 17.0 ms, 31.1 ms |
+| Each new monitor, within 3 ms of having the machine | **500 of 500** | 26.3 ms | 55.7 ms | 66.7 ms | 35.4 ms | 16.2 ms, 53.8 ms |
+| One at random: monitor, keeper, the new monitor at its work, or just after | **500 of 500** | 24.1 ms | 90.4 ms | 105.1 ms | 27.8 ms | 18.7 ms, 58.5 ms |
+| The monitor and the storage server together | **60 of 60** | 23.8 ms | 35.3 ms | 35.3 ms | 25.3 ms | 16.5 ms, 37.6 ms |
+| Monitor and keeper, one right after the other ¹ | **500 of 500** | 34.6 ms | 56.8 ms | 71.5 ms | 36.8 ms | 18.9 ms, 32.8 ms |
+| The monitor, then the keeper at its work ¹ | **1,000 of 1,000** | 34.1 ms | 110.7 ms | 127.6 ms | 37.0 ms | 25.5 ms, 50.4 ms |
+| Monitor and keeper in one step, by the kernel ¹ | **1,000 of 1,000** | 22.4 ms | 51.9 ms | 71.1 ms | 24.4 ms | 13.3 ms, 28.8 ms |
+| Both by the out-of-memory killer ¹ | **40 of 40** | 23.2 ms | 49.5 ms | 49.5 ms | 25.1 ms | 25.5 ms, 50.6 ms |
+| The monitor of a big machine ² | **100 of 100** | 29.7 ms | 56.4 ms | 56.4 ms | 32.2 ms | 14.7 ms, 25.7 ms |
+
+¹ With the kernel module loaded. ² 16 processors and 62 GiB, 16 GiB of it written before the first kill and read back after the last.
+
+Two thirds of the standstill here are Linux itself, in one call of its network threads. With one setting of the kernel the standstill of a single machine falls **from 24 to 8.5 ms**. [Where the time goes, what it costs, and how to run all of it on a server of yours](docs/real-server.md) · [All of the data, and the recordings](evidence/2027-01-01-real-server)
 
 ## Try it
 
@@ -782,7 +816,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [`tools/`](tools) | Builds the monitor from virtax's source; installs virtax on one server; `tools/exec` |
 | [`prove/`](prove) | The proofs |
 | [`evidence/`](evidence) | What they showed: JSON, console output, recordings |
-| [`docs/`](docs) | [Design](docs/design.md), [decisions](docs/decisions.md), [faults found](docs/found.md), the pictures of this page with [the script that draws them](docs/media/src/make.py), and [the paper and the deck](docs/paper) |
+| [`docs/`](docs) | [Design](docs/design.md), [the real server](docs/real-server.md), [decisions](docs/decisions.md), [faults found](docs/found.md), the pictures of this page with [the script that draws them](docs/media/src/make.py), and [the paper and the deck](docs/paper) |
 | [`site/`](site), [`brand/`](brand) | The website, and the marks |
 
 <details>

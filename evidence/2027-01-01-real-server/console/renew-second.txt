@@ -1,0 +1,78 @@
+│ Waiting for the disk dsk_b8e9da4000fa09f8c2ec…
+│ Waiting for the disk dsk_387f7510e1e8d90d4771…
+│ Creating machine mch_705c4346cad6dd62f8f6
+│ Creating machine mch_8ed97416194afb8e0832
+│ Waiting for the disk dsk_ff214545eead2273cab6…
+│ Creating machine mch_0ca0e5c6706da5831a3d
+│ Waiting for the disk dsk_bf9396a62cf58b33b028…
+│ Creating machine mch_f928a85460f2b997c50d
+│ Waiting for the disk dsk_a2b6f976c642a4d76a90…
+│ Creating machine mch_e5156d72cb895d5bcbf9
+│ Waiting for the disk dsk_91770002faa5c8cee0e3…
+│ Creating machine mch_78ba2ad698716878f6b8
+│ Waiting for the disk dsk_63bb740b8680726ef105…
+│ Creating machine mch_0c46844aacd03b53a842
+$ ninelives install --anyway out/virtax-vmm.new
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew --dry-run --json mch_705c4346cad6dd62f8f6 mch_0ca0e5c6706da5831a3d mch_f928a85460f2b997c50d mch_e5156d72cb895d5bcbf9 mch_78ba2ad698716878f6b8 mch_0c46844aacd03b53a842
+["mch_705c4346cad6dd62f8f6", "mch_0ca0e5c6706da5831a3d", "mch_f928a85460f2b997c50d", "mch_e5156d72cb895d5bcbf9", "mch_78ba2ad698716878f6b8", "mch_0c46844aacd03b53a842"]
+$ ninelives renew mch_705c4346cad6dd62f8f6
+ninelives: another Nine Lives operation is in progress
+$ ninelives renew --limit 1 --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 mch_705c4346cad6dd62f8f6 mch_0ca0e5c6706da5831a3d mch_f928a85460f2b997c50d mch_e5156d72cb895d5bcbf9 mch_78ba2ad698716878f6b8 mch_0c46844aacd03b53a842
+mch_705c4346cad6dd62f8f6: life 2, stood still for 25.441 ms
+mch_705c4346cad6dd62f8f6: replacement and keeper observed, handoff_ns=26743410
+mch_705c4346cad6dd62f8f6: guest check passed on the same boot, ready_ns=110000793
+$ ninelives renew --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 --canary mch_705c4346cad6dd62f8f6@2 mch_0ca0e5c6706da5831a3d mch_f928a85460f2b997c50d mch_e5156d72cb895d5bcbf9 mch_78ba2ad698716878f6b8 mch_0c46844aacd03b53a842
+ninelives: mch_705c4346cad6dd62f8f6: after guest check failed (vx exit 34), check vx access and /opt/nine-ready
+$ ninelives renew --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 --canary mch_705c4346cad6dd62f8f6@2 mch_0ca0e5c6706da5831a3d mch_f928a85460f2b997c50d mch_e5156d72cb895d5bcbf9 mch_78ba2ad698716878f6b8 mch_0c46844aacd03b53a842
+canary mch_705c4346cad6dd62f8f6 life 2 verified
+mch_0ca0e5c6706da5831a3d: life 2, stood still for 22.738 ms
+mch_0ca0e5c6706da5831a3d: replacement and keeper observed, handoff_ns=24973135
+mch_0ca0e5c6706da5831a3d: guest check passed on the same boot, ready_ns=85206911
+canary mch_705c4346cad6dd62f8f6 life 2 verified
+mch_f928a85460f2b997c50d: life 2, stood still for 25.786 ms
+mch_f928a85460f2b997c50d: replacement and keeper observed, handoff_ns=28790048
+mch_f928a85460f2b997c50d: guest check passed on the same boot, ready_ns=102525604
+canary mch_705c4346cad6dd62f8f6 life 2 verified
+mch_e5156d72cb895d5bcbf9: life 2, stood still for 30.770 ms
+mch_e5156d72cb895d5bcbf9: replacement and keeper observed, handoff_ns=32509569
+mch_e5156d72cb895d5bcbf9: guest check passed on the same boot, ready_ns=96908705
+canary mch_705c4346cad6dd62f8f6 life 2 verified
+mch_78ba2ad698716878f6b8: life 2, stood still for 36.342 ms
+mch_78ba2ad698716878f6b8: replacement and keeper observed, handoff_ns=37844939
+mch_78ba2ad698716878f6b8: guest check passed on the same boot, ready_ns=169080572
+canary mch_705c4346cad6dd62f8f6 life 2 verified
+mch_0c46844aacd03b53a842: life 2, stood still for 20.554 ms
+mch_0c46844aacd03b53a842: replacement and keeper observed, handoff_ns=21960045
+mch_0c46844aacd03b53a842: guest check passed on the same boot, ready_ns=99039841
+canary mch_705c4346cad6dd62f8f6 life 2 verified
+$ ninelives status
+MACHINE                   LIFE  MONITOR  KEEPER   LAST DEATH       STOOD STILL  BUILD
+mch_a00750c0ed9a1e65982b  2     gone     none     21 min ago       26.8 ms      installed
+mch_a00750c0ed9a1e65982b  1     gone     none     never            -            installed
+mch_a00750c0ed9a1e65982b  1     gone     none     never            -            installed
+mch_a00750c0ed9a1e65982b  1     gone     none     never            -            installed
+mch_a00750c0ed9a1e65982b  1     gone     none     never            -            installed
+mch_705c4346cad6dd62f8f6  2     1593554  1593631  renewed 2 s ago  25.4 ms      installed
+mch_8ed97416194afb8e0832  1     1592687  1592788  never            -            before
+mch_0ca0e5c6706da5831a3d  2     1593656  1593724  renewed 2 s ago  22.7 ms      installed
+mch_f928a85460f2b997c50d  2     1593749  1593818  renewed 1 s ago  25.8 ms      installed
+mch_e5156d72cb895d5bcbf9  2     1593842  1593913  renewed 1 s ago  30.8 ms      installed
+mch_78ba2ad698716878f6b8  2     1593935  1594003  renewed 1 s ago  36.3 ms      installed
+mch_0c46844aacd03b53a842  2     1594030  1594096  renewed 1 s ago  20.6 ms      installed
+$ ninelives install --anyway /tmp/tmpldh60gjt/virtax-vmm
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew mch_705c4346cad6dd62f8f6 mch_0ca0e5c6706da5831a3d mch_f928a85460f2b997c50d mch_e5156d72cb895d5bcbf9 mch_78ba2ad698716878f6b8 mch_0c46844aacd03b53a842
+mch_705c4346cad6dd62f8f6: life 3, stood still for 30.326 ms
+ninelives: the previous build took over. Remaining machines left alone
+$ ninelives install --anyway out/virtax-vmm.new
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+ ok  competing renewal refused before any handoff
+ ok  only the first planned machine changed before continuing
+ ok  all guests passed synced disk and readiness checks in order
+ ok  every machine went on under the new build
+ ok  a machine takes processors under its new monitor
+ ok  none was started again
+ ok  none lost a block of its disk
+ ok  a build that fails is given up at the first machine
+ ok  unhealthy canary blocked the fleet and recovered canary stayed ready

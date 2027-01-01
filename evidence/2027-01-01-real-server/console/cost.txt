@@ -1,0 +1,41 @@
+│ Waiting for the disk dsk_1121c3a88dfedbd4f696…
+│ Waiting for the disk dsk_af04504f7849dc2268e3…
+│ Creating machine mch_f73b240f2d4900237014
+│ Waiting for the disk dsk_2fc100ce29ef724e195b…
+│ Creating machine mch_33df7611be170d7f2417
+virtax {'reads': 51596.6, 'writes': 2979.9, 'round_trips': 22847.9, 'counting': 66279.0, 'ready_s': 1.526, 'own_kib': 2496}
+│ Stopping machine mch_33df7611be170d7f2417
+│ Waiting for the disk dsk_b4c504b33c1803a2a484…
+│ Creating machine mch_a685a0c44b0376d1fe1d
+nine {'reads': 58654.2, 'writes': 5131.2, 'round_trips': 20019.8, 'counting': 66647.6, 'ready_s': 1.733, 'own_kib': 2736}
+│ Stopping machine mch_a685a0c44b0376d1fe1d
+│ Waiting for the disk dsk_2580f5393471dd6d0ca7…
+│ Creating machine mch_2b7c171c3a4cc61322d3
+nine {'reads': 48960.5, 'writes': 2772.8, 'round_trips': 21677.4, 'counting': 64221.6, 'ready_s': 1.577, 'own_kib': 2732}
+│ Stopping machine mch_2b7c171c3a4cc61322d3
+│ Waiting for the disk dsk_dacbebc78cd4121a4d98…
+│ Creating machine mch_af50720e2e0f139f8c95
+virtax {'reads': 61881.3, 'writes': 2931.5, 'round_trips': 18767.9, 'counting': 66847.0, 'ready_s': 1.186, 'own_kib': 2552}
+│ Stopping machine mch_af50720e2e0f139f8c95
+│ Waiting for the disk dsk_e261747ba3295658ca11…
+│ Creating machine mch_1749abf46a8f42b0aa91
+virtax {'reads': 51670.2, 'writes': 3146.7, 'round_trips': 19619.4, 'counting': 67145.9, 'ready_s': 1.683, 'own_kib': 2532}
+│ Stopping machine mch_1749abf46a8f42b0aa91
+│ Waiting for the disk dsk_13cadf3924ad7ed31341…
+│ Creating machine mch_97ed6804aa03e7f6440b
+nine {'reads': 60102.9, 'writes': 5517.5, 'round_trips': 18387.9, 'counting': 61120.2, 'ready_s': 1.369, 'own_kib': 2760}
+│ Stopping machine mch_97ed6804aa03e7f6440b
+│ Waiting for the disk dsk_96f64b3cffcd649ecb4a…
+│ Creating machine mch_c71a7019bcb2d24c690b
+nine {'reads': 58109.5, 'writes': 4046.3, 'round_trips': 20050.1, 'counting': 65728.3, 'ready_s': 1.411, 'own_kib': 2748}
+│ Stopping machine mch_c71a7019bcb2d24c690b
+│ Waiting for the disk dsk_85b9f8b9cc4d4afb0b55…
+│ Creating machine mch_6fa8c93e61221c6d930a
+virtax {'reads': 56323.5, 'writes': 3950.8, 'round_trips': 19988.8, 'counting': 67072.8, 'ready_s': 1.321, 'own_kib': 2464}
+│ Stopping machine mch_6fa8c93e61221c6d930a
+reads        virtax   53996.85  nine lives   58381.85  +8.1 %
+writes       virtax     3063.3  nine lives    4588.75  +49.8 %
+round_trips  virtax    19804.1  nine lives 20034.949999999997  +1.2 %
+counting     virtax    66959.9  nine lives   64974.95  -3.0 %
+ready_s      virtax     1.4235  nine lives      1.494  +5.0 %
+own_kib      virtax     2514.0  nine lives     2742.0  +9.1 %

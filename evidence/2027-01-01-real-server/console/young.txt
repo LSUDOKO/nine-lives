@@ -1,0 +1,30 @@
+│ Waiting for the disk dsk_fa9ab134bde71308eb92…
+│ Waiting for the disk dsk_3e41aca078b671724e80…
+│ Creating machine mch_b9c951b7807b3cd6809a
+│ Creating machine mch_c1718bd9d10663698d9c
+machine mch_b9c951b7807b3cd6809a at 10.64.0.2, monitor 752064, lives {'machine': 'mch_b9c951b7807b3cd6809a', 'monitor': 752064, 'keeper': 798165, 'life': 1, 'deaths': []}
+waiting for client greeting and clock samples
+collecting final client response
+{"kills": 500, "survived": 500, "standstill_ms": {"p50": 26.334, "p99": 55.685, "max": 66.652}, "waited_ms": {"p50": 35.41, "p99": 81.75, "max": 96.43}, "disk_ms": {"p50": 27.066, "p99": 56.309, "max": 67.338}}
+130927 questions, the slowest took 96.43 ms; 16520500 steps counted; {'writes': 74720, 'reads': 74719, 'wrong': 0, 'errors': []}; its phase is running; broken: None
+life 3: 80 descriptors, 2324 KiB of its own, stood still for 27.357 ms
+life 103: 80 descriptors, 2364 KiB of its own, stood still for 25.236 ms
+life 203: 72 descriptors, 2160 KiB of its own, stood still for 30.225 ms
+life 303: 80 descriptors, 2352 KiB of its own, stood still for 30.305 ms
+life 403: 80 descriptors, 2368 KiB of its own, stood still for 38.008 ms
+life 503: 80 descriptors, 2360 KiB of its own, stood still for 19.083 ms
+life 603: 80 descriptors, 2352 KiB of its own, stood still for 24.262 ms
+life 703: 80 descriptors, 2360 KiB of its own, stood still for 30.617 ms
+life 803: 80 descriptors, 2352 KiB of its own, stood still for 30.928 ms
+life 903: 80 descriptors, 2308 KiB of its own, stood still for 30.389 ms
+ ok  a later life has no more descriptors than an earlier one
+ ok  every kill was survived
+ ok  no other user may write the file that says its lives
+ ok  no monitor hung
+ ok  the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+ ok  its disk went on after the last kill
+ ok  the same boot
+ ok  the count in its memory is right
+ ok  every block of its disk read back as written

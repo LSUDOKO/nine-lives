@@ -57,3 +57,15 @@ sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY ./ninelives renew \
 The canary must be outside the selected batch. Before each signal and once at completion, the CLI runs the canary's `after` probe again. Use an idempotent check. It checks the installed executable, life, monitor and keeper before and after each probe and compares boot IDs from the first probe in this command onward. Dry runs check the selection and life only. Canary checks add wall time outside each target's readiness budget.
 
 A failure exits nonzero. Check history before retrying, even if the final check failed after every guest changed. Completed operations remain in place. Checks sample health at boundaries. They cannot detect every transient failure or prevent changes between a check and a signal.
+
+## Have a shorter standstill
+
+After a kill the keeper waits until Linux has ended the monitor's two network threads, and those wait for `synchronize_rcu()`. On a server with 48 processors that was 16 ms of the 24 that a machine stood still. This has Linux do it the fast way, until the next start of the server:
+
+```sh
+echo 1 | sudo tee /sys/kernel/rcu_expedited
+```
+
+The standstill of a single machine fell to 8.5 ms, half of 300 kills each way. For good, put `rcupdate.rcu_expedited=1` on the kernel's command line.
+
+The setting holds for everything on the server, and the kernel then interrupts processors for what it otherwise waits for. What that costs a busy server is not measured here, so Nine Lives leaves it to you. [The measurements](real-server.md#where-the-time-goes-and-how-to-have-less-of-it).

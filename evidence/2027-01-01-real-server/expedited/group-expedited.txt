@@ -1,0 +1,30 @@
+│ Waiting for the disk dsk_0d5099f03868f0ede693…
+│ Waiting for the disk dsk_15ff2d7ce214beeac265…
+│ Creating machine mch_0c5536fc32861f755604
+│ Creating machine mch_4b6589d966bd26efca9d
+machine mch_0c5536fc32861f755604 at 10.64.0.2, monitor 2252131, lives {'machine': 'mch_0c5536fc32861f755604', 'monitor': 2252131, 'keeper': 2392842, 'life': 1, 'deaths': []}
+waiting for client greeting and clock samples
+collecting final client response
+{"kills": 300, "survived": 300, "standstill_ms": {"p50": 8.964, "p99": 32.669, "max": 34.639}, "waited_ms": {"p50": 11.46, "p99": 35.37, "max": 37.74}, "disk_ms": {"p50": 9.501, "p99": 33.287, "max": 35.163}}
+44389 questions, the slowest took 37.74 ms; 5699500 steps counted; {'writes': 59260, 'reads': 59260, 'wrong': 0, 'errors': []}; its phase is running; broken: None
+life 2: 80 descriptors, 2340 KiB of its own, stood still for 9.25 ms
+life 32: 80 descriptors, 2352 KiB of its own, stood still for 10.653 ms
+life 62: 80 descriptors, 2328 KiB of its own, stood still for 8.393 ms
+life 92: 80 descriptors, 2364 KiB of its own, stood still for 9.017 ms
+life 122: 80 descriptors, 2340 KiB of its own, stood still for 8.969 ms
+life 152: 80 descriptors, 2324 KiB of its own, stood still for 8.548 ms
+life 182: 80 descriptors, 2344 KiB of its own, stood still for 9.474 ms
+life 212: 80 descriptors, 2368 KiB of its own, stood still for 9.113 ms
+life 242: 83 descriptors, 2392 KiB of its own, stood still for 9.433 ms
+life 272: 80 descriptors, 2372 KiB of its own, stood still for 9.252 ms
+ ok  a later life has no more descriptors than an earlier one
+ ok  every kill was survived
+ ok  no other user may write the file that says its lives
+ ok  no monitor hung
+ ok  the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+ ok  its disk went on after the last kill
+ ok  the same boot
+ ok  the count in its memory is right
+ ok  every block of its disk read back as written

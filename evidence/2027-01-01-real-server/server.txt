@@ -1,0 +1,14 @@
+2027-01-01T13:17:08Z
+237dded69a225eb705a94001a3577e97217c5136
+a9af9041fe58df3de7f0b59cf9f7497a94bc4b1c164c8bc95b3160f0bc2f1713  out/virtax-vmm
+7.0.0-1021-aws
+under a hypervisor: none
+CPU(s):                                  48
+Model name:                              Intel(R) Xeon(R) Platinum 8252C CPU @ 3.80GHz
+Thread(s) per core:                      2
+Socket(s):                               2
+CPU(s) scaling MHz:                      33%
+CPU max MHz:                             4500.0000
+Virtualization:                          VT-x
+L3 cache:                                49.5 MiB (2 instances)
+Mem:             188           2         186           0           0         186

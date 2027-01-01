@@ -1,0 +1,99 @@
+│ Waiting for the disk dsk_0521ecd51ed42b3f40b0…
+│ Waiting for the disk dsk_fa09a4b4fa88718bcf92…
+│ Creating machine mch_25955979dfe54d6ffc0e
+│ Creating machine mch_a10fc16b41ec123e47aa
+│ Waiting for the disk dsk_e02119488605d41a4138…
+│ Creating machine mch_cd65093d832c541cc80f
+│ Waiting for the disk dsk_baecca7b298ec040a3be…
+│ Creating machine mch_dd28c119c74df2757cef
+│ Waiting for the disk dsk_761e62dfca1773f50945…
+│ Creating machine mch_77a990e99488044abd3a
+│ Waiting for the disk dsk_1d94cd062381b7691ae0…
+│ Creating machine mch_f8a54a690ee2160c253c
+│ Waiting for the disk dsk_97071388e9e9179b505f…
+│ Creating machine mch_d54a894fbb3c209a5243
+$ ninelives install --anyway out/virtax-vmm.new
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+$ ninelives renew --dry-run --json mch_25955979dfe54d6ffc0e mch_cd65093d832c541cc80f mch_dd28c119c74df2757cef mch_77a990e99488044abd3a mch_f8a54a690ee2160c253c mch_d54a894fbb3c209a5243
+["mch_25955979dfe54d6ffc0e", "mch_cd65093d832c541cc80f", "mch_dd28c119c74df2757cef", "mch_77a990e99488044abd3a", "mch_f8a54a690ee2160c253c", "mch_d54a894fbb3c209a5243"]
+$ ninelives renew mch_25955979dfe54d6ffc0e
+ninelives: another Nine Lives operation is in progress
+$ ninelives renew --limit 1 --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 mch_25955979dfe54d6ffc0e mch_cd65093d832c541cc80f mch_dd28c119c74df2757cef mch_77a990e99488044abd3a mch_f8a54a690ee2160c253c mch_d54a894fbb3c209a5243
+mch_25955979dfe54d6ffc0e: life 2, stood still for 25.014 ms
+mch_25955979dfe54d6ffc0e: replacement and keeper observed, handoff_ns=28057534
+mch_25955979dfe54d6ffc0e: guest check passed on the same boot, ready_ns=196741018
+$ ninelives renew --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 --canary mch_25955979dfe54d6ffc0e@2 mch_cd65093d832c541cc80f mch_dd28c119c74df2757cef mch_77a990e99488044abd3a mch_f8a54a690ee2160c253c mch_d54a894fbb3c209a5243
+ninelives: mch_25955979dfe54d6ffc0e: after guest check failed (vx exit 34), check vx access and /opt/nine-ready
+$ ninelives renew --guest-check /opt/nine-ready --max-pause-ms 5000 --max-ready-ms 10000 --canary mch_25955979dfe54d6ffc0e@2 mch_cd65093d832c541cc80f mch_dd28c119c74df2757cef mch_77a990e99488044abd3a mch_f8a54a690ee2160c253c mch_d54a894fbb3c209a5243
+canary mch_25955979dfe54d6ffc0e life 2 verified
+mch_cd65093d832c541cc80f: life 2, stood still for 26.771 ms
+mch_cd65093d832c541cc80f: replacement and keeper observed, handoff_ns=28000378
+mch_cd65093d832c541cc80f: guest check passed on the same boot, ready_ns=4534391140
+canary mch_25955979dfe54d6ffc0e life 2 verified
+mch_dd28c119c74df2757cef: life 2, stood still for 24.553 ms
+mch_dd28c119c74df2757cef: replacement and keeper observed, handoff_ns=26952280
+mch_dd28c119c74df2757cef: guest check passed on the same boot, ready_ns=219654568
+canary mch_25955979dfe54d6ffc0e life 2 verified
+mch_77a990e99488044abd3a: life 2, stood still for 42.224 ms
+mch_77a990e99488044abd3a: replacement and keeper observed, handoff_ns=43887925
+mch_77a990e99488044abd3a: guest check passed on the same boot, ready_ns=4574808699
+canary mch_25955979dfe54d6ffc0e life 2 verified
+mch_f8a54a690ee2160c253c: life 2, stood still for 13.372 ms
+mch_f8a54a690ee2160c253c: replacement and keeper observed, handoff_ns=15398921
+mch_f8a54a690ee2160c253c: guest check passed on the same boot, ready_ns=18469864525
+ninelives: mch_f8a54a690ee2160c253c exceeded readiness budget of 10000 ms. Remaining machines left alone
+$ ninelives status
+MACHINE                   LIFE  MONITOR  KEEPER   LAST DEATH         STOOD STILL  BUILD
+mch_a00750c0ed9a1e65982b  2     gone     none     4 min ago          26.8 ms      installed
+mch_a00750c0ed9a1e65982b  1     gone     none     never              -            installed
+mch_a00750c0ed9a1e65982b  1     gone     none     never              -            installed
+mch_a00750c0ed9a1e65982b  1     gone     none     never              -            installed
+mch_a00750c0ed9a1e65982b  1     gone     none     never              -            installed
+mch_25955979dfe54d6ffc0e  2     1031095  1031174  renewed 1 min ago  25.0 ms      installed
+mch_a10fc16b41ec123e47aa  1     1029932  1030035  never              -            before
+mch_cd65093d832c541cc80f  2     1031210  1031279  renewed 1 min ago  26.8 ms      installed
+mch_dd28c119c74df2757cef  2     1031314  1031384  renewed 48 s ago   24.6 ms      installed
+mch_77a990e99488044abd3a  2     1031524  1031591  renewed 37 s ago   42.2 ms      installed
+mch_f8a54a690ee2160c253c  2     1031725  1031791  renewed 18 s ago   13.4 ms      installed
+mch_d54a894fbb3c209a5243  1     1030616  1030750  never              -            before
+mch_25955979dfe54d6ffc0e 
+ up 40.636 s, the service answered in 0.016 s, the synced write took 0.020 s
+up 40.758 s, the service answered in 0.006 s, the synced write took 0.001 s
+up 44.485 s, the service answered in 0.003 s, the synced write took 17.538 s
+up 77.878 s, the service answered in 0.003 s, the synced write took 0.010 s
+up 80.755 s, the service answered in 0.003 s, the synced write took 8.267 s
+up 103.608 s, the service answered in 0.003 s, the synced write took 4.387 s
+
+126.62 87.49
+
+mch_cd65093d832c541cc80f 
+ up 42.796 s, the service answered in 0.014 s, the synced write took 0.026 s
+up 42.984 s, the service answered in 0.003 s, the synced write took 0.011 s
+up 60.881 s, the service answered in 0.005 s, the synced write took 4.194 s
+
+125.17 47.10
+
+mch_dd28c119c74df2757cef 
+ up 63.847 s, the service answered in 0.014 s, the synced write took 10.926 s
+up 75.219 s, the service answered in 0.005 s, the synced write took 0.011 s
+
+123.75 29.52
+
+mch_77a990e99488044abd3a 
+ up 75.588 s, the service answered in 0.017 s, the synced write took 0.001 s
+up 88.422 s, the service answered in 0.005 s, the synced write took 0.001 s
+
+121.52 78.93
+
+mch_f8a54a690ee2160c253c 
+ up 86.751 s, the service answered in 0.014 s, the synced write took 9.748 s
+up 101.047 s, the service answered in 0.005 s, the synced write took 18.393 s
+
+119.62 44.46
+
+cat: can't open '/tmp/nine-ready.took': No such file or directory
+mch_d54a894fbb3c209a5243 
+ 
+119.02 25.21
+
+renewal stopped early, skipping the broken-build trial

@@ -1,0 +1,34 @@
+│ Waiting for the disk dsk_e10266b3684421e1dfce…
+│ Waiting for the disk dsk_2d4d8e099acb2e80a424…
+│ Creating machine mch_091c2c024274051bac9c
+│ Creating machine mch_644dc6e7a7e025046400
+machine mch_091c2c024274051bac9c at 10.64.0.2, monitor 641880, lives {'machine': 'mch_091c2c024274051bac9c', 'monitor': 641880, 'keeper': 737135, 'life': 1, 'deaths': []}
+16042+0 records in
+16042+0 records out
+16821256192 bytes (15.7GB) copied, 46.701673 seconds, 343.5MB/s
+waiting for client greeting and clock samples
+collecting final client response
+{"kills": 100, "survived": 100, "standstill_ms": {"p50": 29.747, "p99": 56.425, "max": 56.425}, "waited_ms": {"p50": 32.17, "p99": 59.67, "max": 59.67}, "disk_ms": {"p50": 29.222, "p99": 64.329, "max": 64.329}}
+14383 questions, the slowest took 59.67 ms; 10936000 steps counted; {'writes': 47544, 'reads': 47544, 'wrong': 0, 'errors': []}; its phase is running; broken: None
+life 2: 182 descriptors, 2756 KiB of its own, stood still for 23.703 ms
+life 12: 182 descriptors, 2716 KiB of its own, stood still for 23.447 ms
+life 22: 182 descriptors, 2668 KiB of its own, stood still for 28.877 ms
+life 32: 174 descriptors, 2548 KiB of its own, stood still for 33.026 ms
+life 42: 182 descriptors, 2676 KiB of its own, stood still for 23.305 ms
+life 52: 182 descriptors, 2648 KiB of its own, stood still for 29.077 ms
+life 62: 174 descriptors, 2532 KiB of its own, stood still for 33.639 ms
+life 72: 182 descriptors, 2672 KiB of its own, stood still for 24.444 ms
+life 82: 182 descriptors, 2672 KiB of its own, stood still for 33.525 ms
+life 92: 182 descriptors, 2680 KiB of its own, stood still for 28.158 ms
+ ok  the memory that was filled reads back as written
+ ok  a later life has no more descriptors than an earlier one
+ ok  every kill was survived
+ ok  no other user may write the file that says its lives
+ ok  no monitor hung
+ ok  the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+ ok  its disk went on after the last kill
+ ok  the same boot
+ ok  the count in its memory is right
+ ok  every block of its disk read back as written
