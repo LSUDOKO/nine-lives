@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from experiments.fenced_point import info, require
+from experiments.power import Power
 from experiments.rescue import boot_disk, capture, recover, save, stopped
 from prove.lab import made, vx
 
@@ -93,7 +94,7 @@ def votes(plan, candidate):
     return poll(plan, candidate)[0]
 
 
-def arm(directory, source, members, network, target):
+def arm(directory, source, members, network, target, power=None):
     require(
         len(set(members)) == len(members) == 3 and source not in members,
         "need three different voters",
@@ -104,12 +105,21 @@ def arm(directory, source, members, network, target):
     state.update(
         copy=disk, phase="copied", members=members, network=network, target=target
     )
+    if power is not None:
+        state["power"] = power.binding
+        power.check(state, "On")
+        for member in members:
+            voter = info(member)
+            require(
+                voter["on"] and voter["on"] != state["origin"], "voter on failed worker"
+            )
     require(len(votes(state, None)) == 3, "incomplete or conflicting enrollment")
     save(directory, state)
     return state
 
 
-def watch(plan, directory, limit):
+def watch(plan, directory, limit, power=None):
+    require(("power" in plan) == (power is not None), "power configuration mismatch")
     require(
         plan["phase"] == "copied" and boot_disk(plan) == plan["disk"], "wrong point"
     )
@@ -124,7 +134,7 @@ def watch(plan, directory, limit):
             break
         require(time.monotonic() < end, "source still active")
         time.sleep(0.25)
-    stopped(plan)
+    stopped(plan, power)
     while True:
         granted, refusals = poll(plan, candidate)
         if len(granted) >= 2 or refusals >= 2 or time.monotonic() >= end:
@@ -132,15 +142,15 @@ def watch(plan, directory, limit):
         if len(granted) == 1:
             (directory / "minority").touch()
         time.sleep(0.3)
-        stopped(plan)
+        stopped(plan, power)
     result = {"candidate": candidate, "votes": granted, "won": len(granted) >= 2}
     if result["won"]:
-        stopped(plan)
+        stopped(plan, power)
         require(boot_disk(plan) == plan["disk"], "point unavailable")
         save(directory, plan)
-        result["replacement"] = recover(directory, plan["network"], plan["target"])[
-            "replacement"
-        ]
+        result["replacement"] = recover(
+            directory, plan["network"], plan["target"], power
+        )["replacement"]
     return result
 
 
@@ -157,13 +167,18 @@ if __name__ == "__main__":
     start.add_argument("manifest", type=Path)
     start.add_argument("directory", type=Path)
     start.add_argument("--seconds", type=int, default=3600)
+    for cmd in (setup, start):
+        cmd.add_argument(
+            "--power-config", type=Path, help="private read-only Redfish configuration"
+        )
     args = parser.parse_args()
+    power = Power(args.power_config) if args.power_config else None
     if args.action == "arm":
         answer = arm(
-            args.directory, args.source, args.members, args.network, args.target
+            args.directory, args.source, args.members, args.network, args.target, power
         )
     else:
         answer = watch(
-            json.loads(args.manifest.read_text()), args.directory, args.seconds
+            json.loads(args.manifest.read_text()), args.directory, args.seconds, power
         )
     print(json.dumps(answer))

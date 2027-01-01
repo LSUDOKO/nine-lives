@@ -55,18 +55,25 @@ def capture(directory, source):
     return state
 
 
-def stopped(state):
+def stopped(state, power=None):
     vm = info(state["source"])
     require(
         vm["id"] == state["source"] and vm["phase"] == "stopped", "source not stopped"
     )
 
+    if "power" in state:
+        require(
+            power is not None and vm.get("on") in (None, "", state["origin"]),
+            "missing power check or relocated VM",
+        )
+        power.check(state, "Off")
 
-def recover(directory, network, target):
+
+def recover(directory, network, target, power=None):
     with (directory / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         state = json.loads((directory / "state.json").read_text())
-        stopped(state)
+        stopped(state, power)
         if state["phase"] == "ready":
             require(boot_disk(state) == state["disk"], "point changed")
             state.update(phase="copying", network=network, target=target)
@@ -80,7 +87,7 @@ def recover(directory, network, target):
         )
         if state["phase"] == "copied":
             vx("disk", "wait", state["copy"])
-            stopped(state)
+            stopped(state, power)
             state.update(phase="creating")
             save(directory, state)
             vm = made(
@@ -107,7 +114,7 @@ def recover(directory, network, target):
             and (not target or current["on"] == target),
             "unverified replacement",
         )
-        stopped(state)
+        stopped(state, power)
         state.update(phase="restored", destination=current["on"])
         save(directory, state)
         return state
