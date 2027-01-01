@@ -8,7 +8,7 @@
 #include <stdint.h>
 int main(void) {
     struct termios t;
-    if (mount("proc","/proc","proc",0,NULL) || tcgetattr(0,&t)) return 1;
+    if (mount("proc","/proc","proc",0,NULL) || tcgetattr(0,&t)) {perror("console"); return 1;}
     cfmakeraw(&t);
     if(tcsetattr(0,TCSANOW,&t)) return 2;
     char boot[48];

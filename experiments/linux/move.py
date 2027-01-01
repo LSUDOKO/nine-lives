@@ -98,9 +98,9 @@ def run(r, src):
         "-accel",
         "kvm",
         "-cpu",
-        "qemu64",
+        "Nehalem",
         "-m",
-        "256",
+        "512",
         "-smp",
         "2",
         "-S",
@@ -114,7 +114,7 @@ def run(r, src):
         "initrd",
         "-append",
     ]
-    args += ["console=ttyS0 quiet loglevel=0 panic=-1 nokaslr"]
+    args += ["console=ttyS0 earlyprintk=serial loglevel=5 panic=-1 nokaslr"]
     if not src:
         args += ["-incoming", "defer"]
     p = subprocess.Popen(args)
@@ -143,8 +143,10 @@ def run(r, src):
             while True:
                 line = port.readline()
                 require(line, "serial closed")
-                if line.startswith(b"STATE "):
+                if b"STATE " in line:
+                    line = line[line.index(b"STATE ") :]
                     break
+                print(line[:180], flush=True)
             fields = line.decode().split()
             r["states"].append(fields[1:3] + list(map(int, fields[3:])))
 
