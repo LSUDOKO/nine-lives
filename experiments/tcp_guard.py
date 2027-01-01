@@ -87,11 +87,24 @@ if __name__ == "__main__":
     p.add_argument("--primary", type=endpoint, required=True)
     p.add_argument("--replica", type=endpoint, required=True)
     p.add_argument("--timeout", type=float, default=1)
+    p.add_argument(
+        "--preconnect",
+        action="store_true",
+        help="Open both private service sockets before advertising the listener",
+    )
     args = p.parse_args()
     with ExitStack() as stack:
+
+        def backends():
+            a = stack.enter_context(socket.create_connection(args.primary, timeout=10))
+            b = stack.enter_context(socket.create_connection(args.replica, timeout=10))
+            b.settimeout(None)
+            return a, b
+
+        if args.preconnect:
+            a, b = backends()
         listener = stack.enter_context(socket.create_server(args.listen))
         incoming = stack.enter_context(listener.accept()[0])
-        a = stack.enter_context(socket.create_connection(args.primary, timeout=10))
-        b = stack.enter_context(socket.create_connection(args.replica, timeout=10))
-        b.settimeout(None)
+        if not args.preconnect:
+            a, b = backends()
         print(json.dumps(bridge(incoming, a, b, args.timeout)), flush=True)

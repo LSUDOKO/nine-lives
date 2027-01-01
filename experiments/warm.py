@@ -4,7 +4,6 @@ import json
 import os
 import signal
 import subprocess
-import time
 from pathlib import Path
 
 from experiments.fenced_point import require
@@ -64,6 +63,14 @@ def inspect_guest(vm, code):
 
 
 LOAD = "import time,pathlib; p=pathlib.Path('/tmp/progress');exec('while not p.exists(): time.sleep(.01)');print(p.read_text())"
+
+
+READY = """import time
+for _ in range(500):
+    if any(line.split()[1].endswith(':1F40') and line.split()[3]=='0A' for line in open('/proc/net/tcp').readlines()[1:]):break
+    time.sleep(.02)
+else: raise TimeoutError('gateway not listening')
+"""
 
 
 def run(r):
@@ -132,6 +139,7 @@ def run(r):
     edge = start(
         gateway,
         Path(__file__).with_name("tcp_guard.py").read_text(),
+        "--preconnect",
         "--listen",
         "0.0.0.0:8000",
         "--primary",
@@ -142,7 +150,9 @@ def run(r):
         "0.035",
     )
     try:
-        time.sleep(1)
+        # Check LISTEN without consuming the single client connection.
+        vx("machine", "exec", gateway, "--", "python3", "-c", READY)
+        r["preconnected"] = True
         buyer_proc = start(buyer, CLIENT, address(gateway))
         try:
             vx(

@@ -2,11 +2,15 @@ name: Warm Linux point
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['experiments/warm.py','experiments/standby.py','.github/workflows/warm.yml']
+    paths: ['experiments/tcp_guard.py','experiments/warm.py','experiments/standby.py','.github/workflows/warm.yml']
 permissions:
   contents: read
 jobs:
   session:
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1,2,3]
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -18,4 +22,4 @@ jobs:
           sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 -m experiments.warm
       - if: always()
         uses: actions/upload-artifact@v6
-        with: { name: warm, path: warm.json }
+        with: { name: "warm-${{ matrix.trial }}", path: warm.json }
