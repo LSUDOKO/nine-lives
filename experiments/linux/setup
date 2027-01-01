@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+test -c /dev/kvm
+sudo apt-get update -qq
+sudo apt-get install -y --no-install-recommends qemu-system-x86 cpio > /dev/null
+if ! compgen -G "/boot/vmlinuz-*" >/dev/null; then sudo apt-get install -y --no-install-recommends linux-image-virtual >/dev/null; fi
+sudo cat "$(ls -v /boot/vmlinuz-* |tail -1)" > linux.bz
+mkdir -p root/{dev,proc}
+gcc -Wall -Wextra -Werror -O2 -static experiments/linux/init.c -o root/init
+sudo mknod root/dev/console c 5 1
+(cd root; find . | cpio -o -H newc) > initrd
+npm ci --ignore-scripts --prefix experiments/relay
+tools/one-server 0.1.30
+cp experiments/linux/image.mjs experiments/relay/image.mjs
