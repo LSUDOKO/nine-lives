@@ -5,7 +5,7 @@ git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
 ./try --offline
 ```
 
-This reads the committed JSON, checks both cases where the guest stopped, and recomputes timings for 4,000 events. It never starts a VM.
+This reads the committed JSON, checks both cases where the guest stopped, and recomputes timings for 4,000 events of an earlier run. It never starts a VM.
 
 For the live experiment, use a disposable x86-64 Ubuntu 26.04 server with KVM and passwordless sudo. From the same checkout run `./try`. This installs a single-node virtax cluster if needed, changes host networking during setup and replaces the monitor.
 

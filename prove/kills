@@ -46,7 +46,7 @@ ALONE = Path("/sys/fs/cgroup/ninelives-alone")
 
 
 def synchronize(client):
-    # Bound both the initial greeting and all 20 clock samples. A blocked
+    # Bound both the initial greeting and all 50 clock samples. A blocked
     # exec must not keep a dead trial alive until the workflow expires.
     timer = threading.Timer(WAITED, client.kill)
     timer.start()

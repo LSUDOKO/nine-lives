@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="https://nine-lives.adoranto737.workers.dev"><b>Website</b></a> ·
-  <a href="https://nine-lives.adoranto737.workers.dev/runs"><b>Replay all 4,000 deaths</b></a> ·
+  <a href="https://nine-lives.adoranto737.workers.dev/runs"><b>Replay all 9,100 deaths</b></a> ·
   <a href="docs/media/demo.mp4"><b>Watch the demo (1m 53s)</b></a> ·
   <a href="#try-it"><b>Try it</b></a> ·
   <a href="#for-judges"><b>For judges</b></a> ·
@@ -74,7 +74,7 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 | 5 min | [`patches/`](patches) | Twelve commits on virtax 0.1.30, each with one purpose |
 | 5 min | [Death at 26 places](#death-at-each-of-26-places) | Why "at any instruction" is more than luck |
 | 2 min | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | A fault of virtax that these proofs found, confirmed and fixed in 0.1.24 |
-| 2 min | [The replay](https://nine-lives.adoranto737.workers.dev/runs) | Each of 4,000 deaths and the answers around it |
+| 2 min | [The replay](https://nine-lives.adoranto737.workers.dev/runs) | Each of 9,100 deaths and the answers around it |
 | 10 min | [`./try`](#try-it) on an empty server | Three kills of the monitor during SQLite commits |
 | No server | `./try --offline` | Checks the archived runs on a laptop |
 

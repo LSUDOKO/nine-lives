@@ -19,6 +19,9 @@ const KILLED: Record<Target, string> = {
   crash: "monitor, by a signal as for a fault of its own,",
   storage: "monitor and storage server at once,",
   both: "monitor and keeper at once,",
+  group: "monitor and keeper, by the kernel in one step,",
+  oom: "monitor and keeper, by the out-of-memory killer,",
+  torn: "monitor, then the keeper at its work,",
 };
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
