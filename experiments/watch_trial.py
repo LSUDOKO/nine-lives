@@ -170,6 +170,15 @@ def run(r):
             )
             r["minority"] = True
             vx("machine", "start", members[1], "--wait")
+            vx(
+                "machine",
+                "exec",
+                members[1],
+                "--",
+                "python3",
+                "-c",
+                "import sqlite3,os;print(os.listdir('/votes'));assert sqlite3.connect('file:/votes/nine-votes.sqlite?mode=ro',uri=True).execute('SELECT count(*) FROM grants').fetchone()==(1,)",
+            )
         r["watchers"] = [json.loads(job.communicate(timeout=120)[0]) for job in jobs]
         require(all(job.returncode == 0 for job in jobs), "watcher failed")
         r["stopped"] = info(vm)["phase"] == "stopped"

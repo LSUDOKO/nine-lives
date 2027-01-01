@@ -58,8 +58,14 @@ def poll(plan, candidate):
         + """
 import os
 if not os.path.ismount('/votes'): raise RuntimeError('missing voter volume')
-db=sqlite3.connect('/votes/nine-votes.sqlite')
-print(json.dumps(elect(db,*json.loads(sys.argv[1]))))
+request=json.loads(sys.argv[1])
+mode='rwc' if request[-1] is None else 'rw'
+db=sqlite3.connect('file:/votes/nine-votes.sqlite?mode='+mode, uri=True)
+db.execute('PRAGMA synchronous=EXTRA')
+result=elect(db,*request)
+db.close()
+if result: os.sync()
+print(json.dumps(result))
 """
     )
     payload = json.dumps([plan["source"], key(plan), candidate])
