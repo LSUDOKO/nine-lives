@@ -43,12 +43,13 @@ def audit(r):
             and stage["join"] == i + 32,
             "wrong cut",
         )
-        match(stage["checkpoint"], i, 1)
+        version = 1 if i == 50 else 2
+        match(stage["checkpoint"], i, version)
         old, left, right = stage["pair"]
-        match(old, i, 1)
-        match(left, i + 32, 1)
+        match(old, i, version)
+        match(left, i + 32, version)
         match(right, i + 32, 2)
-    match(r["final"][0], 300, 1)
+    match(r["final"][0], 300, 2)
     match(r["final"][1], 300, 2)
     return max(t for _, _, t in r["answers"]) / 1e6
 
@@ -76,6 +77,19 @@ def fork(state, net):
         "--net",
         f"eth0={net}",
         "--wait",
+    )
+
+
+def arm(vm, seq):
+    vx(
+        "machine",
+        "exec",
+        vm,
+        "--",
+        "python3",
+        "-c",
+        "from pathlib import Path;import sys;Path('/tmp/stop-at').write_text(sys.argv[1])",
+        str(seq),
     )
 
 
@@ -150,6 +164,7 @@ def run(r):
         resize=[],
         dead=[],
     )
+    arm(a, 50)
     edge = subprocess.Popen(
         [
             "vx",
@@ -195,7 +210,14 @@ def run(r):
                         text=True,
                     )
                 elif op == "cut":
-                    i, pending = args
+                    (i,) = args
+                    pending = json.loads(
+                        vx("machine", "exec", a, "--", "cat", "/tmp/committed")
+                    )
+                    require(
+                        pending == ["pending", i, i * (i + 1) * 17 // 2],
+                        "unexpected failure",
+                    )
                     stage = {"pending": pending}
                     r["rounds"].append(stage)
                     fd = os.pidfd_open(pid)
@@ -232,6 +254,8 @@ def run(r):
                     resize(b, 1, r)
                     resize(c, 1, r)
                     a, b, pid, nextpid = b, c, nextpid, fresh
+                    if len(r["dead"]) == 1:
+                        arm(a, 175)
                 elif op == "done":
                     r["ledger"], *r["final"] = args
                 else:

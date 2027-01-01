@@ -90,10 +90,17 @@ def run():
                     elif op == "upgrade":
                         upgrade(db, False)
                         reply = state()
-                    elif op in ("put", "hold"):
+                    elif op == "put":
                         reply = apply(db, *args)
-                        if op == "hold":
-                            reply = ["pending", *reply]
+                        marker = Path("/tmp/stop-at")
+                        if marker.exists() and int(marker.read_text()) == args[0]:
+                            Path("/tmp/committed").write_text(
+                                json.dumps(["pending", *reply])
+                            )
+                            # Simulate a hung writer after commit, before send.
+                            import threading
+
+                            threading.Event().wait()
                     else:
                         raise ValueError(op)
                     conn.sendall(json.dumps(reply).encode() + b"\n")
