@@ -3,7 +3,7 @@ import math
 import random
 
 from benchmarks.first_touch import summarize
-from prove.guest.ledger import CASES
+from prove.guest.ledger import CASES, RETRIES
 
 
 def budget(events, limit):
@@ -43,6 +43,31 @@ def transfers(report):
     total = sum(amount for _, amount in expected)
     if result["receipts"] != expected or result["balances"] != [10000 - total, total]:
         raise ValueError("ledger does not reconcile")
+    if "retry_events" in report or "retries" in result:
+        return retry_total(report, expected)
+    return total
+
+
+def retry_total(report, committed):
+    rows = report["result"].get("retries", [])
+    events = report.get("retry_events", [])
+    if len(rows) != len(RETRIES) or len(events) != len(RETRIES):
+        raise ValueError("missing retry evidence")
+    receipts = committed.copy()
+    for n, (event, row, (action, phase)) in enumerate(zip(events, rows, RETRIES), len(CASES)+1):
+        if ((event["number"], event["action"], event["phase"], event["life"]) != (n, action, phase, n)
+                or event["monitor"] <= 0 or event["standstill_us"] <= 0 or row["number"] != n):
+            raise ValueError("wrong handoff at retry")
+        payment = [n, 17*n]
+        prior = receipts + [payment] if phase == "committed" else receipts.copy()
+        receipts.append(payment)
+        for state, ledger in ((row["before"], prior), (row, receipts)):
+            total = sum(cents for _, cents in ledger)
+            if state["receipts"] != ledger or state["balances"] != [10000-total, total]:
+                raise ValueError("retry ledger does not reconcile")
+        first = "duplicate" if phase == "committed" else "applied"
+        if row["decisions"] != [first, "duplicate", "conflict"]:
+            raise ValueError("incorrect retry outcomes")
     return total
 
 

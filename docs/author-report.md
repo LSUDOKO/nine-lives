@@ -1,0 +1,30 @@
+# What survived a missing payment reply?
+
+A checkout submits a transfer. The socket closes before confirmation and the process running the VM disappears. When the customer tries again, do they pay twice?
+
+I used two Virtax machines on [a disposable KVM runner](https://github.com/LSUDOKO/nine-lives/actions/runs/53058977158/job/164301459027). One ran SQLite and the other sent payments. I deliberately withheld replies at two points. An operator killed the monitor or replaced it while the original writer was at the selected point. The observer retried each payment by ID, repeated it, then tried that ID with a different amount.
+
+## What I observed
+
+| ID | Cents | First transaction | Monitor action | Standstill | First retry |
+|---|---:|---|---|---:|---|
+| 7 | 119 | Open | Kill | 12.361 ms | Applied |
+| 8 | 136 | Committed | Replace | 15.839 ms | Duplicate |
+| 9 | 153 | Committed | Kill | 12.938 ms | Duplicate |
+| 10 | 170 | Open | Replace | 13.450 ms | Applied |
+
+The first six operations left five receipts worth 323 cents. The four above added 578 cents. The final reader saw **nine receipts and balances of 9,099 and 901 cents**. All four second retries returned duplicate and all four conflicting amounts were rejected. See the [recorded decisions and balances](../evidence/2027-01-01-retry/transactions.json).
+
+## Which part does the work?
+
+* Virtax provides the machine, disks, monitor and restore machinery. Nine Lives keeps the same running guest across monitor replacement.
+* SQLite rolls back an unfinished transfer when the writer closes. [The application](../prove/guest/ledger.py) serializes receipt lookup and mutation in a transaction. That is what prevents a second debit.
+* [The verifier](../prove/replay.py) derives the receipt set from the schedule and checks both balances before and after each retry. A database integrity check alone would miss a perfectly valid second charge.
+
+This test has one client. It does not measure an arbitrary crash inside SQLite commit, power loss or concurrent buyers. The pauses measure monitor standstill. The protocol deliberately waits for the operator, so these times cannot establish a 100 ms customer deadline.
+
+## Reproduce
+
+From the repository root, run `python3 -m unittest discover -s tests -p 'test_payment_record.py'` to replay the recorded case and `python3 -m unittest discover -s tests -p 'test_retries.py'` for local failure checks. For the live test use the transactions job in [prove.yml](../.github/workflows/prove.yml) on a disposable KVM host.
+
+Recorded on Virtax 0.1.25 at [6653966](https://github.com/LSUDOKO/nine-lives/tree/66539668457734cfa9aea81e25702f0a6be35754). GitHub artifact 18369096388, archive SHA-256 `fc4c36a5c6f7d4f40a4427faf653c9d1eb279b7d842267e7db3e369f34e416b3`.
