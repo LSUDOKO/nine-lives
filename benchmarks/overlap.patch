@@ -157,12 +157,12 @@ index 4def31f..b1d8037 100644
              running,
 +            warming: Vec::new(),
              vcpus,
-@@ -350,2 +352,5 @@ impl Drop for Processors {
-         self.gate.set(Wanted::Stop);
+@@ -560,2 +562,5 @@ impl Drop for Processors {
+         end_all(&self.gate, std::mem::take(&mut self.running));
 +        for job in self.warming.drain(..) {
 +            let _ = job.join();
 +        }
-         for processor in std::mem::take(&mut self.running) {
+     }
 diff --git a/worker/vmm/src/vm/vcpu_pause_tests.rs b/worker/vmm/src/vm/vcpu_pause_tests.rs
 index e15b86d..c6fdc0b 100644
 --- a/worker/vmm/src/vm/vcpu_pause_tests.rs
