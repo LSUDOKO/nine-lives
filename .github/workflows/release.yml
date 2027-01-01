@@ -1,4 +1,6 @@
 # Publishes the monitor that the proofs of this very source ran on.
+# Tag only once `prove` has ended on main: a tag can read no cache but main's. Without it the monitor is
+# built again here, and that is another file than the proven one, as a build is not the same bit for bit.
 name: release
 on:
   push: { tags: ['v*'] }

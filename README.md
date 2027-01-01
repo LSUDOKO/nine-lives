@@ -850,7 +850,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [v0.1.1](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.1.1) | For virtax 0.1.22. The list of deaths is safe from a kill right after the takeover, and the standstill is counted from the kill |
 | [v0.1.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.1.0) | The first one |
 
-Each has `virtax-vmm` for x86-64 Linux, the tool, `SHA256SUMS` and the licences. CI builds them from the tag.
+Each has `virtax-vmm` for x86-64 Linux, the tool, `SHA256SUMS` and the licences. CI builds them. The monitor of v0.4.0 is the very file that [its run](https://github.com/LSUDOKO/nine-lives/actions/runs/53139622918) built and that went through the 9,100 deaths and [the real server](#on-a-real-server).
 
 ## Licence
 
