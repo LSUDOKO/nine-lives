@@ -55,7 +55,7 @@ class StorageTrial(unittest.TestCase):
             sync = runpy.run_path(str(folder / "kills"))["synchronize"]
         for valid in (True, False):
             client = Mock()
-            client.stdout = io.StringIO('{"began": 1}\n' + ('{"now": 1}\n' * (20 if valid else 19)))
+            client.stdout = io.StringIO('{"began": 1}\n' + ('{"now": 1}\n' * (50 if valid else 49)))
             with patch("threading.Timer") as timer:
                 if valid:
                     self.assertEqual(sync(client)[0], 1)

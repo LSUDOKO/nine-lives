@@ -36,7 +36,7 @@ The application supplies idempotency through a unique receipt key committed with
 
 ## Reproduce
 
-On a disposable virtax 0.1.25 worker with the patched monitor installed from `out/virtax-vmm`, use a second compatible binary. CI strips the original binary to exercise executable replacement with identical source.
+On a disposable virtax 0.1.30 worker with the patched monitor installed from `out/virtax-vmm`, use a second compatible binary. CI strips the original binary to exercise executable replacement with identical source.
 
 ```sh
 . ~/virtax/env

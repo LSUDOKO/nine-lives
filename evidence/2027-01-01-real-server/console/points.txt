@@ -1,0 +1,37 @@
+│ Waiting for the disk dsk_3ff28e86b626788bcfc4…
+│ Waiting for the disk dsk_81cc765b228535e3d182…
+│ Creating machine mch_54a67f1730c5228275b6
+│ Creating machine mch_0abdda042f3617a1421a
+237 deaths at 26 places in 79 s; 4620269 writes and as many reads, wrong: [[], [], [], []]; refused: {'refused': 1, 'wrong': [['write', 1128288, -1]]}
+    8 deaths at exit.begun           passed 7307366 times
+    8 deaths at exit.answer          passed 2435057 times
+   22 deaths at exit.done            passed 7307004 times
+    8 deaths at exit.marked          passed 7306980 times
+    8 deaths at exit.over            passed 7306973 times
+    8 deaths at part.written         passed 29637471 times
+    8 deaths at part.in-use          passed 29637458 times
+   28 deaths at count.journaled      passed 2434672 times
+   14 deaths at ticket.journaled     passed 2434641 times
+    8 deaths at heir.started         passed 250 times
+    8 deaths at heir.inherited       passed 242 times
+    8 deaths at heir.built           passed 234 times
+    8 deaths at heir.joined          passed 226 times
+    8 deaths at heir.set             passed 218 times
+    8 deaths at heir.journaled       passed 210 times
+    3 deaths at heir.makes-a-write   passed 144 times
+    2 deaths at heir.made-a-write    passed 141 times
+    8 deaths at heir.kept            passed 196 times
+    8 deaths at heir.published       passed 188 times
+    8 deaths at heir.remembered      passed 180 times
+    8 deaths at heir.has-it          passed 172 times
+    8 deaths at heir.said            passed 189 times
+    8 deaths at heir.running         passed 164 times
+    8 deaths at heir.done            passed 153 times
+    8 deaths at disk.joined          passed 163 times
+    8 deaths at disk.started         passed 146 times
+ ok  the machine came back from every death
+ ok  a monitor died at every place
+ ok  every write and read of every processor was made once
+ ok  of a write that crashes its monitor no more than that write is lost
+ ok  the same boot
+ ok  every block of its disk read back as written

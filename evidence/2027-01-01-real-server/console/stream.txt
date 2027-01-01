@@ -1,0 +1,10 @@
+│ Waiting for the disk dsk_639dbf9286f07f9c4458…
+│ Waiting for the disk dsk_21745d3353e4eb283b9e…
+│ Creating machine mch_e0663d055fb2401dd4f4
+│ Creating machine mch_7682cca4bdbdb459b8e7
+{"at": "2027-01-01T14:43:29Z", "kills": 50, "joins": 50, "lines": 21495, "bytes": {"typed": 8781771, "read": 1515116}, "code": 23, "vx": {"ended_after": 1, "code": 23, "typed": 12, "answered": 0, "said": ""}, "checks": {"every monitor was killed and the machine came back": true, "the command that began is the one that ended": true, "every line typed was answered once and in order": true, "its exit code came through": true, "the same through vx machine exec ended at the first kill": true}}
+ ok  every monitor was killed and the machine came back
+ ok  the command that began is the one that ended
+ ok  every line typed was answered once and in order
+ ok  its exit code came through
+ ok  the same through vx machine exec ended at the first kill

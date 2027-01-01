@@ -1,0 +1,6 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/shrink
+│ Waiting for the disk dsk_4cda1616ef99c7e06245…
+│ Waiting for the disk dsk_898b9624d71f9b86620a…
+│ Creating machine mch_3e06ccda08fdf4b056df
+│ Creating machine mch_0d44919df40135867f6d
+ ok  60 rounds, and each time all of it went on

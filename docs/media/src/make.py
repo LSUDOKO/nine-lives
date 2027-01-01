@@ -13,8 +13,8 @@ from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[3]
 out = root / "docs/media"
-run = root / "evidence/2026-12-28-moved"
-casts = root / "evidence/2026-12-27-recorded-again"
+run = root / "evidence/2027-01-01-thousand-0.1.30"
+casts = root / "evidence/2027-01-01-recorded"
 fonts = root / "site/node_modules"
 
 CSS = f"""
@@ -134,9 +134,9 @@ def chart(wide, tall, title, under, body):
 def kills():
     body, left, right = "", 96, 1130
     up = lambda ms, base: base - 170 * math.log10(ms / 5) / 2
-    for n, (name, said) in enumerate((("monitor", "The monitor killed"), ("mixed", "One of four at random: the monitor, its keeper, the new monitor at its work, or just after"), ("young", "The new monitor killed within 3 ms of taking over"), ("crash", "The monitor ended by the signal of a fault: SIGSEGV, SIGBUS, SIGILL or SIGABRT"))):
+    for n, (name, said) in enumerate((("monitor", "The monitor killed"), ("mixed", "One of four at random: the monitor, its keeper, the new monitor at its work, or just after"), ("young", "The new monitor killed within 3 ms of taking over"), ("crash", "The monitor ended by the signal of a fault: SIGSEGV, SIGBUS, SIGILL or SIGABRT"), ("group", "Monitor and keeper killed together by the kernel, with the module loaded"))):
         base = 318 + n * 252
-        all_kills = json.loads((run / f"nine-{name}.json").read_text())["kills"]
+        all_kills = json.loads((run / f"{'held' if name == 'group' else 'nine'}-{name}.json").read_text())["kills"]
         assert len(all_kills) == 1000 and all(k["survived"] for k in all_kills)
         # The machine does not stand still for a keeper's death.
         ms = {i: k["standstill_ms"] for i, k in enumerate(all_kills) if k["target"] != "keeper"}
@@ -155,11 +155,35 @@ def kills():
     for i in (1, 250, 500, 750, 1000):
         body += text(left + i * (right - left) / 1000, base + 24, f"{i:,}", 13, anchor="middle")
     body += text((left + right) / 2, base + 48, "kill number", 14, anchor="middle")
-    return chart(1300, base + 70, "4,000 deaths, 4,000 survived", "How long the machine stood still at each, counted from the signal. Log scale. Nested KVM on shared GitHub runners.", body)
+    return chart(1300, base + 70, "5,000 deaths, 5,000 survived", "How long the machine stood still at each, counted from the signal. Log scale. Nested KVM on shared GitHub runners.", body)
+
+
+def crowd():
+    """Each of 200 machines on the real server, in each round: when it went on, from the first kill."""
+    real, body, left, right, top = root / "evidence/2027-01-01-real-server", "", 96, 1230, 150
+    across = lambda ms: left + ms * (right - left) / 400
+    y, count = top, 0
+    for name, said in (("many", "The monitor of each of 200 machines killed at once, ten times"), ("many-everything", "Every process of virtax killed at once, with 201 machines on it, five times")):
+        rounds = json.loads((real / f"{name}.json").read_text())["rounds"]
+        assert all(one["went_on"] == one["machines"] == len(one["gone_on_ms"]) for one in rounds)
+        body += text(left, y - 14, said, 17, BONE, weight=500)
+        for one in rounds:
+            y += 26
+            count += one["went_on"]
+            body += f'<path d="M{left} {y}H{right}" stroke="{LINE}"/>' + text(left - 12, y + 5, str(one["round"]), 13, anchor="end")
+            body += "".join(f'<circle cx="{across(ms):.1f}" cy="{y}" r="3.4" fill="{EMBER}" fill-opacity=".5"/>' for ms in one["gone_on_ms"])
+            last = max(one["gone_on_ms"])
+            body += text(across(last) + 12, y + 5, f"all {one['went_on']} by {last:.0f} ms", 13, BONE)
+        y += 62
+    y -= 30
+    for tick in range(0, 401, 50):
+        body = f'<path d="M{across(tick):.1f} {top + 14}V{top + 272}M{across(tick):.1f} {top + 336}V{y - 14}" stroke="{LINE}"/>' + body + text(across(tick), y + 6, f"{tick} ms", 13, anchor="middle")
+    body += text((left + right) / 2, y + 32, "from the first kill of the round until the machine ran again, a dot for each machine", 14, anchor="middle")
+    return chart(1300, y + 56, f"{count:,} deaths, {count:,} survived", "One m5zn.metal server with 48 processors and no hypervisor under it.", body)
 
 
 def stages():
-    said = json.loads((run / "stages.json").read_text())["kills"]
+    said = json.loads((root / "evidence/2026-12-28-moved/stages.json").read_text())["kills"]
     middle = sorted(said, key=sum)[450:550]
     parts = [sum(k[i] for k in middle) / 1e5 for i in range(5)]
     names = [("Read the machine", "the keeper wakes and reads the processors from KVM"), ("Free its devices", "disk sessions closed, taps taken from vhost"),
@@ -239,7 +263,7 @@ def architecture():
 
 
 def takeover():
-    said = json.loads((run / "stages.json").read_text())["kills"]
+    said = json.loads((root / "evidence/2026-12-28-moved/stages.json").read_text())["kills"]
     middle = sorted(said, key=sum)[450:550]
     ends = [sum(sum(k[:i]) for k in middle) / 1e5 for i in range(6)]
     xs = dict(monitor=250, journal=430, keeper=610, kvm=790, heir=970)
@@ -278,14 +302,17 @@ def takeover():
 def banner(wide, tall):
     lockup = (root / "brand/lockup.svg").read_text().replace("<svg ", '<svg width="330" ', 1)
     middle = json.loads((run / "nine-monitor.json").read_text())["summary"]["standstill_ms"]["p50"]
-    facts = (("4,000 / 4,000", "deaths survived"), (f"{middle:.1f} ms", "median standstill"), ("0", "answers or blocks lost"))
+    lived = [json.loads(path.read_text())["summary"] for path in run.glob("*-*.json") if path.stem.startswith(("nine-", "held-")) and path.stem != "nine-both"]
+    count = sum(one["survived"] for one in lived)
+    assert count == sum(one["kills"] for one in lived)
+    facts = ((f"{count:,} / {count:,}", "deaths survived"), (f"{middle:.1f} ms", "median standstill"), ("0", "answers or blocks lost"))
     return f"""<div style="position:relative;width:{wide}px;height:{tall}px;overflow:hidden;background:#0a0302">
     <img src="file://{root}/brand/art/cat.webp" style="position:absolute;right:{-60 if wide < 1400 else 0}px;top:0;height:{tall}px">
     <div style="position:absolute;inset:0;background:linear-gradient(90deg,#0a0302 30%,#0a030200 62%)"></div>
     <div style="position:absolute;left:72px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;width:760px">
       {lockup}
       <h1 style="font-weight:600;font-size:92px;line-height:.98;letter-spacing:-.035em;margin-top:38px">Kill it.<br>It goes on.</h1>
-      <p style="font-size:25px;line-height:1.35;color:#d9cbbd;margin-top:24px;white-space:nowrap">A running virtax machine that survives <span style="font:500 22px Mono;color:#ffb454">kill -9</span> of its own monitor.</p>
+      <p style="font-size:25px;line-height:1.35;color:#d9cbbd;margin-top:24px;white-space:nowrap">A virtax machine that goes on when every process that held it is dead.</p>
       <div style="display:flex;gap:44px;margin-top:34px">{"".join(f'<div><div style="font-size:29px;font-weight:600">{a}</div><div style="font-size:16px;color:#bfad9f;margin-top:2px">{b}</div></div>' for a, b in facts)}</div>
     </div></div>"""
 
@@ -298,6 +325,7 @@ def shot(page, body, path):
 
 CASTS = {
     "stock": ("virtax's own monitor, killed once", "recorded in real time"),
+    "all": ("Every process of virtax on the server, killed at once", "recorded in real time"),
     "kill": ("Nine Lives, the same kill, twice", "recorded in real time"),
     "exec": ("The same command through vx, and through tools/exec", "recorded in real time"),
     "renew": ("A new build of the monitor under five running machines", "recorded in real time"),
@@ -311,7 +339,7 @@ STILLS = {
     "proof-try": ("try", None, "./try on an empty server"),
     "proof-tests": ("unit-tests", r"^running|test lives|masked_as_its_vmm|dead_vmm_is_waited|carried_out_is_known|^test result", "tools/build test"),
 }
-DRAWN = {"chart-kills": kills, "chart-stages": stages, "chart-cost": cost, "architecture": architecture, "takeover": takeover,
+DRAWN = {"chart-kills": kills, "chart-stages": stages, "chart-real": crowd, "chart-cost": cost, "architecture": architecture, "takeover": takeover,
          "banner": lambda: banner(1600, 640), "social": lambda: banner(1280, 640)}
 
 

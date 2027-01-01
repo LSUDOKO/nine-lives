@@ -5,7 +5,7 @@ The proofs found four faults that are in virtax itself. virtax has fixed all fou
 - **A dead monitor's session can end the next one's.** The storage server names a session's socket after the volume. The old session can delete the socket that the new one has just made. virtax [fixed it](https://github.com/boxd-sh/virtax/issues/2421) in 0.1.24.
 - **A killed storage server can leave a volume that is never served again.** It makes each file of its log by two calls. Killed between them, it leaves an empty file that every later start fails to read. It needs no monitor to die. virtax has [confirmed it](https://github.com/boxd-sh/virtax/issues/2448) with a test of its own and fixed it in 0.1.24; a mend with tests was offered beside the report.
 
-Six more came from reading virtax's code of 0.1.25, not from the proofs. Each is reported with a test that fails on virtax as it is and passes with the mend offered:
+The rest came from reading virtax's code, not from the proofs. Each is reported with a test that fails on virtax as it was, and a mend. As of 1 January 2027 that makes 63 reports, and virtax has [closed 56 of them as completed](https://github.com/boxd-sh/virtax/issues?q=author%3ALSUDOKO). The first six:
 
 - `vx machine exec` and `tunnel` stand still for good when much data goes both ways ([#2817](https://github.com/boxd-sh/virtax/issues/2817)).
 - A signal never reaches a command that is not reading its input ([#2818](https://github.com/boxd-sh/virtax/issues/2818)).

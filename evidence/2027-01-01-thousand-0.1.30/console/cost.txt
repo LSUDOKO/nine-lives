@@ -1,0 +1,42 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 prove/cost out/virtax-vmm
+│ Waiting for the disk dsk_dd7c0bf9bb213c108710…
+│ Waiting for the disk dsk_810bb68e40f9aec2d50b…
+│ Creating machine mch_710894d28f0504a3469e
+│ Waiting for the disk dsk_eee896c5d8837aaf8b93…
+│ Creating machine mch_df4131b937bb0f9faf64
+virtax {'reads': 20504.2, 'writes': 4701.6, 'round_trips': 5722.4, 'counting': 58884.0, 'ready_s': 1.726, 'own_kib': 1840}
+│ Stopping machine mch_df4131b937bb0f9faf64
+│ Waiting for the disk dsk_c4038a46665dbeafe850…
+│ Creating machine mch_74d789aa996d06697bd2
+nine {'reads': 20561.2, 'writes': 5227.6, 'round_trips': 6005.7, 'counting': 54492.2, 'ready_s': 1.826, 'own_kib': 2020}
+│ Stopping machine mch_74d789aa996d06697bd2
+│ Waiting for the disk dsk_77a978236f572a2bfd3e…
+│ Creating machine mch_dc805157dafeb151c499
+nine {'reads': 21306.0, 'writes': 6111.4, 'round_trips': 6002.1, 'counting': 56570.1, 'ready_s': 1.387, 'own_kib': 2000}
+│ Stopping machine mch_dc805157dafeb151c499
+│ Waiting for the disk dsk_331c03d5cb81fd1344e0…
+│ Creating machine mch_c9649caaf3ee46e0ac94
+virtax {'reads': 21212.5, 'writes': 5135.1, 'round_trips': 5374.4, 'counting': 57343.2, 'ready_s': 1.325, 'own_kib': 1784}
+│ Stopping machine mch_c9649caaf3ee46e0ac94
+│ Waiting for the disk dsk_4bc55bae919dc9248d8f…
+│ Creating machine mch_bdab89ac89d68edf20ce
+virtax {'reads': 20208.0, 'writes': 4601.4, 'round_trips': 5404.1, 'counting': 57613.6, 'ready_s': 1.367, 'own_kib': 1808}
+│ Stopping machine mch_bdab89ac89d68edf20ce
+│ Waiting for the disk dsk_30267996fb41bf897f30…
+│ Creating machine mch_f2358f0c2987c731dfb0
+nine {'reads': 22090.9, 'writes': 6632.6, 'round_trips': 6705.9, 'counting': 60276.4, 'ready_s': 1.626, 'own_kib': 1964}
+│ Stopping machine mch_f2358f0c2987c731dfb0
+│ Waiting for the disk dsk_c3003c4edcb6c6643916…
+│ Creating machine mch_ca8ae54444adcc323adf
+nine {'reads': 21454.1, 'writes': 5730.9, 'round_trips': 5240.5, 'counting': 58215.6, 'ready_s': 1.454, 'own_kib': 2000}
+│ Stopping machine mch_ca8ae54444adcc323adf
+│ Waiting for the disk dsk_2c3de39c5d4dc19a2b7a…
+│ Creating machine mch_5957a5638f1676cad15f
+virtax {'reads': 20051.4, 'writes': 4320.0, 'round_trips': 5083.9, 'counting': 52628.4, 'ready_s': 1.407, 'own_kib': 1820}
+│ Stopping machine mch_5957a5638f1676cad15f
+reads        virtax    20356.1  nine lives   21380.05  +5.0 %
+writes       virtax     4651.5  nine lives    5921.15  +27.3 %
+round_trips  virtax    5389.25  nine lives     6003.9  +11.4 %
+counting     virtax 57478.399999999994  nine lives   57392.85  -0.1 %
+ready_s      virtax      1.387  nine lives       1.54  +11.0 %
+own_kib      virtax     1814.0  nine lives     2000.0  +10.3 %

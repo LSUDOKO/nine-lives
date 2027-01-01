@@ -1,0 +1,22 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" "${guard[@]}" python3 prove/kills --kills '1' --target 'monitor' --every '0.4'  --out kills.json
+│ Waiting for the disk dsk_b340127e78bb5dd6bea3…
+│ Waiting for the disk dsk_a88dba93707c63aa08c3…
+│ Creating machine mch_9b7e89cab07447b3c3e0
+│ Creating machine mch_1b70efefa26115c5a249
+machine mch_9b7e89cab07447b3c3e0 at 10.64.0.2, monitor 6870, lives None
+waiting for client greeting and clock samples
+the machine did not come back from kill 1, of its monitor
+collecting final client response
+{"kills": 1, "survived": 0, "standstill_ms": null, "waited_ms": null, "disk_ms": null}
+344 questions, the slowest took 0 ms; None steps counted; {'writes': None, 'reads': None, 'wrong': None, 'errors': None}; its phase is stopped; broken: after 23.0 s: timed out
+ ok  a later life has no more descriptors than an earlier one
+FAIL every kill was survived
+FAIL no other user may write the file that says its lives
+ ok  no monitor hung
+FAIL the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+ ok  its disk went on after the last kill
+FAIL the same boot
+FAIL the count in its memory is right
+FAIL every block of its disk read back as written

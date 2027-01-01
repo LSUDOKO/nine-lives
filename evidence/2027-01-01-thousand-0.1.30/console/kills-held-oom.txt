@@ -1,0 +1,31 @@
+sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" "${guard[@]}" python3 prove/kills --kills '40' --target 'oom' --every '1'  --out kills.json
+│ Waiting for the disk dsk_e7b2b72d87ff012170c8…
+│ Waiting for the disk dsk_d751e2382e90e69b2e44…
+│ Creating machine mch_55fbb154821dca0241c9
+│ Creating machine mch_5e0c4cbafa11dcfa2394
+machine mch_55fbb154821dca0241c9 at 10.64.0.2, monitor 7546, lives {'machine': 'mch_55fbb154821dca0241c9', 'monitor': 7546, 'keeper': 7880, 'life': 1, 'deaths': []}
+waiting for client greeting and clock samples
+collecting final client response
+{"kills": 40, "survived": 40, "standstill_ms": {"p50": 25.498, "p99": 64.891, "max": 64.891}, "waited_ms": {"p50": 50.6, "p99": 118.2, "max": 118.2}, "disk_ms": {"p50": 30.209, "p99": 60.766, "max": 60.766}}
+9688 questions, the slowest took 118.2 ms; 1962500 steps counted; {'writes': 16293, 'reads': 16293, 'wrong': 0, 'errors': []}; its phase is running; broken: None
+life 2: 77 descriptors, 1588 KiB of its own, stood still for 17.444 ms
+life 6: 80 descriptors, 1656 KiB of its own, stood still for 18.843 ms
+life 10: 73 descriptors, 1584 KiB of its own, stood still for 24.189 ms
+life 14: 80 descriptors, 1600 KiB of its own, stood still for 24.925 ms
+life 18: 80 descriptors, 1620 KiB of its own, stood still for 32.939 ms
+life 22: 75 descriptors, 1576 KiB of its own, stood still for 36.718 ms
+life 26: 80 descriptors, 1592 KiB of its own, stood still for 26.46 ms
+life 30: 80 descriptors, 1572 KiB of its own, stood still for 28.988 ms
+life 34: 77 descriptors, 1564 KiB of its own, stood still for 30.438 ms
+life 38: 73 descriptors, 1596 KiB of its own, stood still for 20.965 ms
+ ok  a later life has no more descriptors than an earlier one
+ ok  every kill was survived
+ ok  no other user may write the file that says its lives
+ ok  no monitor hung
+ ok  the TCP connection held, no answer lost, repeated or out of order
+ ok  the standstill is counted from the kill
+ ok  the other machine noticed every kill
+ ok  its disk went on after the last kill
+ ok  the same boot
+ ok  the count in its memory is right
+ ok  every block of its disk read back as written

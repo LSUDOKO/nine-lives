@@ -1,0 +1,92 @@
+#!/bin/bash
+# The long proofs on one real server, one after the other. For an empty Ubuntu
+# 26.04 server with no hypervisor under it, on which sudo asks for no password:
+#   prove/real-server FOLDER [MINUTES]
+# out/virtax-vmm is to be there. What each proof says goes to FOLDER. None is
+# begun once MINUTES are over, which are 120 if none are given.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit
+to=$(realpath -m "${1:?a folder for what the proofs say}")
+until=$((SECONDS + ${2:-120} * 60))
+kills=${KILLS:-1000}
+mkdir -p "$to"
+{
+    date -u +%FT%TZ
+    git rev-parse HEAD
+    sha256sum out/virtax-vmm
+    uname -r
+    echo "under a hypervisor: $(systemd-detect-virt --vm)"
+    lscpu | grep -E '^(Model name|CPU\(s\)|Socket|Thread|CPU max|L3|Virtualization|Hypervisor)'
+    free -g | sed -n 2p
+} > "$to/server.txt" 2>&1
+
+# A server that has just begun is still at its own first work, and may update itself under a proof.
+sudo cloud-init status --wait > /dev/null 2>&1
+sudo systemctl stop unattended-upgrades apt-daily.timer apt-daily-upgrade.timer 2> /dev/null
+sudo apt-get update -qq && sudo apt-get install -qqy jq make gcc binutils "linux-headers-$(uname -r)" > /dev/null || exit 1
+
+[ -e ~/virtax/env ] || tools/one-server > "$to/install.log" 2>&1 || { tail -20 "$to/install.log"; exit 1; }
+sudo ./ninelives hold && sudo ./ninelives install out/virtax-vmm || exit 1
+sleep 5
+# shellcheck source=/dev/null
+. ~/virtax/env
+strip -o out/virtax-vmm.new out/virtax-vmm # Another file, as a next build would be.
+
+proof() { # NAME MINUTES PROOF ARGUMENT...
+    local name=$1 most=$2 what=$3; shift 3
+    if ((SECONDS > until)); then echo "not run, no time: $name" | tee -a "$to/summary.txt"; return; fi
+    local began=$SECONDS says=(--out "$to/$name.json")
+    [ "$what" = record ] && says=("$to/casts")
+    sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" timeout --kill-after=30s "${most}m" "${PY:-python3}" "prove/$what" "$@" "${says[@]}" > "$to/$name.log" 2>&1
+    echo "$? $((SECONDS - began)) s: $name: prove/$what $*" | tee -a "$to/summary.txt"
+    # The next one is to have the server to itself.
+    vx machine list --json | jq -r '.. | .id? // empty | select(startswith("mch_"))' | sort -u | xargs -rP 8 -I{} sh -c 'vx machine stop {} --force --wait && vx machine remove {} --disks all' > /dev/null 2>> "$to/removed.log"
+    sudo cp -r /run/virtax/vmm "$to/monitors-$name" 2> /dev/null; sudo find "$to/monitors-$name" -type s -delete
+    # systemd waits longer before each start of a service that it started again: it is to forget that.
+    sudo systemctl reset-failed 'virtax*'
+    sleep 5
+}
+
+# As much as the server has room for: 48 processors and 192 GiB give 200 machines, and one with 16 processors and 62 GiB.
+gib=$(free -g | awk 'NR == 2 { print $2 }')
+many=$((gib * 8 / 5 < 200 ? gib * 8 / 5 : 200))
+large=(--cpus $(($(nproc) / 3)) --memory $((gib / 3))G --fill $((gib * 1024 / 12)))
+
+proof everything 15 everything
+proof monitor 20 kills --kills "$kills"
+proof torn 30 kills --kills "$kills" --target torn --every 0.6
+proof many 20 many --machines "$many" --rounds 10
+proof many-everything 25 many --machines "$many" --rounds 5 --all-of-virtax
+# Real sessions, as a person would type them. What tools/exec fetches is fetched before.
+curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin sh > /dev/null 2>&1; sudo tools/exec > /dev/null 2>&1
+proof record-many 20 record --many "$many"
+proof record 15 record --new out/virtax-vmm.new
+sudo ./ninelives install out/virtax-vmm > /dev/null # The recording left the other build.
+proof group 20 kills --kills "$kills" --target group
+proof large 20 kills --kills 100 "${large[@]}"
+proof crash 15 kills --kills "$((kills / 2))" --target crash
+proof young 15 kills --kills "$((kills / 2))" --target young
+proof transactions 10 transactions out/virtax-vmm.new out/virtax-vmm
+proof oom 6 kills --kills 40 --target oom --every 1
+proof mixed 15 kills --kills "$((kills / 2))" --target mixed
+proof both 15 kills --kills "$((kills / 2))" --target both
+proof storage 10 kills --kills 60 --target storage --every 2
+proof shapes 15 shapes
+proof shrink 10 shrink
+# It talks to virtax through virtax's own Python package.
+curl -fsSL https://bootstrap.pypa.io/virtualenv.pyz -o /tmp/v.pyz && python3 /tmp/v.pyz -q ~/sdk && ~/sdk/bin/pip install -q virtax==0.1.30
+PY=~/sdk/bin/python proof stream 10 stream
+proof renew 10 renew out/virtax-vmm.new
+if [ -e out/virtax-vmm.points ]; then # tools/build makes it: it can be told to die at a place.
+    sudo ./ninelives install out/virtax-vmm.points > /dev/null; sleep 3
+    proof points 20 points
+fi
+sudo ./ninelives install out/virtax-vmm > /dev/null; sleep 3
+# The last one, as it leaves virtax's own monitor installed.
+proof cost 10 cost out/virtax-vmm
+proof record-stock 5 record --stock
+
+sudo dmesg > "$to/dmesg.log"
+sudo journalctl -b --no-pager -u 'virtax*' | gzip -9 > "$to/worker.log.gz"
+sudo chown -R "$(id -u):$(id -g)" "$to"
+touch "$to/done"

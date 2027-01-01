@@ -46,7 +46,7 @@ ALONE = Path("/sys/fs/cgroup/ninelives-alone")
 
 
 def synchronize(client):
-    # Bound both the initial greeting and all 20 clock samples. A blocked
+    # Bound both the initial greeting and all 50 clock samples. A blocked
     # exec must not keep a dead trial alive until the workflow expires.
     timer = threading.Timer(WAITED, client.kill)
     timer.start()
@@ -61,7 +61,7 @@ def synchronize(client):
 
 
 def clock_offset(client):
-    return min(-json.loads(client.stdout.readline())["now"] + time.monotonic() for _ in range(20))
+    return min(-json.loads(client.stdout.readline())["now"] + time.monotonic() for _ in range(50))
 
 
 def end(machine, said, target, pid, server):
@@ -96,6 +96,7 @@ def end(machine, said, target, pid, server):
     dead = {said["monitor"]}
     if target == "torn":
         # The keeper at its work, sometimes the monitor that it had started too, and sometimes the next keeper.
+        began, said["torn"] = time.monotonic(), []
         for one in (said["keeper"], None)[:random.randint(1, 2)]:
             time.sleep(random.uniform(0, 0.012))
             at_work = [one] if one and alive(one) else keepers_at_work()
@@ -103,9 +104,10 @@ def end(machine, said, target, pid, server):
                 try:
                     started = Path(f"/proc/{keeper}/task/{keeper}/children").read_text().split()
                     os.kill(keeper, signal.SIGKILL)
-                    said["torn"] = said.get("torn", 0) + 1
+                    said["torn"].append(["keeper", keeper, round((time.monotonic() - began) * 1000, 3)])
                     if started and random.random() < 0.5:
                         os.kill(int(started[0]), signal.SIGKILL)
+                        said["torn"].append(["its monitor", int(started[0]), round((time.monotonic() - began) * 1000, 3)])
                         dead.add(int(started[0]))
                 except OSError:
                     pass
@@ -158,6 +160,37 @@ def keepers_at_work():
         except (OSError, IndexError):
             pass
     return found
+
+
+def hangs(machine, said):
+    """Says what every process of a monitor that is there still waits on, and how long after it the machine came back, if it did."""
+    for path in Path("/proc").glob("[0-9]*/task/[0-9]*"):
+        try:
+            if not (path.parents[1] / "comm").read_text().startswith(("virtax-keeper", "virtax-vmm", "ninelives")):
+                continue
+            name, lines = (path / "comm").read_text().strip(), (path / "status").read_text().splitlines()
+            print(f"{path} {name}", *(line for line in lines if line.startswith(("State", "PPid", "SigPnd", "ShdPnd", "SigBlk"))), flush=True)
+            for what in ("wchan", "syscall", "stack"):
+                print(f"  {what}: " + (path / what).read_text().strip().replace("\n", "\n    "), flush=True)
+        except OSError:
+            pass
+    for what in "wl":
+        try:
+            Path("/proc/sysrq-trigger").write_text(what)
+        except OSError as error:
+            print(f"no sysrq {what}: {error}", flush=True)
+    asked = time.monotonic()
+    while time.monotonic() < asked + 65:
+        if (now := lives(machine)) and now["life"] > said["life"] and alive(now["monitor"]):
+            return print(f"it came back {time.monotonic() - asked + 10:.1f} s after the kill", flush=True)
+        time.sleep(0.05)
+    print("it did not come back in 75 s", flush=True)
+
+
+def taken_twice():
+    """How often a monitor took the disk from another that was alive: each has one machine, so two had it at once."""
+    said = subprocess.run(["journalctl", "-b", "--no-pager", "-o", "cat", "-u", "virtax*"], text=True, stdout=subprocess.PIPE, check=True)
+    return said.stdout.count("another vmm takes the volume")
 
 
 def disks(killed, said):
@@ -224,7 +257,9 @@ def main():
             entry.update(storage_pid=server[0], replacement_pid=restarted)
         entry["survived"] = bool(now)
         if target == "torn":
-            entry["keepers_killed_at_work"] = said.get("torn", 0)
+            # Whom it killed after the monitor, and how many milliseconds after it.
+            entry["also_killed"] = said.get("torn", [])
+            entry["keepers_killed_at_work"] = sum(who == "keeper" for who, _, _ in entry["also_killed"])
         if now and target != "keeper":
             death = now["deaths"][-1]
             entry.update(standstill_ms=death["standstill_us"] / 1000, failed=death["failed"], life=now["life"])
@@ -245,6 +280,9 @@ def main():
         if not now:
             lost = number + 1
             print(f"the machine did not come back from kill {lost}, of its {target}", flush=True)
+            if target == "torn":
+                print(f"killed: monitor {said['monitor']}, then {entry['also_killed']}", flush=True)
+                hangs(machine, said)
             break
         time.sleep(least + random.uniform(0, 2 * given.every))
     # The client asks until the last kill is over, and a second longer.
@@ -261,6 +299,9 @@ def main():
     try:
         drift = (clock_offset(client) - early) / (time.monotonic() - began)
         client_said = json.loads(client.stdout.readline())
+        if client_said["broken"]:
+            # It said its clock as it gave up, which may be long ago: that tells no drift.
+            drift = 0
         client_said["slow"] = [[round(at * (1 + drift), 1), took] for at, took in client_said["slow"]]
     except json.JSONDecodeError:
         client_said = {"broken": "it hung, or said nothing"}
@@ -290,7 +331,8 @@ def main():
         **({"the memory that was filled reads back as written": same} if given.fill else {}),
         "a later life has no more descriptors than an earlier one": len(some) < 2 or max(one["descriptors"] for one in some[1:]) <= some[0]["descriptors"] + 30,
         "every kill was survived": lost is None and len(killed) == given.kills,
-        **({"most kills met a keeper at its work": 2 * sum(one["keepers_killed_at_work"] > 0 for one in killed) > len(killed)} if given.target == "torn" else {}),
+        **({"most kills met a keeper at its work": 2 * sum(one["keepers_killed_at_work"] > 0 for one in killed) > len(killed),
+           "no two monitors had the machine at once": taken_twice() == 0} if given.target == "torn" else {}),
         "no other user may write the file that says its lives": not Path(journal).stat().st_mode & 0o022 if (journal := where(machine)) else False,
         "no monitor hung": all(one.get("standstill_ms", 0) < 5000 for one in killed),
         "the TCP connection held, no answer lost, repeated or out of order": not client_said["broken"],

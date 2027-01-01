@@ -1,0 +1,28 @@
+│ Waiting for the disk dsk_229587e2ec8aae292156…
+│ Waiting for the disk dsk_3dcb06c5b6853752e62c…
+│ Creating machine mch_dd0498d156e07b61db91
+│ Creating machine mch_eb4d9b675251cb6c4ee1
+Transfer 1: committed, control
+Transfer 2: rollback, kill
+mch_dd0498d156e07b61db91: monitor 798270 was killed; monitor 887850 has it. It stood still for 16.6 ms, and is in life 2.
+Transfer 3: debit, kill
+mch_dd0498d156e07b61db91: monitor 887850 was killed; monitor 887942 has it. It stood still for 18.1 ms, and is in life 3.
+Transfer 4: committed, kill
+mch_dd0498d156e07b61db91: monitor 887942 was killed; monitor 888034 has it. It stood still for 22.2 ms, and is in life 4.
+Transfer 5: debit, renew
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+mch_dd0498d156e07b61db91: life 5, stood still for 22.124 ms
+Transfer 6: committed, renew
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+mch_dd0498d156e07b61db91: life 6, stood still for 22.000 ms
+Transfer 7: open, kill
+mch_dd0498d156e07b61db91: monitor 888321 was killed; monitor 888413 has it. It stood still for 15.6 ms, and is in life 7.
+Transfer 8: committed, renew
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+mch_dd0498d156e07b61db91: life 8, stood still for 16.708 ms
+Transfer 9: committed, kill
+mch_dd0498d156e07b61db91: monitor 888555 was killed; monitor 888647 has it. It stood still for 23.9 ms, and is in life 9.
+Transfer 10: open, renew
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+mch_dd0498d156e07b61db91: life 10, stood still for 21.872 ms
+PASS: six transfers on one connection, four unanswered payments retried across handoffs
