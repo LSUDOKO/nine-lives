@@ -1,0 +1,124 @@
+{
+  "passed": true,
+  "machines": [
+    "mch_85752223ec424c2897b1",
+    "mch_397e25d649ef266434b2",
+    "mch_549fb5ec0b0217ced05d"
+  ],
+  "initial": 7689,
+  "events": [
+    {
+      "action": "upgrade",
+      "previous": 7689,
+      "life": 1,
+      "monitor": 7923,
+      "pause_us": 22620,
+      "build": "new",
+      "failed": 0
+    },
+    {
+      "action": "paired",
+      "previous": 7923,
+      "life": 2,
+      "keeper": 7964,
+      "members": [
+        7923,
+        7964
+      ],
+      "exits": 2,
+      "monitor": 7989,
+      "pause_us": 14556,
+      "build": "new",
+      "failed": 0
+    },
+    {
+      "action": "reject",
+      "previous": 7989,
+      "life": 3,
+      "monitor": 8052,
+      "pause_us": 13057,
+      "build": "new",
+      "failed": 1
+    },
+    {
+      "action": "rollback",
+      "previous": 8052,
+      "life": 4,
+      "monitor": 8122,
+      "pause_us": 14545,
+      "build": "old",
+      "failed": 0
+    },
+    {
+      "action": "upgrade",
+      "previous": 8122,
+      "life": 5,
+      "monitor": 8176,
+      "pause_us": 14148,
+      "build": "new",
+      "failed": 0
+    }
+  ],
+  "boot_before": "cd32ab32-3fbd-495b-ad56-42734f4b92a1",
+  "sync": true,
+  "acks": [
+    [
+      1,
+      17
+    ],
+    [
+      2,
+      34
+    ],
+    [
+      3,
+      51
+    ],
+    [
+      4,
+      68
+    ],
+    [
+      5,
+      85
+    ]
+  ],
+  "backend": "28",
+  "boot_after": "cd32ab32-3fbd-495b-ad56-42734f4b92a1",
+  "fenced": true,
+  "retry": [
+    "duplicate",
+    "conflict",
+    "applied"
+  ],
+  "ledger": [
+    [
+      1,
+      17
+    ],
+    [
+      2,
+      34
+    ],
+    [
+      3,
+      51
+    ],
+    [
+      4,
+      68
+    ],
+    [
+      5,
+      85
+    ],
+    [
+      6,
+      102
+    ]
+  ],
+  "balances": [
+    9643,
+    357
+  ]
+}
