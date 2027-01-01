@@ -1,0 +1,16 @@
+# virtax main at 613ed00a, as it is, with the new test
+
+$ cargo test -q -p virtax-bucket-harness --test arbiter a_listing
+running 1 test
+a_listing_the_store_is_too_busy_for_is_asked_again --- FAILED
+failures:
+---- a_listing_the_store_is_too_busy_for_is_asked_again stdout ----
+thread 'a_listing_the_store_is_too_busy_for_is_asked_again' (16729) panicked at worker/storage/bucket/harness/tests/arbiter.rs:440:9:
+assertion `left == right` failed: directory false
+  left: Err(Unreachable { prefix: "p", why: "the store cannot be reached or keeps failing: the store asks for fewer requests (SlowDown)" })
+ right: Ok(Written)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    a_listing_the_store_is_too_busy_for_is_asked_again
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p virtax-bucket-harness --test arbiter`

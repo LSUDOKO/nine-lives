@@ -1,0 +1,172 @@
+From ef7df7ea863cde18b0ef15f44e350b97f825e8cd Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:21:40 +0000
+Subject: [PATCH] A listing of a bucket is asked again to its deadline
+
+---
+ .../storage/bucket/harness/tests/arbiter.rs   | 16 +++++++++
+ worker/storage/bucket/src/fetch.rs            | 34 ++++++++++++++++++-
+ worker/storage/bucket/src/remote.rs           | 16 +++------
+ worker/storage/bucket/store/src/lib.rs        |  9 +++++
+ 4 files changed, 63 insertions(+), 12 deletions(-)
+
+diff --git a/worker/storage/bucket/harness/tests/arbiter.rs b/worker/storage/bucket/harness/tests/arbiter.rs
+index e3ef79a4..c137c71a 100644
+--- a/worker/storage/bucket/harness/tests/arbiter.rs
++++ b/worker/storage/bucket/harness/tests/arbiter.rs
+@@ -429,6 +429,22 @@ fn the_layout_is_marked_found_and_an_earlier_builds_pool_refused_through_the_sto
+     }
+ }
+ 
++/// The listing that settles a marker not there is asked again to its
++/// deadline when the store is busy for a moment, as every other question of
++/// a bucket is: a new pool is still marked and opened.
++#[test]
++fn a_listing_the_store_is_too_busy_for_is_asked_again() {
++    for directory in [false, true] {
++        let rig = rig(directory);
++        rig.store.slow_next_lists(2);
++        assert_eq!(
++            virtax_bucket::layout(rig.objects.as_ref(), "p"),
++            Ok(virtax_bucket::Found::Written),
++            "directory {directory}"
++        );
++    }
++}
++
+ /// A directory bucket's tail, through the client: put whole with its header,
+ /// grown by an append at 16 + its length (the header kept), a HEAD that says
+ /// 16 + the piece's length, a fill of it by another worker, and a write
+diff --git a/worker/storage/bucket/src/fetch.rs b/worker/storage/bucket/src/fetch.rs
+index 79a6638a..df0109ab 100644
+--- a/worker/storage/bucket/src/fetch.rs
++++ b/worker/storage/bucket/src/fetch.rs
+@@ -9,7 +9,7 @@ use futures_util::future::try_join_all;
+ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+ use tokio::time::{Instant, sleep, timeout_at};
+ 
+-use crate::{Client, Condition, ETag, Error, Key, Piece, Range, Tried};
++use crate::{Client, Condition, ETag, Error, Key, Page, Piece, Range, Tried};
+ 
+ /// Bytes `at ..` of `key`, as many as `into` holds.
+ #[derive(Debug)]
+@@ -554,6 +554,38 @@ impl Fetcher {
+         }
+     }
+ 
++    /// One page of the keys under `prefix`, from `after`, by `by`.
++    ///
++    /// # Errors
++    ///
++    /// As [`Fetcher::fetch`].
++    pub async fn list(
++        &self,
++        prefix: &str,
++        after: Option<&str>,
++        by: Instant,
++    ) -> Result<Page, Failed> {
++        let mut tries = 0;
++        let mut last = None;
++        loop {
++            match timeout_at(by, self.inner.client.list(prefix, after)).await {
++                Err(_) => return Err(Failed::Deadline { tries, last }),
++                Ok(Ok(page)) => return Ok(page),
++                Ok(Err(error)) if !error.retryable() => return Err(Failed::Refused(error)),
++                Ok(Err(error)) => {
++                    tries += 1;
++                    if let Waited::PastDeadline = self.inner.wait(&error, tries, by).await {
++                        return Err(Failed::Deadline {
++                            tries,
++                            last: Some(error),
++                        });
++                    }
++                    last = Some(error);
++                }
++            }
++        }
++    }
++
+     /// Until when a write or a delete of `key` asked of the store and cut may
+     /// still land; none when every one asked has landed or never will.
+     #[must_use]
+diff --git a/worker/storage/bucket/src/remote.rs b/worker/storage/bucket/src/remote.rs
+index 04dae92a..942a3719 100644
+--- a/worker/storage/bucket/src/remote.rs
++++ b/worker/storage/bucket/src/remote.rs
+@@ -286,15 +286,16 @@ impl Objects for Remote {
+     }
+ 
+     fn list(&self, prefix: &str, by: Instant, done: crate::objects::ListAnswer) {
+-        let (client, prefix) = (self.fetcher.client().clone(), prefix.to_owned());
++        let (fetcher, prefix) = (self.fetcher.clone(), prefix.to_owned());
+         self.handle.spawn(async move {
++            let by = tokio::time::Instant::from_std(by);
+             // Every page, up to the last: a list cut short at `by` is
+             // answered late, never as all there is.
+             let every = async {
+                 let mut keys = Vec::new();
+                 let mut after: Option<String> = None;
+                 loop {
+-                    let page = client.list(&prefix, after.as_deref()).await?;
++                    let page = fetcher.list(&prefix, after.as_deref(), by).await?;
+                     keys.extend(
+                         page.objects
+                             .into_iter()
+@@ -302,18 +303,11 @@ impl Objects for Remote {
+                     );
+                     match page.next {
+                         Some(next) => after = Some(next),
+-                        None => return Ok::<_, Error>(keys),
++                        None => return Ok::<_, Failed>(keys),
+                     }
+                 }
+             };
+-            let listed =
+-                match tokio::time::timeout_at(tokio::time::Instant::from_std(by), every).await {
+-                    Err(_) => Err(Failure::Late),
+-                    Ok(Err(error)) if error.retryable() => Err(Failure::Gone(error.to_string())),
+-                    Ok(Err(error)) => Err(Failure::Denied(error.to_string())),
+-                    Ok(Ok(keys)) => Ok(keys),
+-                };
+-            done(listed);
++            done(every.await.map_err(Failure::from));
+         });
+     }
+ 
+diff --git a/worker/storage/bucket/store/src/lib.rs b/worker/storage/bucket/store/src/lib.rs
+index 3a366dc2..765ee3c7 100644
+--- a/worker/storage/bucket/store/src/lib.rs
++++ b/worker/storage/bucket/store/src/lib.rs
+@@ -123,6 +123,7 @@ struct State {
+     /// HEADs, then appends, to answer 503 SlowDown before anything is done.
+     slow_heads: AtomicU64,
+     slow_appends: AtomicU64,
++    slow_lists: AtomicU64,
+     /// How many puts (or appends) to come are taken and then answered 408,
+     /// as a store that timed out the request after taking it.
+     taken_timed_out: AtomicU64,
+@@ -325,6 +326,11 @@ impl Store {
+         self.state.slow_appends.store(count, Ordering::SeqCst);
+     }
+ 
++    /// Answers the next `count` listings 503 SlowDown.
++    pub fn slow_next_lists(&self, count: u64) {
++        self.state.slow_lists.store(count, Ordering::SeqCst);
++    }
++
+     /// Takes the next `count` puts and appends and answers each 408 Request
+     /// Timeout, as when the answer of a write the store took is lost to a
+     /// timeout.
+@@ -811,6 +817,9 @@ impl S3 for Store {
+     ) -> S3Result<S3Response<ListObjectsV2Output>> {
+         self.counted();
+         self.allowed(&req)?;
++        if Self::one_of(&self.state.slow_lists) {
++            return Err(s3_error!(SlowDown, "fewer listings"));
++        }
+         let input = req.input;
+         let prefix = input.prefix.unwrap_or_default();
+         let after = input.continuation_token.unwrap_or_default();
+-- 
+2.43.0
+
