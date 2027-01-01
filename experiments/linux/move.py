@@ -109,7 +109,7 @@ def run(r, src):
         "-serial",
         "unix:port,server=on,wait=off",
         "-kernel",
-        "kernel",
+        "linux.bz",
         "-initrd",
         "initrd",
         "-append",
