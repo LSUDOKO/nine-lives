@@ -10,7 +10,7 @@ else:
 
 
 def analyze(data):
-    if data.get("hints") != "service":
+    if data.get("hints") not in ("service", "stripes"):
         raise ValueError("expected a service profile")
     summary = verify(data)
     for key, group in summary.items():

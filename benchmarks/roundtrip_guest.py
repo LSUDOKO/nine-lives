@@ -11,7 +11,7 @@ from pathlib import Path
 
 def service_mode(conn, mode, workers):
     """Configure the lab service between windows, before any timed requests."""
-    if mode not in ("default", "nodelay", "isolated"):
+    if mode not in ("default", "nodelay", "isolated", "split2", "split4"):
         raise ValueError("bad service mode")
     if len(workers) != 3:
         raise RuntimeError("expected two CPU workers and one disk worker")
@@ -32,6 +32,7 @@ def serve(listener, mib=128):
     area[::4096] = expected
     if "publish_pages" in globals():
         publish_pages(area)
+    parallel = checker(area, expected, SCAN) if "SCAN" in globals() else None
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     token = secrets.token_hex(16)
     conn, _ = listener.accept()
@@ -50,7 +51,11 @@ def serve(listener, mib=128):
             if mode:
                 start = time.monotonic_ns()
                 cpu = time.thread_time_ns()
-            if int(line) != seq or area[::4096] != expected:
+            if mode in ("split2", "split4"):
+                valid = parallel(int(mode[-1]))
+            else:
+                valid = area[::4096] == expected
+            if int(line) != seq or not valid:
                 raise RuntimeError("out-of-order request or memory mismatch")
             reply = [seq, token, boot, len(expected)]
             if mode:
