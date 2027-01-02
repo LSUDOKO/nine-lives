@@ -9,9 +9,9 @@ const src = (path: string) => fileURLToPath(new URL(`./src/${path}`, import.meta
 const read = (path: string) => readFileSync(src(path), "utf8");
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
-/** A logo file for use inside a page: ids go away, because a page may hold the same logo twice. */
+/** A logo file for use inside a page: ids go away, because a page may hold the same logo twice. The gradient keeps its own. */
 const brand = (name: string, className?: string) => {
-  const svg = readFileSync(new URL(`../brand/${name}.svg`, import.meta.url), "utf8").trim().replace(/ id="[^"]+"/g, "");
+  const svg = readFileSync(new URL(`../brand/${name}.svg`, import.meta.url), "utf8").trim().replace(/ id="(?!nl-ember")[^"]+"/g, "");
   return className ? svg.replace("<svg ", `<svg class="${className}" aria-hidden="true" `) : svg;
 };
 

@@ -6,11 +6,12 @@ One idea: a life goes out, and the next one lights.
 
 | File | Use |
 |---|---|
-| `mark.svg` | The mark in the text colour of its parent. The site inlines this one. |
-| `mark-bone.svg` | The mark on a dark ground. Its parts have ids: `head`, `tail`, `ember`. |
-| `mark-lives.svg` | The mark with nine lights around it, for film. Each light is a group, `life-1` to `life-9`, with a `-glass` and a `-light` part. |
+| `mark.svg` | The mark, its ring in the text colour of its parent. The site inlines this one. |
+| `mark-bone.svg`, `mark-ink.svg` | The mark for a dark ground, and for a light one. Its parts have ids: `ring` and `stroke`. |
+| `mark-mono.svg` | The mark in one colour, for print and stamps. |
+| `icon.svg`, `icon.png` | The mark on ink, square, for an avatar or an app icon. |
 | `wordmark.svg` | The name, outlined. One path for each letter: `nine-1` to `nine-4`, `lives-1` to `lives-5`. |
-| `lockup.svg` | Mark and name together. |
+| `lockup.svg`, `lockup-ink.svg` | Mark and name together, for a dark ground and for a light one. |
 | `tokens.css` | Colours, type families, radii and easing. The site imports this file. |
 | `art/` | The glass cat, awake and asleep, 1536 by 1024. |
 
@@ -18,9 +19,9 @@ One idea: a life goes out, and the next one lights.
 
 ## The mark
 
-A nine with ears. The bowl of the 9 is a cat's head, and its tail is the cat's tail. The ember in the bowl is the running monitor. Keep the ember in the ember colour. To animate a kill, put out `ember`, wait, then light it again.
+A geometric nine in two parts. The ring is the life that ends, and the stroke is the one that takes over. The gap between them is the standstill. The stroke is tangent to the ring at 60 degrees, and its foot is level.
 
-Keep free space of one ear height on every side. Do not draw the mark smaller than 16 pixels high.
+Keep free space of half the ring on every side. Do not draw the mark smaller than 16 pixels high. Do not turn it, outline it, close the gap or give it a shadow. The stroke has the ember gradient, or the one colour of `mark-mono.svg`, and no other. To animate a kill, put out `stroke`, wait, then light it again.
 
 ## Colour
 
