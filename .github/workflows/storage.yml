@@ -1,24 +1,39 @@
-# virtax's own suite of its storage server on virtax with every patch. Four tests are left out: on these
-# runners they fail on untouched virtax 0.1.30 as well (evidence/2027-01-02-storage-suite).
+# virtax's own suite of its storage server, whole, and two of its tests again and again: on virtax as it is,
+# with the patches up to 0020, and with all of them.
 name: storage suite
 on:
   workflow_dispatch:
-  pull_request: { paths: ['patches/**', '.github/workflows/storage.yml'] }
+  push: { branches: [storage-again] }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
 jobs:
   suite:
     runs-on: ubuntu-26.04
     timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [virtax, all]
+        again: [1, 2]
     steps:
       - uses: actions/checkout@v6
       - run: |
+          case ${{ matrix.arm }} in
+            virtax) rm patches/*.patch; git -C . config user.email x@localhost; sed -i '/ am -q /d' tools/build;;
+          esac
           sudo apt-get update -qq && sudo apt-get install -qqy libelf-dev libssl-dev libclang-dev protobuf-compiler > /dev/null
           tools/build source
-          cd .build/virtax
-          PATH=$PWD/../zig:$PATH CARGO_TARGET_DIR=$PWD/../target CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-            cargo test --release --locked --package virtax-storage -- \
-            --skip a_region_written_over_and_over_keeps_the_log_near_what_its_map_reaches \
-            --skip power_loss::a_freeze_after_a_failed_tail_was_ended_early_is_told_whole_after_a_stop \
-            --skip power_loss::a_whole_copy_an_older_build_left_keeps_what_a_checkpoint_made_safe \
-            --skip short_pool::a_pool_full_of_what_was_written_over_comes_free_by_itself
+          cd .build/virtax; export CARGO_TARGET_DIR=$PWD/../target CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 PATH=$PWD/../zig:$PATH
+          engine=$(cargo test --release --locked --package virtax-storage --test engine --no-run --message-format=json | jq -r 'select(.executable != null and .target.name == "engine").executable')
+          echo "engine=$engine" >> "$GITHUB_ENV"; git log --oneline -3
+      - name: two tests, again and again
+        run: |
+          cd .build/virtax/worker/storage
+          once() { timeout 200 "$engine" --exact "$1" > "/tmp/o.$2" 2>&1 && echo ok || { grep -m1 -A3 panicked "/tmp/o.$2" | tail -3 | tr '\n' ' ' | cut -c1-200; echo; }; }
+          export -f once; export engine
+          for one in power_loss::a_checkpoint_begun_before_another_syncs_failure_never_speaks_for_its_part; do
+            seq 80 | timeout 12m xargs -P 8 -I{} bash -c "once $one {}" > /tmp/runs || true
+            echo "== $one"; sort /tmp/runs | uniq -c
+          done
+      - name: the whole suite
+        run: cd .build/virtax/worker/storage && "$engine" 2>&1 | grep -E "FAILED|^test result|panicked" -A2
