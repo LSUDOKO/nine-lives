@@ -1,0 +1,66 @@
+#!/bin/bash
+# Only on fresh hosted runners. The control plane and pool survive every node.
+set -euo pipefail
+test "${GITHUB_ACTIONS:-}" = true
+test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+test -c /dev/kvm
+test -e /etc/virtax/worker.toml
+umask 077
+base=/run/pg-chain
+mkdir "$base"
+mkdir /var/lib/pg-chain
+ip link add pgbr type bridge
+ip addr add 192.168.179.1/24 dev pgbr
+ip link set pgbr up
+iptables -I FORWARD -i pgbr -j ACCEPT
+iptables -I FORWARD -o pgbr -j ACCEPT
+iptables -t nat -A POSTROUTING -s 192.168.179.0/24 ! -o pgbr -j MASQUERADE
+for num in 1 2 3 4 5; do
+    node=pg$num
+    addr=192.168.179.1$num
+    root=$base/$node
+    state=/var/lib/pg-chain/$node
+    mkdir -p "$root"/{storage,vmm,worker} "$state"/{storage,worker}
+    ip netns add "$node"
+    ip link add "peer$num" type veth peer name eth0 netns "$node"
+    ip link set "peer$num" master pgbr
+    ip link set "peer$num" up
+    ip -n "$node" addr add "$addr/24" dev eth0
+    ip -n "$node" link set lo up
+    ip -n "$node" link set eth0 up
+    ip -n "$node" route add default via 192.168.179.1
+    ip netns exec "$node" sysctl -qw net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=2
+    python3 - "$root" "$node" "$addr" "$state" <<'PY'
+from pathlib import Path
+import re,sys,tomllib
+root,node,addr,state=sys.argv[1:]
+for key in ('worker','storage'):
+    s=Path('/etc/virtax/'+key+'.toml').read_text()
+    if key=='worker':
+        s=s.split('[own]')[0]+f"""[own]
+name = "{node}"
+listen = "{addr}"
+at = "{addr}"
+keep = "{state}"
+spare = 1
+"""
+    else:
+        s=re.sub('(?m)^node = .*$',f'node = "{node}"',s)
+        s=re.sub('(?m)^local = .*$',f'local = "{state}/storage"',s)
+        assert tomllib.loads(s)['node']==node
+    tomllib.loads(s)
+    (Path(root)/(key+'.toml')).write_text(s)
+PY
+    systemd-run -q --unit="pg-lab-$node" --property=KillMode=control-group \
+        --property="NetworkNamespacePath=/run/netns/$node" \
+        --property="BindPaths=$root:/run/virtax" --property=LimitMEMLOCK=infinity \
+        --property=LimitNOFILE=1048576 --property=Restart=no \
+        --setenv=VIRTAX_LOG=info "$PWD/experiments/pg_chain/worker" "$PWD/out" "$root" "$state"
+    for check in {1..80}; do
+        if timeout 1 bash -c "exec 5<>/dev/tcp/$addr/7403" 2>/dev/null; then break; fi
+        systemctl is-active --quiet "pg-lab-$node" || exit 1
+        sleep 0.25
+    done
+    vx node join "$node" worker "$addr"
+done
+vx node list

@@ -28,6 +28,33 @@ jobs:
           key: build-${{ hashFiles('tools/release') }}-pg-twin
           restore-keys: build-${{ hashFiles('tools/release') }}-
       - if: steps.twin.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v6
+        with: {go-version: "1.27.5", cache: false}
+      - if: steps.twin.outputs.cache-hit != 'true'
         run: experiments/pg_chain/build
       - uses: actions/upload-artifact@v6
         with: {name: twin, path: out, retention-days: 7}
+  chain:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with: {name: twin, path: out}
+      - run: |
+          chmod +x out/*
+          sha256sum out/*
+          tools/one-server
+          . ~/virtax/env
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" experiments/pg_chain/nodes
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 -m experiments.pg_chain.run
+      - if: always()
+        run: |
+          . ~/virtax/env
+          vx node list || true
+          vx machine list || true
+          for i in {1..5}; do sudo journalctl -u pg-lab-pg$i -n 24 --no-pager -o cat; done
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: {name: chain, path: chain.json}
