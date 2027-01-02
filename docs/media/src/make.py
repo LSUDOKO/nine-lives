@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright
 root = Path(__file__).resolve().parents[3]
 out = root / "docs/media"
 run = root / "evidence/2027-01-01-thousand-0.1.30"
+four = root / "evidence/2027-01-01-four-kills"
 casts = root / "evidence/2027-01-01-recorded"
 fonts = root / "site/node_modules"
 
@@ -102,7 +103,7 @@ def gif(page, name, title, note):
 
 def console(name, pick):
     """Lines of the console output of a proof, as they are. `pick` leaves lines out, never words."""
-    lines = (run / f"console/{name}.txt").read_text().splitlines()
+    lines = ((four if name == "try" else run) / f"console/{name}.txt").read_text().splitlines()
     return [line for line in lines if re.search(pick, line)]
 
 
@@ -203,21 +204,22 @@ def stages():
 
 
 def cost():
-    runs = [json.loads(p.read_text())["seen"] for p in sorted((root / "evidence/cost-v0.2.0").glob("*-cost.json"))]
-    assert len(runs) == 9
-    mean = lambda one, key: statistics.mean(x[key] for x in one)
+    # The last lines of each run: what was measured, and the mean of either monitor.
+    runs = [{key: (float(stock), float(nine)) for key, stock, nine in re.findall(r"^(\w+) +virtax +([\d.]+) +nine lives +([\d.]+)", p.read_text(), re.M)}
+            for p in sorted((root / "evidence/cost-v0.4.0").glob("*.txt"))]
+    assert len(runs) == 10
     body, left, right = "", 330, 1040
-    across = lambda v: left + (v + 25) * (right - left) / 50
+    across = lambda v: left + (v + 30) * (right - left) / 60
     for tick in range(-20, 21, 10):
         body += f'<path d="M{across(tick):.1f} 108V430" stroke="{ASH if tick == 0 else LINE}"/>' + text(across(tick), 454, f"{tick:+d}%" if tick else "same as stock", 13, anchor="middle")
     for n, (key, name, what) in enumerate((("reads", "Disk reads", "per second"), ("writes", "Synced disk writes", "per second"), ("round_trips", "Network round trips", "per second"), ("counting", "Compute", "steps per second"), ("ready_s", "Time until ready", "seconds, less is better"))):
         y = 140 + n * 62
-        diffs = [(mean(r["nine"], key) / mean(r["virtax"], key) - 1) * 100 for r in runs]
+        diffs = [(r[key][1] / r[key][0] - 1) * 100 for r in runs]
         body += text(40, y + 2, name, 17, BONE, weight=500) + text(40, y + 22, what, 14)
         body += "".join(f'<circle cx="{across(d):.1f}" cy="{y}" r="5" fill="{EMBER}" fill-opacity=".6" stroke="#130b09"/>' for d in diffs)
         m = statistics.mean(diffs)
         body += f'<path d="M{across(m):.1f} {y - 16}V{y + 16}" stroke="{BONE}" stroke-width="3"/>' + text(right + 24, y + 5, f"mean {m:+.1f}%".replace("+0.0", "0.0").replace("-0.0", "0.0"), 15, BONE)
-    return chart(1220, 480, "What it costs a machine that nobody kills", "Patched monitor against virtax's own: a dot for each of nine runs of v0.2.0, a bar for their mean", body)
+    return chart(1220, 480, "What it costs a machine that nobody kills", "Patched monitor against virtax's own: a dot for each of ten runs on virtax 0.1.30, a bar for their mean", body)
 
 
 # --- Diagrams ------------------------------------------------------------------------------------
@@ -245,7 +247,7 @@ def zone(x, y, w, h, at, line, name):
 
 
 def architecture():
-    body = HEADS + zone(40, 104, 728, 188, 300, 278, "one address space, one table of descriptors") + zone(40, 420, 728, 148, 196, 446, "host kernel")
+    body = HEADS + zone(40, 104, 728, 188, 300, 278, "one address space, one table of descriptors") + zone(40, 420, 728, 236, 196, 446, "host kernel")
     body += arrow("M240 220H312") + label(276, 206, "NOTES")
     body += arrow("M496 220H560", AMBER) + label(528, 206, "READS", AMBER)
     body += arrow("M744 220H840", AMBER) + label(804, 206, "STARTS", AMBER)
@@ -253,13 +255,49 @@ def architecture():
     body += arrow("M112 256V466") + label(76, 372, "RUNS")
     body += arrow("M176 472V344Q176 336 184 336H644Q652 336 652 328V262", AMBER) + label(404, 326, "REGISTERS, CLOCK, INTERRUPT CONTROLLERS", AMBER)
     body += arrow("M880 256V364Q880 372 872 372H412Q404 372 404 380V466", AMBER) + label(560, 362, "MAPS BY NAME", AMBER)
-    body += arrow("M936 256V396Q936 404 928 404H664Q656 404 656 412V466", AMBER) + label(780, 394, "IS HANDED", AMBER)
+    body += arrow("M936 256V396Q936 404 928 404H664Q656 404 656 412V466", AMBER) + label(850, 394, "IS HANDED", AMBER)
     body += arrow("M992 256V466", AMBER) + label(1042, 372, "JOINS AGAIN", AMBER)
+    body += arrow("M744 604H748Q756 604 756 596V246Q756 238 750 238H746", EMBER) + label(836, 444, "MAKES A KEEPER", EMBER)
+    body += box(64, 568, 680, "Nine Lives' kernel module", "holds the memory and the descriptors when monitor and keeper die together", EMBER, "#3a1710")
     body += box(64, 184, 176, "Monitor", "virtax-vmm", EMBER, "#3a1710") + box(312, 184, 184, "Journal", "two pages a part") + box(560, 184, 184, "Keeper", "clone(CLONE_VM)", AMBER, "#38270f")
     body += box(840, 184, 192, "New monitor", "virtax-vmm", EMBER, "#3a1710")
     body += box(64, 472, 176, "KVM", "processors, clock") + box(312, 472, 184, "Guest memory", "virtax's module") + box(560, 472, 184, "tap, vhost-net", "packets") + box(840, 472, 192, "Storage server", "disks")
-    body += f'<path d="M40 608H70" stroke="{ASH}" stroke-width="2"/>' + text(80, 613, "while the machine runs", 14) + f'<path d="M270 608H300" stroke="{AMBER}" stroke-width="2"/>' + text(310, 613, "after the monitor's death", 14)
-    return chart(1112, 636, "Who holds what", "The monitor dies. What it alone knew is in the journal, and the keeper still has everything else open.", body)
+    body += f'<path d="M40 692H70" stroke="{ASH}" stroke-width="2"/>' + text(80, 697, "while the machine runs", 14) + f'<path d="M270 692H300" stroke="{AMBER}" stroke-width="2"/>' + text(310, 697, "after the monitor's death", 14)
+    body += f'<path d="M510 692H540" stroke="{EMBER}" stroke-width="2"/>' + text(550, 697, "after the death of both", 14)
+    return chart(1112, 720, "Who holds what", "The monitor dies. What it alone knew is in the journal, and the keeper still has everything else open.", body)
+
+
+def boundary():
+    """What goes on after which loss: what is installed, and what is an experiment."""
+    bank = json.loads((root / "evidence/2027-01-01-bank/concurrent.json").read_text())
+    assert bank["passed"] and len(bank["concurrent"]) + len(bank["acks"]) == 15
+    ours = (("The monitor crashes or is killed", "the keeper", "1,000 of 1,000, twice"),
+            ("Monitor and keeper die together", "the kernel module", "1,000 of 1,000"),
+            ("Every process of virtax dies, 501 machines on it", "the kernel module", "1,503 of 1,503"),
+            ("The storage server dies as well", "the keeper, and the disk follows", "60 of 60"),
+            ("A new build of the monitor is broken", "the build before it", f"{bank['events'][2]['pause_us'] / 1000:.1f} ms, PostgreSQL sessions kept"))
+    tried = (("The database's machine stops", "a synchronous standby", "the server"),
+             ("A copy of the service is killed", "a warm copy", "the gateway"),
+             ("It is killed again after the repair", "a copy made meanwhile", "the gateway"),
+             ("All of virtax on one server is killed", "a second server, after 27 and 28 s", "the gateway and its journal"),
+             ("The host of a Linux in QEMU is lost", "a copy that runs already", "the second host"))
+    body, y = "", 112
+    def part(title, heads, rows, edge, fill, dash):
+        nonlocal body, y
+        tall = 74 + 38 * len(rows)
+        body += f'<rect x="40" y="{y}" width="1120" height="{tall}" rx="12" fill="{fill}" stroke="{edge}" stroke-width="1.5" {dash}/>' + text(64, y + 34, title, 18, BONE, weight=600)
+        for x, head in zip((64, 520, 840), heads):
+            body += text(x, y + 60, head, 13, more='class="m"')
+        for n, row in enumerate(rows):
+            at = y + 92 + 38 * n
+            body += f'<path d="M64 {at - 24}H1136" stroke="{LINE}"/>'
+            for x, said in zip((64, 520, 840), row):
+                body += text(x, at, said, 16, BONE if x == 64 else "#e6d9ca")
+        y += tall + 20
+    part("Nine Lives, as it is installed: the same machine goes on", ("what is lost", "kept by", "measured"), ours, EMBER, "#2a120d", "")
+    part("Experiments: another copy answers in its place", ("what is lost", "answered by", "has to stay up"), tried, "#8a766b", "#1a1210", 'stroke-dasharray="6 5"')
+    body += text(40, y + 16, "Not solved by either: the same virtax machine going on after its own server has lost its kernel or its power.", 16, AMBER)
+    return chart(1200, y + 44, "What is lost, and what goes on", "Above, all that it takes is one server whose Linux still runs. Below, a second copy and somebody to choose between the two.", body)
 
 
 def takeover():
@@ -305,14 +343,17 @@ def banner(wide, tall):
     lived = [json.loads(path.read_text())["summary"] for path in run.glob("*-*.json") if path.stem.startswith(("nine-", "held-")) and path.stem != "nine-both"]
     count = sum(one["survived"] for one in lived)
     assert count == sum(one["kills"] for one in lived)
-    facts = ((f"{count:,} / {count:,}", "deaths survived"), (f"{middle:.1f} ms", "median standstill"), ("0", "answers or blocks lost"))
+    real = re.search(r"\*\*([\d,]+) deaths, and every machine went on from each", (root / "docs/real-server.md").read_text())[1]
+    crowded = json.loads((root / "evidence/2027-01-01-real-server/many-500-everything.json").read_text())["rounds"]
+    assert all(one["went_on"] == one["machines"] == 501 for one in crowded)
+    facts = ((f"{count:,} / {count:,}", "deaths survived in CI"), (f"{real} / {real}", "on a real server"), ("501 / 501", "killed at once, all back"), (f"{middle:.1f} ms", "median standstill"))
     return f"""<div style="position:relative;width:{wide}px;height:{tall}px;overflow:hidden;background:#0a0302">
     <img src="file://{root}/brand/art/cat.webp" style="position:absolute;right:{-60 if wide < 1400 else 0}px;top:0;height:{tall}px">
     <div style="position:absolute;inset:0;background:linear-gradient(90deg,#0a0302 30%,#0a030200 62%)"></div>
     <div style="position:absolute;left:72px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;width:760px">
       {lockup}
       <h1 style="font-weight:600;font-size:92px;line-height:.98;letter-spacing:-.035em;margin-top:38px">Kill it.<br>It goes on.</h1>
-      <p style="font-size:25px;line-height:1.35;color:#d9cbbd;margin-top:24px;white-space:nowrap">A virtax machine that goes on when every process that held it is dead.</p>
+      <p style="font-size:25px;line-height:1.35;color:#d9cbbd;margin-top:24px;white-space:nowrap">Crash, kill or upgrade its monitor. The virtax machine keeps running.</p>
       <div style="display:flex;gap:44px;margin-top:34px">{"".join(f'<div><div style="font-size:29px;font-weight:600">{a}</div><div style="font-size:16px;color:#bfad9f;margin-top:2px">{b}</div></div>' for a, b in facts)}</div>
     </div></div>"""
 
@@ -339,7 +380,7 @@ STILLS = {
     "proof-try": ("try", None, "./try on an empty server"),
     "proof-tests": ("unit-tests", r"^running|test lives|masked_as_its_vmm|dead_vmm_is_waited|carried_out_is_known|^test result", "tools/build test"),
 }
-DRAWN = {"chart-kills": kills, "chart-stages": stages, "chart-real": crowd, "chart-cost": cost, "architecture": architecture, "takeover": takeover,
+DRAWN = {"chart-kills": kills, "chart-stages": stages, "chart-real": crowd, "chart-cost": cost, "architecture": architecture, "boundary": boundary, "takeover": takeover,
          "banner": lambda: banner(1600, 640), "social": lambda: banner(1280, 640)}
 
 
@@ -357,7 +398,7 @@ def main(asked):
                     shot(page, term(screens("status")[-1][0], "ninelives status"), out / "status.png")
                 elif name in STILLS:
                     source, pick, title = STILLS[name]
-                    lines = console(source, pick or r"^mch|count|ninelives|^\./try|boot")
+                    lines = console(source, pick or r"^mch|^  boot|^Now|^LIFE|^\d +\d|^It is in life|^PASS")
                     shot(page, term(paint(lines), title, "console output of the CI run"), out / f"{name}.png")
                 else:
                     shot(page, DRAWN[name](), out / f"{name}.png")

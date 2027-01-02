@@ -10,7 +10,7 @@ export const PAGES: readonly Page[] = [
     nav: null,
     title: "Nine Lives: a virtax machine that outlives its monitor",
     description:
-      "Nine Lives keeps a virtax microVM through a kill -9 of its own monitor process: same memory, same boot, same connections. Updates take the same path.",
+      "Crash, kill or upgrade the process that runs a virtax microVM, and it keeps running: same memory, same boot, same connections. Over 25,000 forced deaths survived in CI and on a real server.",
   },
   {
     file: "runs.html",
