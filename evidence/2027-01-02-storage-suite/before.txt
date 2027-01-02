@@ -1,0 +1,23 @@
+== power_loss::a_whole_copy_an_older_build_left_keeps_what_a_checkpoint_made_safe
+      3 assertion `left == right` failed: it reads as written   left: 1024  right: 0 
+      2 assertion `left == right` failed: it reads as written   left: 1280  right: 0 
+      3 assertion `left == right` failed: it reads as written   left: 1536  right: 0 
+      5 assertion `left == right` failed: it reads as written   left: 1792  right: 0 
+      6 assertion `left == right` failed: it reads as written   left: 2048  right: 0 
+      2 assertion `left == right` failed: it reads as written   left: 768  right: 0 
+      3 ok
+== short_pool::a_pool_full_of_what_was_written_over_comes_free_by_itself
+##[group]Run cd .build/virtax/worker/storage && "$engine" 2>&1 | grep -E "FAILED|^test result|panicked" -A2
+[36;1mcd .build/virtax/worker/storage && "$engine" 2>&1 | grep -E "FAILED|^test result|panicked" -A2[0m
+test a_disk_short_of_room_has_its_cache_dropped_and_what_reads_fetch_is_not_kept_until_there_is_room ... FAILED
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 497 filtered out; finished in 2.02s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 497 filtered out; finished in 3.04s
+test power_loss::a_whole_copy_an_older_build_left_keeps_what_a_checkpoint_made_safe ... FAILED
+test stood_by::a_lost_workers_disk_is_taken_over_at_the_last_mark_and_never_past_it ... FAILED
+test short_pool::a_pool_full_of_what_was_written_over_comes_free_by_itself ... FAILED
+thread 'a_disk_short_of_room_has_its_cache_dropped_and_what_reads_fetch_is_not_kept_until_there_is_room' (10742) panicked at worker/storage/tests/engine.rs:4793:5:
+thread 'power_loss::a_whole_copy_an_older_build_left_keeps_what_a_checkpoint_made_safe' (24573) panicked at worker/storage/tests/engine/power_loss.rs:1053:5:
+thread 'stood_by::a_lost_workers_disk_is_taken_over_at_the_last_mark_and_never_past_it' (32108) panicked at worker/storage/tests/engine/stood_by.rs:92:48:
+thread 'short_pool::a_pool_full_of_what_was_written_over_comes_free_by_itself' (28889) panicked at worker/storage/tests/engine/short_pool.rs:6062:13:
+the writes go on: none for 30 s after 5501, the pool's free 0: LogStats { end: 6270726144, pushed: 6241128448, live: {74: 5242880, 75: 66060288, 76: 66060288, 77: 66060288, 79: 66060288, 80: 66060288, 81: 66060288, 83: 4
+test result: FAILED. 476 passed; 4 failed; 18 ignored; 0 measured; 0 filtered out; finished in 1052.79s

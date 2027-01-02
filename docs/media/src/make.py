@@ -303,10 +303,38 @@ def boundary():
                 body += text(x, at, said, 16, BONE if x == 64 else "#e6d9ca")
         y += tall + 20
     part("Nine Lives, as it is installed: the same machine goes on", ("what is lost", "kept by", "measured"), ours, EMBER, "#2a120d", "")
-    part("With a second server that stands by, a branch of its own: the same machine goes on", ("what is lost", "kept by", "measured: survived, the client waited"), stood, AMBER, "#21160d", "")
+    part("With a second server that stands by: the same machine goes on", ("what is lost", "kept by", "measured: survived, the client waited"), stood, AMBER, "#21160d", "")
     part("Experiments: another copy answers in its place", ("what is lost", "answered by", "has to stay up"), tried, "#8a766b", "#1a1210", 'stroke-dasharray="6 5"')
-    body += text(40, y + 16, "Not solved: the loss of both servers, or of the third one that has virtax's control node and object storage.", 16, AMBER)
-    return chart(1200, y + 44, "What is lost, and what goes on", "Above, one server whose Linux still runs is enough. In the middle, a second server has each round before the world sees it. Below, a second copy answers.", body)
+    return chart(1200, y + 20, "What is lost, and what goes on", "Above, one server whose Linux still runs is enough. In the middle, a second server has each round before the world sees it. Below, a second copy answers.", body)
+
+
+def lost():
+    """One server is lost under a machine that another one stands by for. The times are the protocol's and AWS's."""
+    turns = [json.loads(line) for line in (root / "evidence/2027-01-02-lost-server/final.jsonl").read_text().splitlines()]
+    longest = max(turn["client_waited_s"] for turn in turns)
+    assert len(turns) == 17 and all(turn["ok"] for turn in turns)
+    xs = dict(client=170, a=450, b=730, log=1010)
+    names = dict(client=("Client", "one TCP connection", "#5a4038"), a=("Server A", "runs the machine", EMBER), b=("Server B", "stands by", AMBER), log=("Cluster log", "virtax's own", "#5a4038"))
+    body = HEADS
+    for key, x in xs.items():
+        body += f'<path d="M{x} 170V{512 if key == "a" else 838}" stroke="#5a4038" stroke-width="1.4" stroke-dasharray="4 4"/>'
+    def says(y, frm, to, words, fill=ASH, dash=""):
+        a, b = xs[frm], xs[to]
+        return arrow(f"M{a} {y}H{b - 2 if b > a else b + 2}", fill, dash) + label((a + b) / 2, y - 12, words, fill)
+    def part(y, tall, name):
+        return f'<rect x="40" y="{y}" width="1100" height="{tall}" rx="12" fill="#f5ebdd06" stroke="#5a4038" stroke-dasharray="4 4"/>' + text(56, y + 24, name, 14, BONE, weight=600)
+    body += part(196, 268, "Many times a second") + part(548, 296, "Once")
+    body += says(250, "client", "a", "1  A QUESTION") + says(298, "a", "b", "2  STATE, PAGES, DISK MARKS", AMBER)
+    body += text(xs["a"] - 14, 342, "3  the answer waits here", 14, BONE, "end") + f'<circle cx="{xs["a"]}" cy="337" r="6" fill="{AMBER}"/>'
+    body += says(386, "b", "a", "4  I HAVE IT", AMBER) + says(432, "a", "client", "5  ONLY NOW THE ANSWER")
+    body += f'<path d="M438 500L462 524M462 500L438 524" stroke="{EMBER}" stroke-width="3.5"/>' + text(478, 518, "Server A is lost: reset, panicked or cut off", 15, EMBER, weight=600)
+    body += text(xs["b"] + 14, 594, "6  nothing heard for 3 s", 14, BONE) + f'<circle cx="{xs["b"]}" cy="589" r="6" fill="{AMBER}"/>'
+    body += says(642, "b", "log", "7  MAY I HAVE IT?", EMBER) + says(690, "log", "b", "8  IT IS YOURS, NOT A'S", EMBER)
+    body += text(xs["b"] + 14, 734, "9  prepare, restore: the machine runs", 14, BONE) + f'<circle cx="{xs["b"]}" cy="729" r="6" fill="{EMBER}"/>'
+    body += says(778, "client", "b", "10  TCP SENDS AGAIN") + says(822, "b", "client", f"11  THE NEXT ANSWER, AFTER {longest:.1f} S AT MOST", AMBER)
+    for key, x in xs.items():
+        body += box(x - 90, 108, 180, *names[key], h=62)
+    return chart(1180, 870, "A server is lost, and the connection goes on", f"Each answer waits until the other server has all that led to it. {len(turns)} of {len(turns)} on AWS.", body)
 
 
 def takeover():
@@ -389,7 +417,7 @@ STILLS = {
     "proof-try": ("try", None, "./try on an empty server"),
     "proof-tests": ("unit-tests", r"^running|test lives|masked_as_its_vmm|dead_vmm_is_waited|carried_out_is_known|^test result", "tools/build test"),
 }
-DRAWN = {"chart-kills": kills, "chart-stages": stages, "chart-real": crowd, "chart-cost": cost, "architecture": architecture, "boundary": boundary, "takeover": takeover,
+DRAWN = {"chart-kills": kills, "chart-stages": stages, "chart-real": crowd, "chart-cost": cost, "architecture": architecture, "boundary": boundary, "takeover": takeover, "lost": lost,
          "banner": lambda: banner(1600, 640), "social": lambda: banner(1280, 640)}
 
 

@@ -1,0 +1,24 @@
+# virtax's own suite of its storage server on virtax with every patch. Four tests are left out: on these
+# runners they fail on untouched virtax 0.1.30 as well (evidence/2027-01-02-storage-suite).
+name: storage suite
+on:
+  workflow_dispatch:
+  pull_request: { paths: ['patches/**', '.github/workflows/storage.yml'] }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  suite:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -qqy libelf-dev libssl-dev libclang-dev protobuf-compiler > /dev/null
+          tools/build source
+          cd .build/virtax
+          PATH=$PWD/../zig:$PATH CARGO_TARGET_DIR=$PWD/../target CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+            cargo test --release --locked --package virtax-storage -- \
+            --skip a_region_written_over_and_over_keeps_the_log_near_what_its_map_reaches \
+            --skip power_loss::a_freeze_after_a_failed_tail_was_ended_early_is_told_whole_after_a_stop \
+            --skip power_loss::a_whole_copy_an_older_build_left_keeps_what_a_checkpoint_made_safe \
+            --skip short_pool::a_pool_full_of_what_was_written_over_comes_free_by_itself

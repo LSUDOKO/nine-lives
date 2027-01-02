@@ -9,6 +9,7 @@ What it is, what it showed and what it does not do: [docs/lost-server.md](../../
 | [`asker.py`](asker.py) | The client: one TCP connection, never opened again. Each answer must be the next number |
 | [`lost-server`](lost-server) | One turn per word: has the other server stand by, starts the client, loses a server, waits until it is back, and checks all of it |
 | [`verify.py`](verify.py) | In the machine, after the lost server is back: reads file and database from the disk with the page cache dropped |
+| [`released.py`](released.py) | The same with the files of a release and three workers: a machine with 4 processors and 4 GiB and one with PostgreSQL 17 lose their server together, again and again, and only `ninelives guard` sees to the next one. It also measures what standing by costs |
 | [`summary.py`](summary.py) | The tables of the page, from the lines that `lost-server` wrote |
 
 ## What it needs
