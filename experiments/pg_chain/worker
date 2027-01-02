@@ -12,6 +12,10 @@ for attempt in {1..100}; do
     sleep 0.1
 done
 export NINE_LAB_WORKER="${root##*/}"
+# For quiet.py: one worker holds a silent machine as often as one that speaks.
+if test -f "$bin/arms" && test "$NINE_LAB_WORKER" = pg2; then
+    export VIRTAX_STANDBY_QUIET_MS=0
+fi
 # Alternate primary modes, reversing the order on even trials.
 if test -f "$bin/trial"; then
     trial=$(cat "$bin/trial")

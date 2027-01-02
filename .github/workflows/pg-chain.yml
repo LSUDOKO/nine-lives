@@ -127,6 +127,35 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v6
         with: {name: 'guarded-${{ matrix.size }}-${{ matrix.trial }}', path: guarded.json}
+  cost:
+    # What it costs that another server stands by: nobody, every 40 ms, and as the release does it.
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with: {name: twin, path: out}
+      - run: |
+          touch out/arms && chmod +x out/*
+          bash experiments/pg_chain/setup
+      - run: |
+          . ~/virtax/env
+          lab() { sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" "$@"; }
+          lab IMAGE=python:3.13-alpine experiments/pg_chain/nodes
+          lab timeout 10m python3 -u -m experiments.pg_chain.quiet ${{ matrix.trial }}
+      - if: always()
+        run: |
+          . ~/virtax/env
+          vx machine list || true
+          for i in {1..3}; do sudo journalctl -u pg-lab-pg$i -n 30 --no-pager -o cat; done
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: {name: 'quiet-${{ matrix.trial }}', path: quiet.json}
   compare:
     needs: chain
     if: inputs.profile != 'corrupt'
