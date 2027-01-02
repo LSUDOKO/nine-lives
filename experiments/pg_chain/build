@@ -29,8 +29,10 @@ cd twin
 # Distinct physical hosts have separate virtax_host memory name registries.
 # On the shared test kernel each worker needs its own name for the same VM.
 git apply ../experiments/pg_chain/netns.patch
+git apply ../experiments/pg_chain/standby-lz4.patch
 (cd worker/images && go mod download)
 cargo build --release --locked -p virtax-worker -p virtax-vmm
+cargo test --release --locked -p virtax-worker --bin virtax-worker standby_codec
 for bin in virtax-worker virtax-vmm; do
   install -m755 "$CARGO_TARGET_DIR/release/$bin" ../out/
 done
