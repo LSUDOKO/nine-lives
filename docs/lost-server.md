@@ -56,6 +56,7 @@ Steps 1, 5 and 6 are virtax's own move, cluster log and restore. What is new is 
 On each server that is to run or hold such machines, with the files of the release:
 
 ```sh
+chmod +x virtax-worker
 sudo ./ninelives standby virtax-worker    # running machines go on, both services start again
 ```
 

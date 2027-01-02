@@ -72,7 +72,7 @@ def make(worker):
                "--block", f"data={data}:/data", "--wait", "--", "sleep", "infinity")
     password = secrets.token_hex(24)
     inside(sql, f"""mkdir -p /run/postgresql /data/db; chown postgres /run/postgresql /data/db
-su postgres -s /bin/sh -ec 'umask 077; echo {password} > /tmp/pw
+su -s /bin/sh postgres -c 'set -e; umask 077; echo {password} > /tmp/pw
 initdb -D /data/db --data-checksums --auth-local=trust --auth-host=scram-sha-256 --pwfile=/tmp/pw > /dev/null
 echo "host all all all scram-sha-256" >> /data/db/pg_hba.conf
 pg_ctl -D /data/db -l /tmp/log -o "-c listen_addresses=* -c shared_buffers=64MB" start -w > /dev/null'""")
@@ -215,7 +215,7 @@ def lose(kinds):
             assert all(line == f"{n}|{pid}|{port}|{token}" for n, line in enumerate(lines, 1)), "a receipt is missing or a session changed"
             report["receipts"].append([w, len(lines), int(pid), int(port), token])
     # Started anew, so that what is counted was on the disk.
-    inside(ids[1], "su postgres -s /bin/sh -ec 'pg_ctl -D /data/db -l /tmp/log -m immediate restart -w > /dev/null'")
+    inside(ids[1], "su -s /bin/sh postgres -c 'set -e; pg_ctl -D /data/db -l /tmp/log -m immediate restart -w > /dev/null'")
     report["ledger"] = json.loads(query(traffic.LEDGER))
     report["total"] = int(query("SELECT count(*) FROM traffic"))
     checks = {
