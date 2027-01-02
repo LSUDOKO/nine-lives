@@ -8,7 +8,7 @@
 
 ## What was shown
 
-One machine lost its server, or the server that stood by for it, 17 times in a row: **17 of 17 survived**. In all 127,677 answers in order, none wrong, and 127,677 of 127,677 lines on the disk at the end.
+One machine went through 17 turns in a row, and **17 of 17 were survived**: its server was reset, panicked or cut off 11 times, the server that stood by was reset twice, and virtax's own processes were killed 4 times with the server still up. In all 127,677 answers in order, none wrong, and 127,677 of 127,677 lines on the disk at the end.
 
 | What happens to the server | Survived | The machine is then on | The client waited, at most |
 | --- | ---: | --- | ---: |
@@ -32,7 +32,7 @@ A turn counts only if all of this holds:
 
 **And one that never came back.** At last the server under the machine was terminated through the EC2 API, with its operating system given no time to shut down, 92 s into a client's run through virtax's ingress. The client waited 4.0 s, and went on over the same connection: 51,000 answers in order, none wrong. All 80,059 lines since the machine's start were right on the disk, as the other server reads it. [What the client saw](../evidence/2027-01-02-lost-server/terminated.json).
 
-**The control.** The same reset under a machine that nobody stood by for: the client's connection was reset, and the machine started cold, with its count at 0, once its server was back. [Its data](../evidence/2027-01-02-lost-server/plain.json).
+**The control.** The same reset under a machine that nobody stood by for: the client's connection was reset, and the machine started cold once its server was back. [Its data](../evidence/2027-01-02-lost-server/plain.json).
 
 The connection also held for a client on a laptop over the open internet, in a reset and in a panic. That laptop's own line was too poor for its times to mean anything. [All of the runs, and which do not count](../evidence/2027-01-02-lost-server).
 
