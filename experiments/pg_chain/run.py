@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from experiments.continuity import DATA, guest, postgres, require
+from experiments.pg_chain import traffic
 from prove.lab import address, holders, made, vx
 
 CLIENTS, LOSSES = 16, 3
@@ -165,7 +166,7 @@ SQL""",
     return machine, observer, cmd
 
 
-def run(r, cloud=None):
+def run(r, cloud=None, loaded=False):
     disk = None
     if cloud:
         r["instances"] = cloud.inventory()
@@ -197,6 +198,11 @@ def run(r, cloud=None):
         ]
 
     print("client probe", query("select version()"), flush=True)
+    load = None
+    if loaded:
+        r["load_writers"] = traffic.WRITERS
+        query(traffic.SCHEMA)
+        load = traffic.start(observer, cmd)
     proc = subprocess.Popen(
         ["vx", "machine", "exec", observer, "--", "sh", "-ec", script(cmd)]
     )
@@ -222,6 +228,8 @@ def run(r, cloud=None):
                 return f"{new} has the machine as it was at its last hold" in log
 
             wait_for(ready, "no confirmed standby", 90)
+            if loaded:
+                traffic.progress(observer, event)
             event["sessions"] = json.loads(
                 query(
                     "SELECT json_agg(pid ORDER BY pid) FROM pg_stat_activity WHERE state='idle in transaction'"
@@ -255,8 +263,17 @@ def run(r, cloud=None):
                 event["removed"] = True
             else:
                 event["active"] = sorted(members(new) & holders())
+            if loaded:
+
+                def moving(event=event):
+                    event["after"] = traffic.counts(observer)
+                    return all(b > a for a, b in zip(event["armed"], event["after"]))
+
+                wait_for(moving, "traffic stalled")
             print("survived", event, flush=True)
         require(proc.wait(timeout=30) == 0, "clients failed")
+        if loaded:
+            traffic.finish(observer, load, r)
         r["removed"] = [
             cloud.terminated(t["old"], r["instances"]) if cloud else lost(t["old"])
             for t in r["turns"]
@@ -265,6 +282,9 @@ def run(r, cloud=None):
             machine,
             f"pg_amcheck --install-missing --all --heapallindexed; pg_ctl -D {DATA} -m fast -w stop; pg_checksums --check -D {DATA}; pg_ctl -D {DATA} -l /tmp/log -o '-c listen_addresses=* -c shared_buffers=32MB' start -w",
         )
+        if loaded:
+            r["ledger"] = json.loads(query(traffic.LEDGER))
+            r["total"] = int(query("SELECT count(*) FROM traffic"))
         r["clean"] = True
         r["payments"] = json.loads(
             query(
@@ -277,6 +297,9 @@ def run(r, cloud=None):
             )
         )
     finally:
+        if load and load.poll() is None:
+            load.kill()
+            load.wait()
         if proc.poll() is None:
             proc.kill()
             proc.wait()
@@ -293,6 +316,9 @@ if __name__ == "__main__":
         action="store_true",
         help="use existing pg1..pg5 and wait for independent failure injection",
     )
+    parser.add_argument(
+        "--loaded", action="store_true", help="add 16 continuous SQL writers"
+    )
     args = parser.parse_args()
     cloud = None
     if args.observe_ec2:
@@ -303,7 +329,7 @@ if __name__ == "__main__":
         "environment": "ec2" if cloud else "namespaces",
     }
     try:
-        run(result, cloud)
+        run(result, cloud, args.loaded)
         audit(result)
         result["passed"] = True
     finally:

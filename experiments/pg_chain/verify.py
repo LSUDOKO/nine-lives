@@ -1,6 +1,7 @@
 """Independent checks of the psql transcript, ledger and worker identities."""
 
 from experiments.continuity import require
+from experiments.pg_chain import traffic
 
 
 def audit(r):
@@ -94,3 +95,6 @@ def audit(r):
         and all(xids[w, n] == x for w, n, _, x in r["payments"] if n > 0),
         "bad ledger",
     )
+    if "load_writers" in r or "receipts" in r or any("armed" in t for t in r["turns"]):
+        require(r["load_writers"] == traffic.WRITERS, "wrong load")
+        traffic.check(r)
