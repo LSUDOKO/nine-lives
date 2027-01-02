@@ -7,33 +7,40 @@ Subject: [PATCH] worker: a machine that has nothing to send is held less
 Another worker stands by with it. What it sends waits for a round, and the
 rounds went by a clock, every 40 ms. Its vmm now says at once when it has given
 a net something to send. The next round begins then, once the machine ran for
-as long as it was last held still, and no later than 240 ms after the last.
+three times as long as it was last held still: it has work of its own to do. A
+machine with long rounds is held no more often than by the clock, and a silent
+one every 240 ms.
 What is asked of a machine in such a hold waits for its end, and is no longer
 refused.
+
+Each round carries the connections of the machine too. That is said in the log
+only where it changed something, and a round that comes late is said as well.
 ---
- worker/bin/src/work/stand_by.rs       | 52 ++++++++++++++++++++++++---
- worker/bin/src/work/tests.rs          |  7 ++++
- worker/vmm/proto/virtax/vmm/vmm.proto | 12 +++++++
- worker/vmm/src/orders.rs              | 15 ++++++++
- worker/vmm/src/vm/virtio/net.rs       | 50 ++++++++++++++++++++++++--
- 5 files changed, 130 insertions(+), 6 deletions(-)
+ worker/bin/src/work/stand_by.rs       | 68 +++++++++++++++++++++++++--
+ worker/bin/src/work/tests.rs          |  7 +++
+ worker/network/src/network.rs         | 20 ++++----
+ worker/vmm/proto/virtax/vmm/vmm.proto | 12 +++++
+ worker/vmm/src/orders.rs              | 15 ++++++
+ worker/vmm/src/vm/virtio/net.rs       | 50 +++++++++++++++++++-
+ 6 files changed, 157 insertions(+), 15 deletions(-)
 
 diff --git a/worker/bin/src/work/stand_by.rs b/worker/bin/src/work/stand_by.rs
-index 85dad84d..ef7f0508 100644
+index 85dad84d..0479b34b 100644
 --- a/worker/bin/src/work/stand_by.rs
 +++ b/worker/bin/src/work/stand_by.rs
-@@ -10,7 +10,9 @@
+@@ -10,7 +10,10 @@
  //! the round. Only then does the machine run on, and only then does its vmm
  //! give its host what it was given to send until that hold. So nothing the
  //! world outside has seen of the machine is unknown to the worker that has it
 -//! next.
 +//! next. While the machine has nothing to send nobody waits for that, and it
 +//! is held only [`QUIET`] so often. Its vmm says at once when it has, and the
-+//! next round begins then, once the machine ran as long as it was last held.
++//! next round begins then, once the machine ran [`RUNS`] times as long as it was
++//! last held.
  //!
  //! Which of the two has the machine is the cluster's to say, never a clock's.
  //! The one that stands by, told nothing for [`LOST`], asks for the switch the
-@@ -39,8 +41,17 @@ use crate::names::*;
+@@ -39,19 +42,39 @@ use crate::names::*;
  use crate::proto as wire;
  use crate::state::{LiveLeft, Machine, Released, Switch};
  
@@ -47,12 +54,22 @@ index 85dad84d..ef7f0508 100644
 +/// A round held for longer than this is neither put off nor brought forward:
 +/// a machine that writes so much memory would only have more to send at once.
 +const LIGHT: Duration = Duration::from_millis(40);
++/// How many times as long as it was held still a machine runs, at least,
++/// before it is held again: what it sends should not wait, and it has work.
++const RUNS: u32 = 3;
 +/// Set to 0 on a worker, it holds every machine each [`EVERY`], as by a clock.
 +const QUIET_MS: &str = "VIRTAX_STANDBY_QUIET_MS";
  /// How long the machine is held still for a round that is not answered,
  /// before its move is asked to be called off.
  const UNANSWERED: Duration = Duration::from_secs(2);
-@@ -52,6 +63,11 @@ const LOOKS: Duration = Duration::from_millis(100);
+ /// How long the worker that stands by is told nothing before it takes the
+ /// machine for lost.
+ const LOST: Duration = Duration::from_secs(3);
++/// A round that ends this long after the one before is said to be late: the
++/// worker that stands by was a second from taking this one for lost.
++const LATE: Duration = Duration::from_secs(2);
+ /// How often it looks.
+ const LOOKS: Duration = Duration::from_millis(100);
  /// How long a switch it asks for may take to be proposed.
  const TAKING_OVER: Duration = Duration::from_secs(5);
  
@@ -64,7 +81,28 @@ index 85dad84d..ef7f0508 100644
  /// A machine this worker stands by with: nothing until its first round, and
  /// nothing again once one could not be laid whole.
  pub(super) type Standing = Arc<tokio::sync::Mutex<Option<Stood>>>;
-@@ -181,12 +197,38 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+@@ -167,6 +190,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+         let mut had = BTreeMap::new();
+         let mut number = 0;
+         let mut told = Told::default();
++        let mut before = Instant::now();
+         let why = loop {
+             if let Some(why) = self.no_longer_stood_by(id, to) {
+                 break anyhow!(why);
+@@ -174,19 +198,51 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+             number += 1;
+             let began = Instant::now();
+             let round = self.stand_round(id, wanted, to, number, &regions, &reader, &mut left, &had);
+-            match round.await {
++            let round = round.await;
++            if before.elapsed() > LATE {
++                tracing::warn!(%id, %to, number, since_ms = before.elapsed().as_millis(), round_ms = began.elapsed().as_millis(), "a round of a machine that is stood by for came late");
++            }
++            before = Instant::now();
++            match round {
+                 Ok((disks, bytes)) => {
+                     had = disks;
+                     told.round(id, to, number, began.elapsed(), bytes);
                  }
                  Err(error) => break error,
              }
@@ -75,9 +113,10 @@ index 85dad84d..ef7f0508 100644
 +                tokio::time::sleep(left_of_it).await;
 +                continue;
 +            }
-+            // It runs for at least as long as it was held. From then on what
-+            // it sends waits for no clock: the next round begins with it.
-+            tokio::time::sleep(held.min(left_of_it)).await;
++            // It is held for a quarter of the time at most, and no more often
++            // than by the clock where a round is long. From then on what it
++            // sends waits for no clock: the next round begins with it.
++            tokio::time::sleep((RUNS * held).min(left_of_it)).await;
 +            let within = quiet.saturating_sub(began.elapsed());
 +            if !self.until_it_speaks(within).await {
 +                tokio::time::sleep(EVERY.saturating_sub(began.elapsed())).await;
@@ -104,7 +143,7 @@ index 85dad84d..ef7f0508 100644
      /// Why no worker is to stand by with the machine any more, once there is
      /// a reason.
      fn no_longer_stood_by(&self, id: &MachineId, to: &NodeName) -> Option<String> {
-@@ -226,7 +268,9 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+@@ -226,7 +282,9 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
          running
              .orders
              .pause(vmm::PauseRequest {
@@ -133,6 +172,37 @@ index bd2d6899..d9f7bafe 100644
      async fn throttle(
          &self,
          request: Request<vmm::ThrottleRequest>,
+diff --git a/worker/network/src/network.rs b/worker/network/src/network.rs
+index df464043..7acf68ef 100644
+--- a/worker/network/src/network.rs
++++ b/worker/network/src/network.rs
+@@ -2502,14 +2502,18 @@ impl Network {
+                 source,
+             })?;
+         }
+-        info!(
+-            public = connections.public.len(),
+-            outside = connections.outside.len(),
+-            refused,
+-            added = carried.added.len(),
+-            left_behind = left_behind.as_secs(),
+-            "connections carried"
+-        );
++        // Said only where it changed something: a machine that another worker
++        // stands by with has its connections carried with every round.
++        if refused > 0 || !carried.added.is_empty() {
++            info!(
++                public = connections.public.len(),
++                outside = connections.outside.len(),
++                refused,
++                added = carried.added.len(),
++                left_behind = left_behind.as_secs(),
++                "connections carried"
++            );
++        }
+         Ok(carried)
+     }
+ 
 diff --git a/worker/vmm/proto/virtax/vmm/vmm.proto b/worker/vmm/proto/virtax/vmm/vmm.proto
 index 220dda4b..25b73bf3 100644
 --- a/worker/vmm/proto/virtax/vmm/vmm.proto
@@ -265,6 +335,3 @@ index bfa088be..2128b38e 100644
      struct Fake(usize);
  
      impl Placed for Fake {
--- 
-2.56.1
-

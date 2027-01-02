@@ -5,6 +5,7 @@ On a server that runs virtax 0.1.30 already:
 ```
 git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
 curl -fsSLO https://github.com/LSUDOKO/nine-lives/releases/latest/download/virtax-vmm
+chmod +x virtax-vmm
 sudo ./ninelives install virtax-vmm
 ```
 
