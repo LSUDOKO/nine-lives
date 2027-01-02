@@ -1,0 +1,279 @@
+From 5c7e2afdcd35f0033ada02ef6e0b386b73aaa9cd Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 14:23:47 +0530
+Subject: [PATCH 14/20] storage: a mark that a worker standing by takes a lost
+ worker's disk over at
+
+---
+ worker/storage/src/engine/engine.rs     | 43 ++++++++++++
+ worker/storage/src/engine/layer.rs      | 37 ++++++++++-
+ worker/storage/tests/engine.rs          |  3 +
+ worker/storage/tests/engine/follow.rs   |  6 +-
+ worker/storage/tests/engine/stood_by.rs | 87 +++++++++++++++++++++++++
+ 5 files changed, 172 insertions(+), 4 deletions(-)
+ create mode 100644 worker/storage/tests/engine/stood_by.rs
+
+diff --git a/worker/storage/src/engine/engine.rs b/worker/storage/src/engine/engine.rs
+index 96be9278..8b8ea6e3 100644
+--- a/worker/storage/src/engine/engine.rs
++++ b/worker/storage/src/engine/engine.rs
+@@ -4705,6 +4705,49 @@ impl Engine {
+         )
+     }
+ 
++    /// Where the live layer of `volume` ends now, for a worker that stands by
++    /// to take it over from there if this one is lost: nothing of it is let
++    /// go, and the guest writes on. The machine must be still, and its queues
++    /// stopped, for this to be where its memory says its disk is.
++    pub fn marked(&self, volume: &VolumeName) -> Result<Tail, EngineError> {
++        let live = self.live_of(volume)?;
++        let (end, seq) = live.marked();
++        Ok(Tail {
++            live: live.name.clone(),
++            end,
++            seq,
++            newest: None,
++        })
++    }
++
++    /// Waits at most `within` for the pool to have `volume`'s live layer
++    /// through a mark.
++    pub fn marked_in_pool(
++        &self,
++        volume: &VolumeName,
++        tail: &Tail,
++        within: Duration,
++    ) -> Result<bool, EngineError> {
++        let live = self.live_of(volume)?;
++        Ok(live.name == tail.live && live.wait_pushed(tail.end, within))
++    }
++
++    /// The worker that stands by has the machine as it was at `tail`; with
++    /// `None`, none stands by any more.
++    pub fn stood_by_to(&self, volume: &VolumeName, tail: Option<&Tail>) -> Result<(), EngineError> {
++        self.live_of(volume)?.stood_by_to(tail.map(|tail| tail.end));
++        Ok(())
++    }
++
++    fn live_of(&self, volume: &VolumeName) -> Result<Arc<Layer>, EngineError> {
++        self.disk(volume)
++            .ok_or_else(|| EngineError::NotWarm(volume.clone()))?
++            .chain()
++            .live
++            .clone()
++            .ok_or_else(|| EngineError::NoLiveLayer(volume.clone()))
++    }
++
+     /// Every layer marked past its log's end, so that only a layer dropped
+     /// since settles: for tests of what a dropped layer does to a stop.
+     #[cfg(feature = "testing")]
+diff --git a/worker/storage/src/engine/layer.rs b/worker/storage/src/engine/layer.rs
+index d4723fa5..e3a4b5f0 100644
+--- a/worker/storage/src/engine/layer.rs
++++ b/worker/storage/src/engine/layer.rs
+@@ -222,6 +222,11 @@ pub struct Layer {
+     lost: std::sync::OnceLock<String>,
+     /// Whether the checkpoints held back by a failed part were said, once.
+     checkpoints_held_said: std::sync::atomic::AtomicBool,
++    /// How far of the log a worker that stands by has a machine for (see
++    /// [`Layer::marked`]): no checkpoint past it is written, so that what
++    /// that worker takes over can always be read up to there, and never
++    /// from past it. `u64::MAX` while none stands by.
++    stood_by: std::sync::atomic::AtomicU64,
+     /// Whether this layer's record of the layer it follows (see
+     /// [`follows`]) is still to be made safe: done before its push writes
+     /// anything to the pool.
+@@ -824,6 +829,7 @@ impl Layer {
+             short_of_frozen: std::sync::atomic::AtomicBool::new(false),
+             lost: std::sync::OnceLock::new(),
+             checkpoints_held_said: std::sync::atomic::AtomicBool::new(false),
++            stood_by: std::sync::atomic::AtomicU64::new(u64::MAX),
+             follows_unsafe: std::sync::atomic::AtomicBool::new(false),
+             follows_making: Mutex::new(()),
+             recording: Mutex::new(()),
+@@ -3030,6 +3036,30 @@ impl Layer {
+         (log.pushed, log.end)
+     }
+ 
++    /// Where the log ends now, and the sequence of its next batch: what a
++    /// worker that stands by takes the layer over at, should this one be
++    /// lost. From the first mark on, no checkpoint goes past the last mark
++    /// that worker is known to have ([`Layer::stood_by_to`]).
++    pub fn marked(&self) -> (u64, u64) {
++        let log = self.log();
++        let _ = self.stood_by.compare_exchange(
++            u64::MAX,
++            log.end,
++            std::sync::atomic::Ordering::AcqRel,
++            std::sync::atomic::Ordering::Acquire,
++        );
++        (log.end, log.seq)
++    }
++
++    /// The worker that stands by has the machine as it was at `end`, or with
++    /// `None` none stands by any more.
++    pub fn stood_by_to(&self, end: Option<u64>) {
++        self.stood_by.store(
++            end.unwrap_or(u64::MAX),
++            std::sync::atomic::Ordering::Release,
++        );
++    }
++
+     /// The sequence of the next batch of the log.
+     pub fn next_seq(&self) -> u64 {
+         self.log().seq
+@@ -3759,7 +3789,12 @@ pub(super) fn checkpoint_turn(shared: &Arc<Shared>, layer: &Arc<Layer>, pushed:
+         let soon = soon(shared, &held);
+         held.held_back = soon && held.pending.is_some();
+         match &held.pending {
+-            Some(snapshot) if snapshot.safe <= pushed && !soon => {
++            Some(snapshot)
++                if snapshot.safe <= pushed
++                    && snapshot.safe
++                        <= layer.stood_by.load(std::sync::atomic::Ordering::Acquire)
++                    && !soon =>
++            {
+                 held.begun = Some(Instant::now());
+                 #[cfg(feature = "testing")]
+                 {
+diff --git a/worker/storage/tests/engine.rs b/worker/storage/tests/engine.rs
+index 90353ea2..befcb249 100644
+--- a/worker/storage/tests/engine.rs
++++ b/worker/storage/tests/engine.rs
+@@ -5323,6 +5323,9 @@ mod pin;
+ #[path = "engine/follow.rs"]
+ mod follow;
+ 
++#[path = "engine/stood_by.rs"]
++mod stood_by;
++
+ #[path = "engine/zonal_store.rs"]
+ mod zonal_store;
+ 
+diff --git a/worker/storage/tests/engine/follow.rs b/worker/storage/tests/engine/follow.rs
+index c83ad5f7..984b50da 100644
+--- a/worker/storage/tests/engine/follow.rs
++++ b/worker/storage/tests/engine/follow.rs
+@@ -6,7 +6,7 @@ const SIZE: u64 = 32 * MIB;
+ /// The cluster's change at a switch, as far as the storage servers see it:
+ /// the volume open on `to`, and the places `from` held for its live layer
+ /// held by `to`.
+-fn switched(place: &Place, live: &str, from: &str, to: &str) {
++pub(super) fn switched(place: &Place, live: &str, from: &str, to: &str) {
+     let mut state = place.record.state.lock().expect("record");
+     let layer = AnyLayer::Disk(LayerName::from(live));
+     for segment in &mut state.segments {
+@@ -23,7 +23,7 @@ fn switched(place: &Place, live: &str, from: &str, to: &str) {
+ }
+ 
+ /// How far `layer` is in the pool, as its writer last told.
+-fn pushed(place: &Place, layer: &str) -> u64 {
++pub(super) fn pushed(place: &Place, layer: &str) -> u64 {
+     place
+         .record
+         .told()
+@@ -40,7 +40,7 @@ fn pushed(place: &Place, layer: &str) -> u64 {
+         .unwrap_or(0)
+ }
+ 
+-fn held_by(place: &Place, node: &str, live: &str) -> Vec<(PoolName, u64)> {
++pub(super) fn held_by(place: &Place, node: &str, live: &str) -> Vec<(PoolName, u64)> {
+     let state = place.record.state.lock().expect("record");
+     let layer = AnyLayer::Disk(LayerName::from(live));
+     let mut held: Vec<(PoolName, u64)> = state
+diff --git a/worker/storage/tests/engine/stood_by.rs b/worker/storage/tests/engine/stood_by.rs
+new file mode 100644
+index 00000000..d1f7c837
+--- /dev/null
++++ b/worker/storage/tests/engine/stood_by.rs
+@@ -0,0 +1,87 @@
++use super::follow::{held_by, pushed, switched};
++use super::*;
++
++const SIZE: u64 = 32 * MIB;
++
++/// A worker is lost in the middle of what its guest writes, with nothing let
++/// go: the one that stood by has the disk as it was at the last mark it was
++/// sent, and nothing of what came after, also where the lost worker was only
++/// cut off and writes on.
++#[test]
++fn a_lost_workers_disk_is_taken_over_at_the_last_mark_and_never_past_it() {
++    for (seed, rounds, goes_on) in [(1u64, 1u64, false), (2, 7, false), (3, 7, true), (4, 30, true)]
++    {
++        let place = Place::small();
++        let volume = VolumeName::from("v");
++        place
++            .record
++            .put("v", SIZE, &[], Some("v-0"), Some("worker-0"));
++        let mut model = Model::new(SIZE);
++        let source = place.worker("worker-0");
++        let disk = source.warm(&volume).expect("warm");
++        let destination = place.worker("worker-1");
++        destination.follow(&volume, None).expect("a follow");
++        let mut last = None;
++        for round in 0..rounds {
++            scribble(&mut model, &disk, seed * 1000 + round, 60);
++            overwrite(&mut model, &disk, 3, 2 * MIB);
++            let tail = source.marked(&volume).expect("a mark");
++            // The guest writes on while the round is on its way.
++            let at_mark = model.bytes.clone();
++            scribble(&mut model, &disk, seed * 2000 + round, 20);
++            assert!(
++                source
++                    .marked_in_pool(&volume, &tail, Duration::from_secs(30))
++                    .expect("live"),
++                "the round's log reached the pool"
++            );
++            let followed = destination
++                .follow(&volume, Some(tail.end))
++                .expect("a follow on");
++            assert!(followed.at <= tail.end, "{followed:?} {tail:?}");
++            source.stood_by_to(&volume, Some(&tail)).expect("live");
++            last = Some((tail, at_mark));
++        }
++        let (tail, at_mark) = last.expect("a round");
++        // What no round carries: lost with the worker, all of it in the pool.
++        scribble(&mut model, &disk, seed * 3000, 200);
++        overwrite(&mut model, &disk, 30, 2 * MIB);
++        if goes_on {
++            settle(&source);
++            assert!(pushed(&place, "v-0") > tail.end);
++        }
++        assert!(stats(&source, "v-0").checkpoint <= tail.end + 4096);
++        if !goes_on {
++            let _ = source.stop();
++        }
++        switched(&place, "v-0", "worker-0", "worker-1");
++        let taken = destination
++            .take_over(&volume, &tail, false)
++            .expect("a take over from a worker that is lost");
++        destination
++            .freeze(&volume, LayerName::from("v-1"))
++            .expect("the lost worker's layer is closed at the mark");
++        place
++            .record
++            .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-1"));
++        let mut model_there = Model::new(SIZE);
++        model_there.bytes = at_mark;
++        model_there.check(&taken);
++        for round in 0..4 {
++            scribble(&mut model_there, &taken, seed * 4000 + round, 100);
++            if goes_on {
++                scribble(&mut model, &disk, seed * 5000 + round, 100);
++                overwrite(&mut model, &disk, 4, 2 * MIB);
++            }
++        }
++        settle(&destination);
++        model_there.check(&taken);
++        assert!(!held_by(&place, "worker-1", "v-1").is_empty());
++        let _ = destination.stop();
++        place
++            .record
++            .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-2"));
++        let third = place.worker("worker-2");
++        model_there.check(&third.warm(&volume).expect("warm on a third worker"));
++    }
++}
+-- 
+2.56.1
+

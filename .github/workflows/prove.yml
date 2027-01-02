@@ -42,6 +42,49 @@ jobs:
           tools/build test
       - uses: actions/upload-artifact@v4
         with: { name: virtax-vmm, path: out/virtax-vmm*, retention-days: 30 }
+  worker:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: worker-${{ hashFiles('tools/release', 'tools/build', 'patches/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build/target
+            .build/zig
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: build-worker-${{ hashFiles('tools/release') }}-${{ hashFiles('patches/**') }}
+          restore-keys: |
+            build-worker-${{ hashFiles('tools/release') }}-
+            build-
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v6
+        with: { go-version: '1.27.5', cache: false }
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qqy erofs-utils libelf-dev libssl-dev libclang-dev protobuf-compiler > /dev/null
+          tools/build worker
+      - uses: actions/upload-artifact@v4
+        with: { name: virtax-worker, path: out/virtax-worker, retention-days: 30 }
+  standby:
+    needs: [build, worker]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'virtax-*', path: out, merge-multiple: true }
+      - run: chmod +x out/virtax-vmm out/virtax-worker && tools/one-server && prove/standby
+      - if: failure()
+        run: sudo journalctl -b --no-pager -u 'virtax*' | tail -150
   kills:
     needs: build
     runs-on: ubuntu-26.04

@@ -1,0 +1,32 @@
+From 6309c8512b63bdde52ae1f585210306b28baf9b0 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 20:38:36 +0530
+Subject: [PATCH 20/20] worker: its help says which release of virtax it is for
+
+---
+ worker/bin/src/main.rs | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/worker/bin/src/main.rs b/worker/bin/src/main.rs
+index 0c17f6ca..1664f7d3 100644
+--- a/worker/bin/src/main.rs
++++ b/worker/bin/src/main.rs
+@@ -71,8 +71,15 @@ const UNANSWERED: &str = "/var/lib/virtax/worker/unanswered.nft";
+ const TAPS: &str = "vx";
+ const MIB: u64 = 1 << 20;
+ 
++/// The release of virtax that this worker is built from.
++const OF: &str = match option_env!("VIRTAX_RELEASE") {
++    Some(release) => release,
++    None => "an unnamed release",
++};
++
+ #[derive(Parser)]
+ #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
++#[command(after_help = format!("Nine Lives, for virtax {OF}."))]
+ struct Flags {
+     #[command(subcommand)]
+     started: Option<Started>,
+-- 
+2.56.1
+

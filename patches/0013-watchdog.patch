@@ -1,5 +1,5 @@
 From 47e4008bfafd2a170f36ba4a7645544db24b1610 Mon Sep 17 00:00:00 2001
-From: ARPIT SINGH <adoranto737@gmail.com>
+From: ARPIT SINGH <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sat, 2 Jan 2027 12:11:44 +0000
 Subject: [PATCH] Detect stalled owners and device work from the keeper using
  pidfds

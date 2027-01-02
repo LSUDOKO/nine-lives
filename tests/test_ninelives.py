@@ -202,14 +202,43 @@ esac
         """This server is installed with a release of virtax, whose installer puts its own monitor in place."""
         folder = tool.RUN
         tool.MONITOR, tool.OWN, tool.RECORD = folder / "virtax-vmm", folder / "virtax-vmm.virtax", folder / "record"
+        tool.WORKER = folder / "virtax-worker"
         tool.MONITOR.write_text(f"virtax {release}")
-        tool.RECORD.write_text(f"{release}\n{tool.digest(tool.MONITOR)} {tool.MONITOR}\n")
+        tool.WORKER.write_text(f"worker {release}")
+        tool.RECORD.write_text(f"{release}\n{tool.digest(tool.MONITOR)} {tool.MONITOR}\n{tool.digest(tool.WORKER)} {tool.WORKER}\n")
 
     def build(self, release):
         path = tool.RUN / f"build-{release}"
         path.write_text(f"#!/bin/sh\necho '--orders'\necho 'Nine Lives, for virtax {release}.'\n")
         path.chmod(0o755)
         return path
+
+    def worker(self, release):
+        path = tool.RUN / f"worker-{release}"
+        path.write_text(f"#!/bin/sh\necho '--vmms'\necho 'Nine Lives, for virtax {release}.'\n")
+        path.chmod(0o755)
+        return path
+
+    def test_a_worker_that_stands_by_is_put_in_place_and_undone_with_the_monitor(self):
+        self.server("0.1.30")
+        with patch.object(tool, "restart") as restart, patch.object(tool, "let_go"), patch("builtins.print"):
+            tool.install(self.build("0.1.30"))
+            tool.main(["standby", str(self.worker("0.1.30"))])
+            self.assertIn("Nine Lives", tool.WORKER.read_text())
+            tool.undo()
+            self.assertEqual(restart.call_count, 2)
+        self.assertEqual(tool.WORKER.read_text(), "worker 0.1.30")
+        self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.30")
+        self.assertFalse(tool.own_worker().exists() or tool.OWN.exists())
+
+    def test_a_worker_for_another_release_or_a_monitor_is_not_taken_for_one(self):
+        self.server("0.1.30")
+        with patch.object(tool, "restart") as restart:
+            for file, why in ((self.worker("0.1.23"), "0.1.23.*0.1.30"), (self.build("0.1.30"), "not a virtax-worker")):
+                with self.assertRaisesRegex(tool.Refused, why):
+                    tool.standby(file)
+            restart.assert_not_called()
+        self.assertEqual(tool.WORKER.read_text(), "worker 0.1.30")
 
     def test_undo_puts_back_the_monitor_of_the_release_that_runs(self):
         self.server("0.1.23")
