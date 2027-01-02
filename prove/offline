@@ -88,8 +88,11 @@ def main():
         checks(read(name))
         print(f"{name}: recorded checks passed")
     recent = ROOT.parent / "2026-12-29-transfers"
-    amount = transfers(json.loads((recent / "transactions.json").read_text()))
+    amount = transfers(json.loads((recent / "transactions.json").read_text()), legacy=True)
     print(f"SQLite: 5 commits, 1 rollback, {amount} units transferred across two guests")
+    retries = ROOT.parent / "2027-01-01-retry" / "transactions.json"
+    require(transfers(json.loads(retries.read_text())) == 901, "incorrect retry total")
+    print("SQLite retries: four handoffs reconciled, 901 cents total")
     for name in ("first-touch", "first-touch-repeat"):
         delta = sweeps(json.loads((recent / (name + ".json")).read_text()))
         print(f"{name}: 20 pairs, median first sweep difference {delta:+.2f} ms")

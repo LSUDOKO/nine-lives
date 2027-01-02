@@ -26,7 +26,7 @@ def budget(events, limit):
     return total, pauses, waits, hidden
 
 
-def transfers(report):
+def transfers(report, *, legacy=False):
     result = report["result"]
     if (report["passed"] is not True or not report["server"] or not report["observer"]
             or report["server"] == report["observer"] or not result["boot"] or not result["session"]
@@ -43,7 +43,7 @@ def transfers(report):
     total = sum(amount for _, amount in expected)
     if result["receipts"] != expected or result["balances"] != [10000 - total, total]:
         raise ValueError("ledger does not reconcile")
-    if "retry_events" in report or "retries" in result:
+    if not legacy or "retry_events" in report or "retries" in result:
         return retry_total(report, expected)
     return total
 

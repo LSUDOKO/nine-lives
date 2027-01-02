@@ -19,17 +19,17 @@ class Replay(unittest.TestCase):
 
     def test_reject_each_corrupt_transfer_even_with_pass_flag(self):
         original = (RUN / "transactions.json").read_text()
-        self.assertEqual(transfers(json.loads(original)), 323)
+        self.assertEqual(transfers(json.loads(original), legacy=True), 323)
         for i in range(6):
             report = json.loads(original)
             report["events"][i]["life"] += 1
             with self.assertRaises(ValueError):
-                transfers(report)
+                transfers(report, legacy=True)
         for key in ("receipts", "balances"):
             report = json.loads(original)
             report["result"][key].reverse()
             with self.assertRaises(ValueError):
-                transfers(report)
+                transfers(report, legacy=True)
 
     def test_reject_single_bad_life_anywhere_in_either_run(self):
         for name in ("first-touch", "first-touch-repeat"):
