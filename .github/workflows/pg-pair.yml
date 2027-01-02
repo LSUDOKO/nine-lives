@@ -1,0 +1,42 @@
+name: PostgreSQL runner loss
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['experiments/pg_pair.py','experiments/pg-action/**','.github/workflows/pg-pair.yml']
+permissions:
+  contents: read
+jobs:
+  server:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [source,destination]
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          test -c /dev/kvm
+          npm ci --ignore-scripts --prefix experiments/relay
+          tools/one-server 0.1.30
+      - uses: ./experiments/pg-action
+        env:
+          ROLE: ${{ matrix.role }}
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.role }}
+          path: |
+            ${{ matrix.role }}.json
+            ack.jsonl
+          if-no-files-found: error
+  reconcile:
+    runs-on: ubuntu-26.04
+    needs: server
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with: {name: source}
+      - uses: actions/download-artifact@v6
+        with: {name: destination}
+      - run: python3 -m experiments.pg_pair audit
