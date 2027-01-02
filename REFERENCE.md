@@ -907,8 +907,8 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 <table>
 <tr>
-<td width="50%"><a href="https://nine-lives.adoranto737.workers.dev"><img src="docs/media/site-home.jpg" alt="Home page: Kill it. It goes on. A glowing machine among glass lamps"></a><br><sub><b>Home.</b> The button kills the monitor.</sub></td>
-<td width="50%"><a href="https://nine-lives.adoranto737.workers.dev"><img src="docs/media/site-step.jpg" alt="Home page, one step of the kill: it reads the processors"></a><br><sub><b>One kill, step by step.</b></sub></td>
+<td width="50%"><a href="https://nine-lives.adoranto737.workers.dev"><img src="docs/media/site-home.jpg" alt="Home page: Kill it. It goes on. An open server with its machine, monitor, keeper and next monitor named, and a laptop connected to it"></a><br><sub><b>Home.</b> The button kills the monitor.</sub></td>
+<td width="50%"><a href="https://nine-lives.adoranto737.workers.dev"><img src="docs/media/site-step.jpg" alt="Home page, one step of the kill: a new monitor starts, the keeper hands the machine over, and the client is still connected"></a><br><sub><b>One kill, step by step.</b></sub></td>
 </tr>
 <tr>
 <td width="50%"><a href="https://nine-lives.adoranto737.workers.dev/runs"><img src="docs/media/site-runs.jpg" alt="The replay: the stock machine is lost at 1.2 s, the other is running and was killed 13 times"></a><br><sub><b>Watch it die.</b> Stock is lost at 1.2 s; the other was killed 13 times by then and answers.</sub></td>

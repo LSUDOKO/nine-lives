@@ -14,15 +14,13 @@
     "deploy:production": "bun run build:production && wrangler deploy --env=\"\""
   },
   "dependencies": {
-    "gsap": "^3.15.1",
-    "three": "^0.188.0"
+    "gsap": "^3.15.1"
   },
   "devDependencies": {
     "@fontsource-variable/jetbrains-mono": "^6.0.0",
     "@fontsource-variable/outfit": "^6.0.0",
     "@fontsource/gfs-didot": "^6.0.0",
     "@types/bun": "^1.5.0",
-    "@types/three": "^0.188.0",
     "marked": "^18.4.4",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"

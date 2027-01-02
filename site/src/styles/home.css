@@ -1,301 +1,148 @@
-.stage {
-  position: relative;
-}
-.stage-view {
-  position: sticky;
-  top: 0;
-  height: 100dvh;
-  margin-bottom: -100dvh;
-  overflow: hidden;
-}
-.stage-view canvas,
-.stage-view img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.stage-view img {
-  object-fit: cover;
-  object-position: 72% 50%;
-}
-.stage-view canvas {
-  opacity: 0;
-  transition: opacity 0.7s var(--ease-out);
-}
-.ready .stage-view canvas {
-  opacity: 1;
-}
-.stage section {
-  position: relative;
-  z-index: 2;
-}
-
-/* Without the scene there is one picture behind the hero, and the rest reads as a plain page. */
-.still .stage-view {
-  position: absolute;
-  inset: 0 0 auto;
-  margin: 0;
-}
-.still .stage-view img {
-  mask: linear-gradient(#000 72%, transparent);
-}
-.still .stock {
-  gap: 72px;
-  padding-block: var(--band) 0;
-}
-.still .steps {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: 56px var(--gap);
-}
-
-/* Hero */
 .hero {
-  display: grid;
-  grid-template-rows: 1fr auto;
-  min-height: calc(100dvh - 38px);
-  padding-block: 104px 34px;
+  padding-block: 98px 40px;
 }
-.hero h1 {
-  align-self: start;
-  justify-self: start;
-  font-size: clamp(3.9rem, min(12.2vw, 21vh), 13rem);
-  line-height: 0.88;
-}
-.hero h1 span {
-  display: block;
-}
-.hero h1.in-scene {
-  background: none;
-}
-.hero-foot {
+.hero-top,
+.hero-act {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: center;
   justify-content: space-between;
-  gap: 18px 40px;
+  gap: 14px 40px;
 }
-.hero-foot .lead {
-  max-width: 34ch;
+.hero h1 {
+  font-size: clamp(2.9rem, 6vw, 5.6rem);
+  line-height: 1;
+}
+.hero-top .lead {
+  max-width: 44ch;
+  font-size: clamp(1.05rem, 1.3vw, 1.25rem);
+}
+/* The whole picture and both buttons fit in the first window. */
+.hero .rig {
+  width: min(100%, (100dvh - 290px) * 1536 / 760);
+  min-width: min(100%, 720px);
+  margin: 18px auto;
 }
 .status {
-  width: fit-content;
-  margin-bottom: 12px;
-  padding: 8px 18px;
-  border-radius: var(--r-control);
-  background: rgb(19 11 9 / 0.82);
-}
-.status:empty {
-  visibility: hidden;
-}
-.status:empty::before {
-  content: "\a0";
+  max-width: 62ch;
+  font-size: clamp(1.05rem, 1.35vw, 1.3rem);
+  line-height: 1.35;
 }
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
 }
-[data-kill] .lamp::after {
+[data-play] .lamp::after {
   content: "";
   width: 13px;
   height: 13px;
   border-radius: 50%;
   background: var(--ember);
   box-shadow: 0 0 14px 3px rgb(255 90 54 / 0.7);
-  transition: opacity 0.1s;
-}
-[data-kill][aria-disabled="true"] .lamp::after {
-  opacity: 0.15;
-}
-[data-kill],
-.ready [data-instead] {
-  display: none;
-}
-.ready [data-kill] {
-  display: inline-flex;
 }
 
-/* Stock */
-.stock {
+.walk-grid {
   display: grid;
-  justify-items: end;
-  gap: 46vh;
-  padding-block: 118px 62vh;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+  gap: clamp(28px, 4vw, 64px);
 }
-.stock-text {
-  width: min(100%, 600px, max(46vw, 390px));
-}
-.stock h2,
-.stock .h2 {
-  margin-bottom: 0.5em;
-  font-size: clamp(2.5rem, 4.4vw, 4.4rem);
-  font-weight: 500;
-}
-.stock .lead + .lead {
-  margin-top: 0.9em;
-}
-
-/* Walk: a plain list first. With the scene it becomes a pinned one. */
-.walk {
-  padding-block: var(--band);
+.walk-view {
+  position: sticky;
+  top: max(96px, 50dvh - 210px);
+  align-self: start;
 }
 .steps {
   display: grid;
-  gap: 40px;
-  margin-top: 48px;
+  gap: 34vh;
+  padding: 24vh 0 30vh;
+  list-style: none;
+}
+.steps li {
+  opacity: 0.55;
+  transition: opacity 0.4s;
+}
+.steps li.on {
+  opacity: 1;
+}
+.steps h3 {
+  margin-bottom: 0.45em;
+  font-size: clamp(1.7rem, 2.6vw, 2.6rem);
+  line-height: 1.04;
+}
+
+.films > .lead,
+.proof > .lead {
+  margin-top: 1.1em;
+}
+.film {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 9fr);
+  align-items: center;
+  gap: clamp(22px, 4vw, 64px);
+  margin-top: clamp(40px, 5vw, 72px);
+}
+.film h3 {
+  margin-bottom: 0.5em;
+  font-size: clamp(1.5rem, 2.2vw, 2.1rem);
+}
+.film video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-inner);
+  background: var(--ink);
+}
+
+.proof h2 {
+  max-width: 18ch;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+  margin: clamp(40px, 5vw, 72px) 0;
   padding: 0;
   list-style: none;
 }
-.steps h3 {
-  margin-bottom: 0.35em;
-  font-size: clamp(2rem, 4.3vw, 4.3rem);
-  line-height: 1;
-  letter-spacing: -0.04em;
-}
-.steps code {
-  font-size: 0.92em;
-  letter-spacing: -0.06em;
-}
-.steps p {
-  max-width: 42ch;
-  font-size: clamp(1.1rem, 1.45vw, 1.35rem);
-  line-height: 1.45;
-}
-.rail {
-  display: none;
-}
-.ready .walk {
-  height: 720vh;
-  padding: 0;
-}
-.ready .walk-view {
-  position: sticky;
-  top: 0;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  gap: 34px;
-  height: 100dvh;
-  padding-block: 116px 44px;
-}
-.ready .walk-title {
-  color: var(--ash);
-  font-size: clamp(1.15rem, 1.55vw, 1.45rem);
-  letter-spacing: -0.01em;
-}
-.ready .steps {
-  align-items: start;
-  margin: 0;
-}
-.ready .steps li {
-  grid-area: 1 / 1;
-  width: min(100%, 560px);
-  opacity: 0;
-  transform: translateY(34px);
-  transition: opacity 0.35s, transform 0.7s var(--ease-out);
-}
-.ready .steps li.gone {
-  transform: translateY(-34px);
-}
-.ready .steps li.on {
-  opacity: 1;
-  transform: none;
-}
-.ready .rail {
-  display: flex;
-  gap: 8px;
-  width: min(100%, 420px);
-}
-.rail i {
-  flex: 1;
-  height: 4px;
-  border-radius: 4px;
-  background: rgb(245 235 221 / 0.18);
-  overflow: hidden;
-}
-.rail i::after {
-  content: "";
-  display: block;
-  height: 100%;
-  border-radius: 4px;
-  background: var(--bone);
-  transform: scaleX(var(--fill, 0));
-  transform-origin: left;
-}
-.rail i:nth-child(2)::after {
-  background: var(--ember);
-}
-.rail i:nth-child(3)::after,
-.rail i:nth-child(4)::after {
-  background: var(--amber);
-}
-@media (max-width: 800px) {
-  .hero {
-    padding-block: 96px 22px;
-  }
-  .hero h1 {
-    font-size: clamp(3.9rem, 20.5vw, 7rem);
-  }
-  .status:empty {
-    display: none;
-  }
-  .ready .walk-view {
-    padding-block: 104px 30px;
-  }
-}
-
-/* One unbroken line runs from the scene to the end of the page. */
-.after {
-  position: relative;
-  z-index: 3;
-  background: var(--ink);
-}
-.thread {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  overflow: visible;
-  pointer-events: none;
-}
-.thread path {
-  fill: none;
-  stroke: rgb(245 235 221 / 0.16);
-  stroke-width: 2;
-}
-.thread .lit {
-  stroke: var(--bone);
-}
-.after > section {
-  position: relative;
-  z-index: 1;
-}
-
-.gives {
-  padding-bottom: calc(var(--band) * 0.6);
-}
-.gives-picture {
-  max-height: 78vh;
-  overflow: hidden;
-}
-.gives-picture img {
+.cards img {
   width: 100%;
   height: auto;
-  margin-top: -9%;
-  mask: linear-gradient(#000 70%, transparent 82%);
+  margin-bottom: 22px;
+  border-radius: var(--r-panel);
 }
-.gives h2 {
-  width: min(100%, 54vw);
-  margin: -0.4em 0 0.4em auto;
-  font-size: clamp(3rem, 8.6vw, 8.4rem);
+.cards .figure {
+  margin: 0.1em 0 0.2em;
+  color: var(--amber);
+  font-size: clamp(2rem, 3.4vw, 3.3rem);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
 }
-.gives .lead {
-  width: min(100%, 54vw);
-  max-width: none;
-  margin-left: auto;
-  padding-right: 6vw;
+.cards a {
+  display: inline-block;
+  margin-top: 0.7em;
+}
+.note {
+  margin-top: 34px;
+}
+@media (max-width: 900px) {
+  .walk-grid,
+  .film,
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .walk-view {
+    top: 84px;
+    z-index: 2;
+    padding-bottom: 12px;
+    background: var(--ink);
+  }
+  .steps {
+    gap: 20vh;
+    padding: 6vh 0 30vh;
+  }
 }
 
 .update {
@@ -443,6 +290,8 @@
 .limits-head img {
   width: 100%;
   height: auto;
+  margin-top: 36px;
+  border-radius: var(--r-panel);
 }
 .limits-list > p {
   max-width: 40ch;
@@ -527,17 +376,6 @@
   }
   .limits-head {
     position: static;
-  }
-  .gives-picture img {
-    width: 170%;
-    max-width: none;
-    margin: -14% 0 0 -30%;
-  }
-  .gives h2,
-  .gives .lead {
-    width: 100%;
-    margin-left: 0;
-    padding-right: 0;
   }
   .try {
     border-radius: 32px;

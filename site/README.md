@@ -24,10 +24,11 @@ A production build also takes away the notice at the top of each page, and write
 | --- | --- |
 | `site.config.ts` | Routes, titles, descriptions, the public address |
 | `src/content/` | Text for the docs, the limits, the journal and "Kill one yourself" |
-| `src/scene/` | The 3D scene. `sequence.ts` is one kill as a number from 0 to 6 |
+| `src/rig/` | The picture of the open server. `states.ts` has the words and numbers of each state, and `rig.ts` plays them |
+| `src/art/` | Pictures. `rig-*.avif` are one photograph in seven states of its lights, made with OpenAI's image generation through the Codex CLI. `film-*.mp4` are the recordings of `../docs/media`, converted |
 | `src/data/` | The runs: types, checks, replay, release gate |
 | `../brand/` | Logo, colours, type. The site imports `tokens.css` from there |
 
 `scripts/make-sample.ts` writes invented runs for development.
 
-GSAP is used under its [standard licence](https://gsap.com/standard-license), three.js and Phosphor icons under MIT, the typefaces under the SIL Open Font License.
+GSAP is used under its [standard licence](https://gsap.com/standard-license), Phosphor icons under MIT, the typefaces under the SIL Open Font License.
