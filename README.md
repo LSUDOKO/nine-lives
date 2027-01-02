@@ -173,7 +173,7 @@ It is not a tool beside virtax. It is twenty-two patches inside virtax 0.1.30, a
 | The installer, its services and its module key | `ninelives install` and `undo` put one file in place and back, and the kernel module is signed as virtax's own |
 
 <details>
-<summary><b>All 22 patches, one by one: 7,184 lines added and 262 taken away, tests among them</b></summary>
+<summary><b>All 22 patches, one by one: 7,213 lines added and 281 taken away, tests among them</b></summary>
 <br>
 
 | Patch | Part of virtax | What it does | Files | Lines |
@@ -198,8 +198,8 @@ It is not a tool beside virtax. It is twenty-two patches inside virtax 0.1.30, a
 | [0018](patches/0018-vmm-a-resume-that-ends-the-hold-of-what-the-nets-sen.patch) | Monitor | A machine that may speak again starts its nets again | 4 | +23 −3 |
 | [0019](patches/0019-vmm-the-keeper-s-handlers-run-on-the-alternate-stack.patch) | Worker, monitor | The keeper's signal handlers run on a stack of their own | 2 | +19 −2 |
 | [0020](patches/0020-worker-its-help-says-which-release-of-virtax-it-is-f.patch) | Worker | Its help says which virtax it is for | 1 | +7 −0 |
-| [0021](patches/0021-storage-what-a-lost-worker-wrote-late-is-no-part-of-.patch) | Storage | What a lost worker wrote late is no part of a layer that the other closed | 3 | +98 −8 |
-| [0022](patches/0022-worker-a-machine-that-has-nothing-to-send-is-held-le.patch) | Worker, monitor | A silent machine is held less often, and one that speaks is held at once | 5 | +135 −6 |
+| [0021](patches/0021-storage-what-a-lost-worker-wrote-late-is-no-part-of-.patch) | Storage | What a lost worker wrote late is no part of a layer that the other closed | 3 | +105 −18 |
+| [0022](patches/0022-worker-a-machine-that-has-nothing-to-send-is-held-le.patch) | Worker, monitor | A silent machine is held less often, and one that speaks is held at once | 6 | +157 −15 |
 
 They apply in this order to virtax 0.1.30, and [the fork](https://github.com/LSUDOKO/virtax) has them as commits.
 </details>
@@ -634,7 +634,7 @@ Each claim has a control on untouched virtax, a harness that anyone can run, and
 
 | The engineering | |
 | --- | ---: |
-| Patches to virtax, in its monitor, worker and storage server | 22, with 7,184 lines added |
+| Patches to virtax, in its monitor, worker and storage server | 22, with 7,213 lines added |
 | Kernel module | 357 lines of C |
 | Places at which a build can be told to die, one store apart | 26 |
 | Kills in the committed runs | more than 45,000 |

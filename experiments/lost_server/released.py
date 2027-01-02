@@ -198,14 +198,22 @@ def lose(kinds):
         final = said()
         accounts.terminate()
         try:
-            rows.wait(60)
+            rows.wait(240)  # each session still has what its pipe holds to commit
         except subprocess.TimeoutExpired:
             rows.kill()
     live = json.loads((out / "asked.json.live").read_text())
     # A new connection asks for the accounts: what the machine has in its memory, and on its disk with the cache dropped.
     end = json.loads(subprocess.run([sys.executable, "-c", f"import socket; one = socket.create_connection(('{at[ids[0]]}', 7000), 10); one.sendall(b'all\\n'); print(one.makefile().readline())"],
                                     text=True, capture_output=True, check=True).stdout)
-    disk = json.loads(vx("machine", "exec", ids[0], "--", "python3", "-c", (here / "verify.py").read_text()).strip().splitlines()[-1])
+    for left in (2, 1, 0):  # `vx machine exec` does not outlive a switch of servers: the machine is asked again
+        try:
+            disk = json.loads(vx("machine", "exec", ids[0], "--", "python3", "-c", (here / "verify.py").read_text()).strip().splitlines()[-1])
+            break
+        except subprocess.CalledProcessError:
+            if not left:
+                raise
+            print("the check of the disk is asked for again", flush=True)
+            time.sleep(5)
     report = dict(turns=[], receipts=[], final=final)
     with gzip.open(out / "receipts.tsv.gz", "wt") as archive:
         for w in range(1, traffic.WRITERS + 1):
