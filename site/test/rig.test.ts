@@ -21,3 +21,8 @@ test("the steps and the buttons on the page name states that exist", () => {
 test("the picture has a name for each part", () => {
   for (const part of PARTS) expect(read("src/partials/rig.html")).toContain(`data-flag="${part}"`);
 });
+
+test("the page keeps to its own security policy, which forbids inline styles", () => {
+  for (const file of ["index.html", "how.html", "runs.html", "docs.html", "404.html", "src/partials/rig.html"]) expect(read(file)).not.toMatch(/ style="/);
+  expect(read("public/_headers")).toContain("media-src 'self'");
+});

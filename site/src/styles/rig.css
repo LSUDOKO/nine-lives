@@ -57,6 +57,26 @@
   border-width: 0 1.5px 0 0;
   text-align: right;
 }
+.flag[data-flag="machine"] {
+  --x: 17.2%;
+  --to: 36%;
+}
+.flag[data-flag="monitor"] {
+  --x: 40.1%;
+  --to: 26%;
+}
+.flag[data-flag="keeper"] {
+  --x: 48.3%;
+  --to: 38%;
+}
+.flag[data-flag="next"] {
+  --x: 56.4%;
+  --to: 26%;
+}
+.flag[data-flag="client"] {
+  --x: 73.6%;
+  --to: 25%;
+}
 .flag b {
   display: block;
   font-weight: 600;
