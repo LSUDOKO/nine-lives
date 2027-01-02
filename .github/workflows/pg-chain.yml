@@ -8,7 +8,7 @@ on:
         options: [unlimited, gigabit]
         default: unlimited
   pull_request:
-    paths: ['patches/**','experiments/pg_chain/**','.github/workflows/pg-chain.yml']
+    paths: ['patches/**','experiments/pg_chain/**','ninelives','.github/workflows/pg-chain.yml']
 permissions:
   contents: read
 jobs:
@@ -88,6 +88,35 @@ jobs:
           path: |
             chain.json
             receipts.tsv.gz
+  guarded:
+    # Nobody asks for the next server: ninelives guard does.
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with: {name: twin, path: out}
+      - run: |
+          chmod +x out/*
+          bash experiments/pg_chain/setup
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" experiments/pg_chain/nodes
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" timeout 10m python3 -u -m experiments.pg_chain.guarded
+      - if: always()
+        run: |
+          . ~/virtax/env
+          vx node list || true
+          vx machine list || true
+          for i in {1..5}; do sudo journalctl -u pg-lab-pg$i -n 24 --no-pager -o cat; done
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: {name: 'guarded-${{ matrix.trial }}', path: guarded.json}
   compare:
     needs: chain
     runs-on: ubuntu-26.04

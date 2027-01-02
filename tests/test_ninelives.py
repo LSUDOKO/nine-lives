@@ -219,6 +219,32 @@ esac
         path.chmod(0o755)
         return path
 
+    def test_the_guard_asks_again_at_once_after_a_loss_and_later_and_later_after_a_refusal(self):
+        class Enough(Exception):
+            pass
+        clock, asked, cluster = [0], [], {"on": "a", "moving": None}
+
+        def vx(what, *words):
+            if what == "list":
+                both = [dict(id="mch_1", phase="running", **cluster), dict(id="mch_2", phase="stopped", on="a")]
+                return json.dumps({"machines": both})
+            asked.append((clock[0], words[0], cluster["on"]))
+            return json.dumps({"moving": "other"})
+
+        def sleep(seconds):
+            clock[0] += seconds
+            if clock[0] == 8:  # It is stood by for, and then its server is lost.
+                cluster.update(moving="b")
+            if clock[0] == 20:
+                cluster.update(on="b", moving=None)
+            if clock[0] == 21:
+                raise Enough
+        with patch.object(tool, "vx", vx), patch.object(tool.time, "sleep", sleep), \
+                patch.object(tool.time, "monotonic", lambda: clock[0]), patch("builtins.print"):
+            with self.assertRaises(Enough):
+                tool.guard()
+        self.assertEqual(asked, [(0, "mch_1", "a"), (1, "mch_1", "a"), (3, "mch_1", "a"), (7, "mch_1", "a"), (20, "mch_1", "b")])
+
     def test_a_worker_that_stands_by_is_put_in_place_and_undone_with_the_monitor(self):
         self.server("0.1.30")
         with patch.object(tool, "restart") as restart, patch.object(tool, "let_go"), patch("builtins.print"):

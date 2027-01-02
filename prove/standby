@@ -41,5 +41,5 @@ sleep 3
 sudo ./ninelives undo
 verify "virtax's own worker again"
 for service in virtax-storage virtax-worker; do [ "$(running $service)" = "$own" ]; done
-vx machine remove "$machine" --disks all
+vx machine stop "$machine" --force --wait > /dev/null && vx machine remove "$machine" --disks all
 echo "OK: one boot and one writer through both changes"

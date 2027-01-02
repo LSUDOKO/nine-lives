@@ -1,72 +1,152 @@
-# Nine Lives for Virtax
+<p align="center">
+  <a href="https://nine-lives.adoranto737.workers.dev"><img src="docs/media/hero.jpg" alt="Nine Lives. Crash it, freeze it, replace it, lose its server: the machine goes on. 25,015 forced deaths survived. 16.7 ms median standstill. 501 of 501 machines back after all of virtax was killed. 17 of 17 server losses and kills survived on AWS." width="100%"></a>
+</p>
 
-**Keep the same running Linux machine when its virtual machine monitor dies, freezes or needs an upgrade.** A replacement monitor takes over the existing KVM machine on the same host. The guest application needs no checkpoint API. A database can keep an open transaction and a remote client can keep its TCP socket.
+<p align="center">
+  <a href="https://github.com/LSUDOKO/nine-lives/actions/workflows/prove.yml"><img alt="Proofs on main" src="https://img.shields.io/github/actions/workflow/status/LSUDOKO/nine-lives/prove.yml?branch=main&style=for-the-badge&label=proofs&labelColor=130b09"></a>
+  <a href="https://github.com/LSUDOKO/nine-lives/actions/workflows/try.yml"><img alt="./try on an empty server" src="https://img.shields.io/github/actions/workflow/status/LSUDOKO/nine-lives/try.yml?style=for-the-badge&label=./try&labelColor=130b09"></a>
+  <a href="https://github.com/LSUDOKO/nine-lives/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/LSUDOKO/nine-lives?style=for-the-badge&color=ff5a36&labelColor=130b09"></a>
+</p>
 
-[Design](docs/design.md) · [Run the proofs](REFERENCE.md#run-the-proofs-yourself) · [Failures and fixes](REFERENCE.md#runs-that-failed-and-what-they-mended) · [Operator guide and full results](REFERENCE.md)
+<p align="center">
+  <a href="https://nine-lives.adoranto737.workers.dev">Website</a> ·
+  <a href="#try-it">Try it</a> ·
+  <a href="docs/design.md">Design</a> ·
+  <a href="evidence">Raw evidence</a> ·
+  <a href="REFERENCE.md">Full reference</a> ·
+  <a href="https://github.com/LSUDOKO/virtax">The change, as a fork of virtax</a>
+</p>
 
-## What makes recovery hard
+# Nine Lives: a virtax machine outlives its monitor, all of virtax, and its server
 
-Imagine a guest writes to a device and the monitor disappears **after changing the device but before marking the CPU exit complete**. Replaying the instruction could issue the write twice. Skipping it could silently lose a write. Even a read can change a device by consuming a ticket.
+On stock virtax a running machine is gone when its monitor (`virtax-vmm`) dies, and when its server is lost. Nine Lives changes virtax's monitor, worker and storage server, and adds a small kernel module, so that **the same running machine goes on: same memory, same boot, same disks, same open TCP connections.** Nothing in the guest is changed and no application has to know.
 
-1. **Keep the machine alive.** A small keeper shares the monitor's address space and descriptors through Linux `CLONE_VM` and `CLONE_FILES`. It retains the KVM VM, guest RAM and vCPU descriptors. An optional [kernel module](kernel/ninelives.c) covers simultaneous keeper and monitor loss.
-2. **Resolve the interrupted operation.** Each CPU numbers its exits. A device publishes its next journal page together with the exits it reflects. A successor can distinguish a pending request from an applied one and recover a side-effecting read's answer. A write that repeatedly crashes recovery can be [refused and reported](REFERENCE.md#when-the-monitor-crashes).
-3. **Prevent two owners.** Virtax reconstructs device state through its own prepare and restore paths. An atomic ownership transition separates a candidate from the new owner. A late candidate cannot simply take the machine after its offer is revoked.
-4. **Detect a live but stuck owner.** The [opt-in watchdog](WATCHDOG.md) samples a separate pulse and outstanding CPU exits and journal writes. A healthy timer cannot hide a stuck handler. The keeper sends SIGKILL through a process descriptor and still waits for death before recovery.
-
-The [patch series](patches) applies to [Virtax 0.1.30](tools/release). The watchdog is source-only. Released binaries predate it.
-
-## What an outside client observed
-
-**[100 of 100 stopped monitors recovered](evidence/2027-01-02-watchdog)** on a disposable KVM runner. A second VM issued 12,419 questions over one TCP connection without a lost, repeated or out-of-order answer. The guest retained its boot ID and validated 23,051 direct disk reads without a mismatch.
-
-| From [the KVM run](https://github.com/LSUDOKO/nine-lives/actions/runs/53296146085) | Median | Worst |
-| --- | ---: | ---: |
-| SIGSTOP to observed death | 1.48 s | 1.59 s |
-| Death to replacement ownership | 18.14 ms | 29.94 ms |
-| Client request overlapping a freeze | 1.52 s | 3.17 s |
-
-With detection disabled, a connected client timed out after three seconds. With it enabled, the control completed 11,913 synced writes in 30 seconds. There were no false kills during that run, a four-second storage stop, a five-second monitor stop while paused, capture, hibernation or wake.
-
-**26 of 26 hang locations recovered.** In a separate instrumented build, 13 stops recovered in under 1.7 seconds. The other 13 used the existing 15-second candidate deadline. Two additional single-worker stalls recovered while the heartbeat continued. Four guest CPUs checked 301,026 writes and as many reads with no discrepancy. [Inspect every attempt](evidence/2027-01-02-watchdog/points.json).
-
-### PostgreSQL when the primary fails
-
-A third VM ran **16 PostgreSQL clients**. Each received 32 payment confirmations, then paused inside a new transfer after both accounts had changed. The test killed the Virtax monitor and keeper together and confirmed both exits before proceeding.
-
-| [KVM experiment](https://github.com/LSUDOKO/nine-lives/actions/runs/53299276149) | Acknowledged payments retained | Outcome for 16 open transfers |
-| --- | ---: | --- |
-| Kernel retained the VM | 512/512 | All 16 committed on their original connections |
-| Primary VM lost, synchronous standby promoted | 512/512 | All 16 rolled back. Clients need new connections. |
-
-Both runs reconciled one additional commit with a withheld reply, rejected a conflicting retry and passed PostgreSQL integrity checks after restart. [Inspect the receipts, wallet balances and timing](evidence/2027-01-02-postgres).
-
-**Three successive worker losses under writes.** Across [ten independent KVM trials](evidence/2027-01-02-encoding), each VM kept 16 open transactions and 16 continuous writers connected through three worker removals. All 480 interrupted transfers committed. All 394,680 write receipts matched after PostgreSQL restarted on its dedicated Virtax disk. The slowest round took 4.10 seconds. Within each trial the kernel, control plane and storage pool survived.
-
-**When bandwidth is scarce.** At a 1 Gbit/s ingress limit, optional LZ4 compression reduced bytes per write by 82.1% and increased write throughput by 57.3%. On unrestricted local links throughput fell 20.5%. The [worker patch](experiments/pg_chain/standby-lz4.patch) leaves compression off by default. [Measurements, costs and failed attempts](evidence/2027-01-02-encoding).
-
-**Separate KVM installations.** In a [two-runner test](https://github.com/LSUDOKO/nine-lives/actions/runs/53299440734), the source Virtax services died with 16 transactions open. The surviving payment service retained 64 acknowledged payments, resolved 16 uncertain outcomes and accepted 48 more. All 128 matched after restart. This protocol mirrors payments between databases. It requires a surviving controller to verify the old writer is gone and does not transfer SQL connections.
-
-### Earlier results
-
-| Earlier experiment | Observation | Evidence |
+| What is done to a machine at work | What came of it | Check it |
 | --- | --- | --- |
-| Stock Virtax compared with Nine Lives | Stock lost the guest on its first kill. Nine Lives survived 1,000 of 1,000 SIGKILLs with a 16.7 ms median monitor standstill. | [Results and distributions](REFERENCE.md#results) |
-| Transaction in progress | A second VM checked five commits, one rollback and four retry scenarios. The final balance moved by 901 cents. Duplicate and conflicting requests could not charge twice. | [Author report](docs/author-report.md) · [Raw ledger](evidence/2027-01-01-retry/transactions.json) |
-| Crash between device operations | A four-CPU guest checks counters and read tickets across 26 named fault locations. | [Injection harness](prove/points) · [Results](REFERENCE.md#death-at-each-of-26-places) |
-| Bare metal | 15,915 of 15,915 deaths survived in the recorded series. | [Hardware and workloads](docs/real-server.md) |
+| Its monitor is killed, or crashes, at any instruction | **9,100 of 9,100** deaths survived in public CI. It stood still for 16.7 ms in half of them | [data](evidence/2027-01-01-thousand-0.1.30) |
+| The same on bare metal: 48 processors, no hypervisor under it | **15,915 of 15,915** | [data](evidence/2027-01-01-real-server) |
+| Every process of virtax is killed at once, under **501 machines** | 3 rounds, all 501 ran again within 1.2 s each time | [data](docs/real-server.md) |
+| Its monitor hangs and does not die | **100 of 100** found, ended and replaced. Noticed after 1.48 s in half of them | [data](evidence/2027-01-02-watchdog) |
+| The monitor is replaced by a new build, a broken build, and back | 3 PostgreSQL sessions with transactions open: all 15 committed, longest pause 16.5 ms | [data](evidence/2027-01-01-bank) |
+| **Its server is reset, panics or is cut off**, with a second one standing by | **17 of 17** turns on AWS, 127,677 answers in order, none wrong, every one on the disk | [data](evidence/2027-01-02-lost-server) |
+| Its server is terminated for good, in the middle of a connection | The client waited 4.0 s and went on over the same connection | [data](evidence/2027-01-02-lost-server/terminated.json) |
+| Three servers are lost one after the other, under PostgreSQL | 10 trials: 480 of 480 open transactions committed on their first connections, 394,680 write receipts matched | [data](evidence/2027-01-02-encoding) |
 
-**Timing matters.** Monitor standstill measures the handover. Client delay can include detection, disk reattachment and TCP retransmission. [Heavy workloads still miss a 100 ms client deadline](docs/experiments.md). A successful run does not bound future tail latency.
+<p align="center">
+  <img src="docs/media/all.gif" alt="A real terminal: one line ends every process of virtax on the server, and the client's connection goes on" width="100%">
+  <br><sub><b>A real terminal, in real time.</b> One line kills the worker, the storage server, the control node, the ingress, two monitors and two keepers. The machine stood still for 28.8 ms and its connection went on.</sub>
+</p>
+
+## What it does with virtax
+
+<p align="center">
+  <img src="docs/media/how-steps.jpg" alt="Four pictures of one server. 1: a machine at work with its monitor lit. 2: the monitor dies. 3: the keeper holds the machine. 4: a new monitor takes it." width="100%">
+</p>
+
+It is not a tool beside virtax. It is twenty patches inside virtax 0.1.30, and a new owner always comes in by virtax's own road.
+
+| Part of virtax | What changed in it |
+| --- | --- |
+| **Monitor** `virtax-vmm` | A keeper process, a journal of what each device was told, a hand-over that ends in virtax's own `prepare` and `restore`, a watchdog |
+| **Worker** `virtax-worker` | A live move that never ends: another worker holds the machine as it was at its last round, and takes it when this one is lost |
+| **Storage server** | A mark in each layered disk's log for every round, and a record of who stood by, so that a server that comes back does not trust its stale copy |
+| **Cluster log** | Nothing new: virtax's own log decides which worker has the machine. No clock does |
+| **Kernel** | [`ninelives.c`](kernel/ninelives.c) beside virtax's module. It holds memory and descriptors when every process that had them is dead. Works with Secure Boot |
+| **Operator** | [`ninelives`](ninelives): `install`, `renew` a build under running machines, `standby`, `guard`, `undo` |
+
+It works with what virtax does to a machine: pause, resize, disks and nets that come and go, points, hibernation, restart. A monitor was killed in the middle of [fifteen such moments](REFERENCE.md#fifteen-shapes-of-a-machine), and all fifteen came out right.
+
+**And for virtax.** Proving this found faults in virtax itself: [63 reported, each with a failing test](REFERENCE.md#every-report), and virtax has closed 56 as completed. One of them lost any interrupt that came while its vector was masked ([#2419](https://github.com/boxd-sh/virtax/issues/2419)).
+
+## What was hard, and how it is solved
+
+**1. A monitor can die between a device's work and the processor hearing of it.** Make the write again, and a packet or payment may go out twice. Leave it out, and it is lost. So every processor numbers its exits, and a device writes the number of the exit into a double-buffered journal page that one store puts in use. The next monitor compares the two: a write that the journal has is not made again, one that it does not have is made, and a read is given its old answer. [26 places between two such stores](REFERENCE.md#death-at-each-of-26-places) were each tried: nothing was made twice or lost.
+
+**2. KVM answers only the memory that made the machine.** Descriptors handed to another process are no use: KVM checks the `mm`. So the keeper is made with `clone(CLONE_VM | CLONE_FILES)`. It is a process of its own that a SIGKILL of the monitor does not reach, in the same address space, asleep on the monitor's pidfd.
+
+**3. When the keeper is killed too, no process is left that could ever join that memory again.** The kernel module holds the `mm` and the open files, and has a kernel thread make a new process inside them, in the way the kernel makes init. That is how a machine outlives `cgroup.kill` and the out-of-memory killer.
+
+**4. Two owners would destroy it.** On one server a single compare-and-swap in shared memory says whose the machine is. Between two servers virtax's replicated log does, and refuses the second one. A server that was only cut off holds its machine still before the other may have it.
+
+**5. A lost server takes with it what nobody else has seen.** Every 40 ms the other server gets processor state, changed pages and the disks' marks, and **nothing that the machine sends goes out until the other server has answered**. So no client has ever heard something that the next owner does not know.
+
+**6. A server that comes back is dangerous.** It has its own unsynced copies of disk layers that the other one closed meanwhile. The proof found this as zeros in an SQLite file two losses later, and [the mend](docs/lost-server.md#faults-it-met) is tested under virtax's own power-loss simulator.
+
+**7. A monitor that hangs looks alive.** A heartbeat proves only that one thread runs. The watchdog looks at each processor's exit and each journal write on its own, so a stuck device handler is found behind a healthy timer. 26 of 26 places to hang were recovered.
+
+[The design in full](docs/design.md), and [the ways that were not taken](docs/decisions.md).
+
+## When the whole server is lost
+
+<p align="center">
+  <img src="docs/media/live-lost-server.webp" alt="From the film: one of two servers goes dark, and the second one goes on with the machine" width="100%">
+  <br><sub>From the project's film. The picture is an illustration, the numbers are measured.</sub>
+</p>
+
+This is in the release since v0.5.0. Both servers get the worker, a machine asks for it by label, and the guard keeps somebody standing by:
+
+```sh
+sudo ./ninelives standby virtax-worker       # on each server, under running machines
+vx machine create ... --label standby=true
+./ninelives guard                            # wherever vx runs: a new standby after each loss
+```
+
+GUARDLINE
+
+| What happens to the server, on AWS | Survived | The client waited, at most |
+| --- | ---: | ---: |
+| Linux reset at once | **5 of 5** | 4.0 s |
+| Kernel panic | **3 of 3** | 4.0 s |
+| Cut from the network | **3 of 3** | 4.0 s |
+| Worker and storage server killed | **4 of 4** | 4.0 s |
+| The server that stands by is reset | **2 of 2** | 2.1 s |
+
+**It has a price, only for machines that ask for it:** an answer takes 41 ms instead of 1 ms, and a busy processor gets 45% of its work done. It is for a small service that must not go away. [Protocol, failures and costs](docs/lost-server.md).
+
+## How it was built and tested
+
+Each claim has a control on untouched virtax, a harness that anyone can run, and raw data.
+
+| The same test on | Stock virtax 0.1.30 | Nine Lives |
+| --- | --- | --- |
+| A kill of the monitor | The machine is gone at the first one | 1,000 of 1,000 in a row |
+| A monitor that hangs | The client times out | 100 of 100 recovered |
+| A reset of the server | The connection is reset, and the machine starts cold | The same connection goes on |
+| A lost server under 16 open transactions | No progress in 15 s | All 16 commit on their connections |
+| **While nothing fails**, over ten runs | | Disk, net and processor as fast as stock within the noise, 0.2 MiB more memory, ready 0.08 s later |
+
+- **Deaths at the worst moment.** A build that dies at each of 26 named places between two stores, in four ways. Kills of the keeper at its work, of each new monitor within 3 ms, by `cgroup.kill` and by the out-of-memory killer.
+- **A client that cannot be fooled.** One TCP connection, every answer numbered, a hash over all that the machine's memory ever had, and every disk block read back with the cache dropped.
+- **Tests.** The patched monitor passes 331 of its tests in CI, and 185 more cover the tool, the harnesses and the archived evidence. The storage part runs in virtax's power-loss simulator.
+- **Failures are kept.** [Every run that failed](REFERENCE.md#runs-that-failed-and-what-they-mended) is there with its data and what it mended, four lost machines of earlier builds among them.
 
 ## Try it
 
-From a checkout, run `./try --offline` to verify the archived evidence and `python3 -m unittest discover -s tests` to run the local tests.
+On an empty Ubuntu 26.04 server with KVM, one command installs virtax, puts Nine Lives in, kills the monitor three times and then monitor and keeper together, and checks a database that was writing all along:
 
-On a **disposable Ubuntu 26.04 x86-64 KVM host** with passwordless sudo, `./try` sets up Virtax, SSH and networking, replaces the monitor, and tests a SQLite writer. To reproduce the freeze tests use the [source build and workflow](.github/workflows/prove.yml). See [installation and rollback](REFERENCE.md#use-it) before making changes to a server.
+```sh
+git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives && ./try
+```
 
-## Scope and limits
+On a server that runs virtax 0.1.30 already, with the files of [the release](https://github.com/LSUDOKO/nine-lives/releases/latest):
 
-A host failure ends a single-host machine. The watchdog is off by default. It cannot detect every deadlock, and long scheduling stalls can resemble a hang. Paused machines are exempt. Recovery does not preserve open vsock sessions such as `vx machine exec`. Nine consecutive lives shorter than 250 ms end recovery. [Full limits](REFERENCE.md#limits)
+```sh
+sudo ./ninelives install virtax-vmm     # running machines go on
+sudo ./ninelives renew                  # and get the new monitor, one after the other
+sudo ./ninelives undo                   # virtax's own programs are back
+```
 
-**Separate two-server experiment.** A standby receives changed pages and disk log positions before output is released. In the AWS series, 17 of 17 turns preserved 127,677 ordered answers, including 11 primary-server failures. A separate permanent termination left the client waiting 4.0 seconds. The protected guest used one CPU and 256 MiB. A request took about 41 ms instead of 1 ms, and protection must be rebuilt after failover. [Protocol, failures and costs](docs/lost-server.md) · [Raw records](evidence/2027-01-02-lost-server)
+Without a server, `./try --offline` checks the archived runs again on any computer with Python.
 
-[Prior work](REFERENCE.md#prior-work) · [Upstream Virtax reports](REFERENCE.md#faults-found-in-virtax) · [Licence](REFERENCE.md#licence)
+## Limits
+
+- **One server lost and nobody standing by ends its machines**, as on any virtax. Both servers lost ends them too.
+- Standing by was measured with machines of one processor and 256 to 512 MiB. Control node, ingress and object storage have to stay up. `vx machine exec` sessions and connections that go out under the server's own address are not carried over.
+- The servers in those tests were reset, panicked, cut off or terminated through the EC2 API. Nobody pulled a physical plug.
+- The kernel module needs the kernel's headers. Without it, monitor and keeper killed in the same instant end the machine.
+- The watchdog is off by default. Nine monitors in a row that live less than 250 ms each end the machine. x86-64 only.
+- Under heavy load a client waits longer than the machine stands still: [290 to 472 ms](docs/continuity.md#heavy-client-latency) at worst in one test.
+
+[All limits](REFERENCE.md#limits) · [Prior work](REFERENCE.md#prior-work): Remus holds output back as the two-server part does. Orthus, QEMU and Cloud Hypervisor replace a monitor that is alive and helps. Here it may be dead. · [Licence](NOTICE.md)
+
+Made from scratch for the [virtax holiday hackathon](https://virtax.dev/hackathon), December 2026 to January 2027.

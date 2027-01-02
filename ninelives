@@ -27,6 +27,9 @@
                                   two servers, one stands by for a machine of the other that has the label
                                   standby=true, once it is asked to move there: vx machine move ID --to NAME
         --anyway                 also take a build for another release of virtax
+    ninelives guard               has a server stand by for each running machine with the label standby=true,
+                                  and another one after each loss, until it is ended. It asks the cluster
+                                  through vx, so it can run wherever vx does, and virtax picks the server
     ninelives undo                puts virtax's own programs back, and takes the module away
 
 MACHINE is an id or its beginning. --json prints JSON for status, history and renew --dry-run.
@@ -563,6 +566,44 @@ def undo():
     return "virtax's own monitor is back in its place." + (f" {left} machines run on the patched one until they are stopped or moved." if left else "")
 
 
+def unguarded(listed):
+    """The running machines that want a server to stand by and have none."""
+    return [one for one in listed if one["phase"] == "running" and not one.get("moving") and not one.get("arriving")]
+
+
+def guard(every=1, longest=60):
+    """Standing by is a move that does not end: a machine that is not moving has nobody. The cluster's log decides
+    who has the machine, so a second guard, or one that starts again, does no harm."""
+    asked = {}  # By machine and the server it runs on: when to ask again, and how long to wait the time after.
+    while True:
+        try:
+            listed = json.loads(vx("list", "--label", "standby=true", "--json"))["machines"]
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+            print(f"the cluster does not say which machines there are: {reason(error)}", flush=True)
+            listed = []
+        for one in unguarded(listed):
+            # After a loss it runs on another server, so it is asked for at once. Called off on the same one, later and later.
+            which, now = (one["id"], one.get("on")), time.monotonic()
+            at, wait = asked.get(which, (0, every))
+            if now < at:
+                continue
+            asked[which] = now + wait, min(wait * 2, longest)
+            try:
+                to = json.loads(vx("move", one["id"], "--json")).get("moving")
+                print(f"{which[0]} runs on {which[1]}: {to} is asked to stand by", flush=True)
+            except (subprocess.SubprocessError, OSError, ValueError) as error:
+                print(f"{which[0]} runs on {which[1]} and NOBODY stands by: {reason(error)}", flush=True)
+        time.sleep(every)
+
+
+def vx(*words):
+    return subprocess.run(["vx", "machine", *words], check=True, capture_output=True, text=True, timeout=30).stdout
+
+
+def reason(error):
+    return ((getattr(error, "stderr", None) or str(error)).strip().splitlines() or [type(error).__name__])[-1]
+
+
 def watch():
     try:
         while True:
@@ -616,6 +657,11 @@ def dispatch(words, as_json):
             print(hold())
         case ["hold", file]:
             print(hold(Path(file)))
+        case ["guard"]:
+            try:
+                guard()
+            except KeyboardInterrupt:
+                pass
         case ["undo"]:
             print(undo())
         case ["help" | "--help" | "-h"]:
