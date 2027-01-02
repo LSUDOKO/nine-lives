@@ -1,0 +1,67 @@
+#!/bin/bash
+# Does the kernel module load where Secure Boot is on? Boots Ubuntu in a virtual machine whose firmware checks
+# signatures, with one key enrolled as an owner would with mokutil, and there:
+#   - runs `ninelives hold`, which has DKMS build and sign the module with that key;
+#   - tries the same module with no signature, which the kernel must refuse;
+#   - kills a small monitor and its keeper together, where the virtual machine has KVM itself.
+# It needs KVM, qemu-system-x86, ovmf, openssl, curl and virt-firmware's virt-fw-vars. Nothing of this server is changed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=${WORK:-$(mktemp -d)}; mkdir -p "$work"; work=$(cd "$work" && pwd)
+serving=; trap '[ -z "$serving" ] || kill $serving; [ -n "${WORK:-}" ] || rm -rf "$work"' EXIT
+first() { for one; do [ ! -e "$one" ] || { echo "$one"; return; }; done; echo "none of these is here: $*" >&2; return 1; }
+code=$(first /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd)
+vars=$(first /usr/share/edk2/x64/OVMF_VARS.4m.fd /usr/share/OVMF/OVMF_VARS_4M.fd)
+
+from=https://cloud-images.ubuntu.com/releases/resolute/release
+image=ubuntu-26.04-server-cloudimg-amd64.img
+[ -s "$work/$image" ] || curl -fsSL --retry 3 -o "$work/$image" "$from/$image"
+curl -fsSL "$from/SHA256SUMS" | grep -F "*$image" | (cd "$work" && sha256sum --check --quiet)
+rm -f "$work/disk"; qemu-img create -q -f qcow2 -F qcow2 -b "$image" "$work/disk" 12G
+
+mkdir -p "$work/www"
+openssl req -new -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=An owner of this server/" -addext extendedKeyUsage=codeSigning,1.3.6.1.4.1.2312.16.1.2 \
+    -keyout "$work/www/MOK.priv" -out "$work/mok.pem" 2> /dev/null
+openssl x509 -in "$work/mok.pem" -outform DER -out "$work/www/MOK.der"
+virt-fw-vars --input "$vars" --output "$work/vars.fd" --enroll-redhat --secure-boot --add-mok "$(cat /proc/sys/kernel/random/uuid)" "$work/mok.pem" > /dev/null
+tar czf "$work/www/repo.tgz" ninelives kernel prove/probes/kept
+
+cat > "$work/www/inside" <<'IN'
+#!/bin/bash
+say() { echo "PROOF $*" > /dev/ttyS0; }
+trap 'say end; poweroff' EXIT
+mkdir -p /var/lib/shim-signed/mok /root/nine && cd /root/nine
+curl -fsS http://10.0.2.2:PORT/repo.tgz | tar xz
+for half in priv der; do curl -fsSo /var/lib/shim-signed/mok/MOK.$half http://10.0.2.2:PORT/MOK.$half; done
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq; apt-get install -qqy dkms mokutil make gcc "linux-headers-$(uname -r)" > /root/apt.log 2>&1 || { tail -5 /root/apt.log > /dev/ttyS0; }
+say "kernel $(uname -r), $(mokutil --sb-state | head -1)"
+say "hold: $(./ninelives hold 2>&1 | tail -3 | tr '\n' ' ')"
+[ -e /dev/ninelives ] && say "ok the module is loaded, signed by $(modinfo -F signer ninelives)"
+say "dkms: $(dkms status -m ninelives)"
+cp "$(modinfo -n ninelives)" /root/; cd /root; case ninelives.ko* in *) unzstd -qf ninelives.ko.zst 2> /dev/null || unxz -f ninelives.ko.xz 2> /dev/null;; esac
+rmmod ninelives; strip --strip-debug -o unsigned.ko ninelives.ko   # strip drops what is appended: the signature
+refused=$(insmod unsigned.ko 2>&1) && say "NOT refused: a module without a signature" || say "ok refused without a signature: $refused"
+modprobe ninelives && say "ok the signed one loads again"
+if [ -e /dev/kvm ]; then ROUNDS=20 /root/nine/prove/probes/kept/run > /root/kept 2>&1; say "$([ $? = 0 ] && echo ok) kills: $(tail -1 /root/kept)"; else say "no KVM in here, so no kills"; fi
+IN
+cat > "$work/www/user-data" <<'IN'
+#cloud-config
+runcmd:
+  - [sh, -c, "curl -fsSo /root/inside http://10.0.2.2:PORT/inside && bash /root/inside"]
+IN
+echo "instance-id: $RANDOM" > "$work/www/meta-data"; : > "$work/www/vendor-data"
+port=$((20000 + RANDOM % 20000)); sed -i "s/PORT/$port/g" "$work/www/inside" "$work/www/user-data"
+python3 -m http.server --bind 127.0.0.1 --directory "$work/www" $port > /dev/null 2>&1 & serving=$!
+
+timeout "${WITHIN:-900}" qemu-system-x86_64 -machine q35,smm=on,accel=kvm -cpu host -smp 2 -m 2G -display none -no-reboot \
+    -global driver=cfi.pflash01,property=secure,value=on \
+    -drive if=pflash,format=raw,unit=0,file="$code",readonly=on -drive if=pflash,format=raw,unit=1,file="$work/vars.fd" \
+    -drive file="$work/disk",if=virtio -nic user,model=virtio-net-pci -smbios "type=1,serial=ds=nocloud;s=http://10.0.2.2:$port/" \
+    -serial "file:$work/console" || true
+tr -d '\r' < "$work/console" | grep -a "PROOF" | sed 's/.*PROOF //' | tee "$work/said"
+for want in "SecureBoot enabled" "^ok the module is loaded, signed by An owner" "^ok refused without a signature" "^ok the signed one loads again"; do
+    grep -q "$want" "$work/said" || { echo "FAIL: not said: $want"; exit 1; }
+done
+! grep -q "^ kills" "$work/said" || { echo "FAIL: the kills"; exit 1; }
+echo PASS

@@ -40,6 +40,18 @@ PATIENCE = 20
 HOLDER = Path("/dev/ninelives")
 MODULE = Path("/lib/modules") / os.uname().release / "updates/ninelives.ko"
 AT_START = Path("/etc/modules-load.d/ninelives.conf")
+SOURCE = ("Kbuild", "ninelives.c", "ninelives.h")
+SOURCES = Path("/usr/src")
+# The public halves of the keys that DKMS signs with, on Ubuntu and elsewhere.
+KEYS = ("/var/lib/shim-signed/mok/MOK.der", "/var/lib/dkms/mok.pub")
+DKMS = """PACKAGE_NAME="ninelives"
+PACKAGE_VERSION="{version}"
+BUILT_MODULE_NAME[0]="ninelives"
+DEST_MODULE_LOCATION[0]="/updates"
+MAKE[0]="make -C ${{kernel_source_dir}} M=${{dkms_tree}}/${{PACKAGE_NAME}}/${{PACKAGE_VERSION}}/build modules"
+CLEAN="true"
+AUTOINSTALL="yes"
+"""
 LOCK = Path("/run/ninelives.lock")
 
 
@@ -273,8 +285,10 @@ def hold(file=None):
         source = Path(__file__).resolve().with_name("kernel")
         if not source.exists():
             raise Refused(f"the module's source is to be at {source}: unpack kernel.tar.gz of the release there")
+        if shutil.which("dkms"):
+            return by_dkms(source) or taken()
         with tempfile.TemporaryDirectory() as built:
-            for name in ("Kbuild", "ninelives.c", "ninelives.h"):
+            for name in SOURCE:
                 shutil.copy2(source / name, built)
             done = subprocess.run(["make", "-C", kernel / "build", f"M={built}", "modules"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if done.returncode:
@@ -283,12 +297,48 @@ def hold(file=None):
     MODULE.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(file, MODULE)
     subprocess.run(["depmod"], check=True)
+    return taken() + " A new kernel needs this again."
+
+
+def by_dkms(source):
+    """Has DKMS build the module, as virtax has it build its own: signed with the same key, and built again for each new kernel."""
+    version = hashlib.sha256(b"".join((source / name).read_bytes() for name in SOURCE)).hexdigest()[:12]
+    kept = SOURCES / f"ninelives-{version}"
+    kept.mkdir(parents=True, exist_ok=True)
+    for name in SOURCE:
+        shutil.copy2(source / name, kept)
+    (kept / "dkms.conf").write_text(DKMS.format(version=version))
+    for before in dkms_versions() - {version}:
+        forget(before)
+    if version not in dkms_versions():
+        subprocess.run(["dkms", "add", "-m", "ninelives", "-v", version], check=True, capture_output=True)
+    done = subprocess.run(["dkms", "install", "--force", "-m", "ninelives", "-v", version], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if done.returncode:
+        raise Refused(f"DKMS cannot build the module:\n{done.stdout[-2000:]}")
+    MODULE.unlink(missing_ok=True)  # one that was put there by hand would be found first
+
+
+def dkms_versions():
+    said = subprocess.run(["dkms", "status", "-m", "ninelives"], capture_output=True, text=True).stdout
+    return set(re.findall(r"^ninelives/([0-9a-f]+)", said, re.M))
+
+
+def forget(version):
+    subprocess.run(["dkms", "remove", "-m", "ninelives", "-v", version, "--all"], capture_output=True)
+    shutil.rmtree(SOURCES / f"ninelives-{version}", ignore_errors=True)
+
+
+def taken():
+    """Has the kernel take the module that is in its place, now and at each start."""
     AT_START.write_text("ninelives\n")
     if not HOLDER.exists():
         done = subprocess.run(["modprobe", "ninelives"], capture_output=True, text=True)
+        if "Key was rejected" in done.stderr:
+            raise Refused("Secure Boot is on, and the key that the module is signed with is not enrolled. virtax's own module needs the same key. "
+                          f"Run mokutil --import {next((key for key in KEYS if Path(key).exists()), KEYS[0])}, start the server again and say yes on its console. Then run ninelives hold")
         if done.returncode:
             raise Refused(f"the kernel does not take the module: {done.stderr.strip()}")
-    return "It is loaded. A machine that starts from now on, or is renewed, also outlives one kill of its monitor and its keeper. A new kernel needs this again."
+    return "It is loaded. A machine that starts from now on, or is renewed, also outlives one kill of its monitor and its keeper."
 
 
 def with_module():
@@ -307,6 +357,9 @@ def let_go():
     """Takes the module away; the kernel keeps it while a machine is held, until the server starts again."""
     AT_START.unlink(missing_ok=True)
     MODULE.unlink(missing_ok=True)
+    if shutil.which("dkms"):
+        for version in dkms_versions():
+            forget(version)
     if HOLDER.exists():
         subprocess.run(["rmmod", "ninelives"], capture_output=True)
 
