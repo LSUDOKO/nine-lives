@@ -1,24 +1,32 @@
-# virtax's own suite of its storage server on virtax with every patch. Four tests are left out: on these
-# runners they fail on untouched virtax 0.1.30 as well (evidence/2027-01-02-storage-suite).
-name: storage suite
+name: the take-over test again and again
 on:
-  workflow_dispatch:
-  pull_request: { paths: ['patches/**', '.github/workflows/storage.yml'] }
+  push: { branches: [take-over-again] }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
 jobs:
-  suite:
+  again:
     runs-on: ubuntu-26.04
-    timeout-minutes: 55
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { runner: [1, 2, 3, 4, 5, 6] }
     steps:
       - uses: actions/checkout@v6
       - run: |
           sudo apt-get update -qq && sudo apt-get install -qqy libelf-dev libssl-dev libclang-dev protobuf-compiler > /dev/null
           tools/build source
-          cd .build/virtax
-          PATH=$PWD/../zig:$PATH CARGO_TARGET_DIR=$PWD/../target CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-            cargo test --release --locked --package virtax-storage -- \
-            --skip a_region_written_over_and_over_keeps_the_log_near_what_its_map_reaches \
-            --skip power_loss::a_freeze_after_a_failed_tail_was_ended_early_is_told_whole_after_a_stop \
-            --skip power_loss::a_whole_copy_an_older_build_left_keeps_what_a_checkpoint_made_safe \
-            --skip short_pool::a_pool_full_of_what_was_written_over_comes_free_by_itself
+          cd .build/virtax; export CARGO_TARGET_DIR=$PWD/../target CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 PATH=$PWD/../zig:$PATH
+          patched=$(git rev-parse HEAD); mkdir -p /tmp/e
+          for tree in untouched patched; do
+            git checkout -q --force --detach $([ $tree = patched ] && echo $patched || echo ffa62d95155b3dc170f036f0379750c07e4de904)
+            cp "$(cargo test --release --locked --package virtax-storage --test engine --no-run --message-format=json 2>/dev/null | jq -r 'select(.executable != null and .target.name == "engine").executable')" /tmp/e/$tree
+          done
+          lscpu | grep "Model name"
+      - run: |
+          cd .build/virtax/worker/storage
+          once() { o=/tmp/o.$1.$3; RUST_BACKTRACE=0 timeout 300 "/tmp/e/$1" --exact "$2" > "$o" 2>&1 && echo "$1 $2 ok" || { echo "$1 $2 FAILED"; grep -A4 panicked "$o" | cut -c1-900 > "/tmp/why.$1.$3"; }; }
+          export -f once
+          for i in $(seq 60); do echo patched stood_by::a_lost_workers_disk_is_taken_over_at_the_last_mark_and_never_past_it t$i; done > /tmp/list
+          for i in $(seq 12); do for b in untouched patched; do echo $b follow::a_short_pool_gives_the_log_kept_for_a_follower_back_before_writes_wait f$i; done; done >> /tmp/list
+          timeout 25m xargs -P 8 -L 1 bash -c 'once "$0" "$1" "$2"' < /tmp/list > /tmp/runs || true
+          sort /tmp/runs | uniq -c; for w in $(ls /tmp/why.* 2>/dev/null | head -12); do echo "== $w"; cat $w; done
