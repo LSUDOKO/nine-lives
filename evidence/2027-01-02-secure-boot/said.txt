@@ -1,0 +1,8 @@
+kernel 7.0.0-48-generic, SecureBoot enabled
+hold: It is loaded. A machine that starts from now on, or is renewed, also outlives one kill of its monitor and its keeper. 
+ok the module is loaded, signed by An owner of this server
+dkms: ninelives/5d60b268ed03, 7.0.0-48-generic, x86_64: installed
+ok refused without a signature: insmod: ERROR: could not insert module unsigned.ko: Key was rejected by service
+ok the signed one loads again
+ok kills: 20 of 20 were read and ran on after every process was dead
+end

@@ -24,6 +24,42 @@ class Tool(unittest.TestCase):
             with self.assertRaisesRegex(tool.Refused, "kernel.tar.gz"):
                 tool.hold()
 
+    def test_dkms_builds_the_module_and_the_version_before_goes(self):
+        """A stand-in for DKMS keeps what is added in a file, as the real one does in its tree."""
+        state, log = tool.RUN / "state", tool.RUN / "log"
+        state.write_text("ninelives/0123456789ab, 7.0: installed\n")
+        (tool.RUN / "usr/ninelives-0123456789ab").mkdir(parents=True)
+        bins = tool.RUN / "bin"
+        bins.mkdir()
+        (bins / "dkms").write_text(f"""#!/bin/sh
+echo "$@" >> {log}
+case $1 in
+status) cat {state} ;;
+add) echo "ninelives/$5: added" >> {state} ;;
+remove) sed -i "/$5/d" {state} ;;
+esac
+""")
+        (bins / "dkms").chmod(0o755)
+        with patch.dict(os.environ, {"PATH": f"{bins}:{os.environ['PATH']}"}), patch.object(tool, "SOURCES", tool.RUN / "usr"), \
+                patch.object(tool, "MODULE", tool.RUN / "by-hand.ko"):
+            (tool.RUN / "by-hand.ko").touch()
+            source = Path(__file__).resolve().parent.parent / "kernel"
+            tool.by_dkms(source)
+            [version] = tool.dkms_versions()
+            kept = tool.RUN / f"usr/ninelives-{version}"
+            self.assertEqual({one.name for one in kept.iterdir()}, {*tool.SOURCE, "dkms.conf"})
+            self.assertIn("M=${dkms_tree}/", (kept / "dkms.conf").read_text())
+            self.assertFalse((tool.RUN / "usr/ninelives-0123456789ab").exists())
+            self.assertFalse((tool.RUN / "by-hand.ko").exists())
+            tool.by_dkms(source)
+            self.assertEqual(log.read_text().count("add "), 1)
+
+    def test_a_key_that_is_not_enrolled_is_said(self):
+        no = subprocess.CompletedProcess([], 1, "", "modprobe: ERROR: could not insert 'ninelives': Key was rejected by service")
+        with patch.object(tool, "AT_START", tool.RUN / "start"), patch.object(tool, "HOLDER", tool.RUN / "no-device"), \
+                patch.object(tool.subprocess, "run", return_value=no), self.assertRaisesRegex(tool.Refused, "mokutil --import"):
+            tool.taken()
+
     def test_competing_process_and_abrupt_exit(self):
         child = subprocess.Popen([sys.executable, "-c",
             "import fcntl,sys,time; f=open(sys.argv[1],'a'); fcntl.flock(f,2); "
