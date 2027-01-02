@@ -191,7 +191,8 @@ for each new kernel, and builds it with `make` where it has not. Where it cannot
 
 - Without the module: the monitor and its keeper killed in the same instant, and with that the
   kernel's out-of-memory killer.
-- The host's kernel.
+- The host's kernel. [A second change to virtax](lost-server.md), on a branch of its own, has another server
+  stand by for that.
 - Nine monitors in a row that live less than 250 ms each: then the machine itself is what
   kills them.
 - An order to stop it. SIGTERM ends a monitor and its machine, as before; also a new monitor that

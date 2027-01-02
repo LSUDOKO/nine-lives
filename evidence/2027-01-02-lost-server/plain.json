@@ -1,0 +1,39 @@
+{
+ "asked": 7293,
+ "wrong": 0,
+ "error": "ConnectionResetError: [Errno 104] Connection reset by peer",
+ "gaps": [],
+ "waits": {
+  "answers": 7293,
+  "p50_ms": 0.9,
+  "p90_ms": 1.7,
+  "p99_ms": 3.2,
+  "p100_ms": 13.5
+ },
+ "end": null,
+ "first": {
+  "count": 0,
+  "chain": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "lines": 0,
+  "last": null,
+  "gaps": 0,
+  "rows": 0,
+  "last_row": null,
+  "integrity": "ok",
+  "boot": "605ab90b-279b-49ad-ac13-27f478e4127f",
+  "pid": 1,
+  "started": 1798889764.9338608,
+  "now": 1798889770.7789223,
+  "up": 6.509609536
+ },
+ "count": 7293,
+ "chain": "9d347f424e037aecaf0c54fadbe34ef919c42de62ad269d402a5e1f12650e2ab",
+ "before": {
+  "answers": 7293,
+  "p50_ms": 0.9,
+  "p90_ms": 1.7,
+  "p99_ms": 3.2,
+  "p100_ms": 13.5
+ },
+ "after": null
+}

@@ -276,6 +276,14 @@ def boundary():
             ("Every process of virtax dies, 501 machines on it", "the kernel module", "1,503 of 1,503"),
             ("The storage server dies as well", "the keeper, and the disk follows", "60 of 60"),
             ("A new build of the monitor is broken", "the build before it", f"{bank['events'][2]['pause_us'] / 1000:.1f} ms, PostgreSQL sessions kept"))
+    lost = [json.loads(line) for line in (root / "evidence/2027-01-02-lost-server/final.jsonl").read_text().splitlines()]
+    def went(*kinds):
+        of = [turn for turn in lost if turn["kind"] in kinds]
+        assert all(turn["ok"] for turn in of)
+        return f"{len(of)} of {len(of)}, at most {max(turn['client_waited_s'] for turn in of):.1f} s"
+    stood = (("Its server's Linux is reset, or panics", "the server that stands by", went("reset", "panic")),
+             ("Its server is cut from the network", "the server that stands by", went("cut")),
+             ("The server that stands by is lost", "its own server", went("standby")))
     tried = (("The database's machine stops", "a synchronous standby", "the server"),
              ("A copy of the service is killed", "a warm copy", "the gateway"),
              ("It is killed again after the repair", "a copy made meanwhile", "the gateway"),
@@ -295,9 +303,10 @@ def boundary():
                 body += text(x, at, said, 16, BONE if x == 64 else "#e6d9ca")
         y += tall + 20
     part("Nine Lives, as it is installed: the same machine goes on", ("what is lost", "kept by", "measured"), ours, EMBER, "#2a120d", "")
+    part("With a second server that stands by, a branch of its own: the same machine goes on", ("what is lost", "kept by", "measured: survived, the client waited"), stood, AMBER, "#21160d", "")
     part("Experiments: another copy answers in its place", ("what is lost", "answered by", "has to stay up"), tried, "#8a766b", "#1a1210", 'stroke-dasharray="6 5"')
-    body += text(40, y + 16, "Not solved by either: the same virtax machine going on after its own server has lost its kernel or its power.", 16, AMBER)
-    return chart(1200, y + 44, "What is lost, and what goes on", "Above, all that it takes is one server whose Linux still runs. Below, a second copy and somebody to choose between the two.", body)
+    body += text(40, y + 16, "Not solved: the loss of both servers, or of the third one that has virtax's control node and object storage.", 16, AMBER)
+    return chart(1200, y + 44, "What is lost, and what goes on", "Above, one server whose Linux still runs is enough. In the middle, a second server has each round before the world sees it. Below, a second copy answers.", body)
 
 
 def takeover():

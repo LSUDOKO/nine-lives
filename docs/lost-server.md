@@ -1,0 +1,109 @@
+# When the whole server is lost
+
+`ninelives install` keeps a machine on its server. This page is about the next step: a virtax machine that goes on, with its memory, its processes, its disk and its open TCP connections, **after the server it ran on is gone**. It works, it was proved by taking servers away, and it is a second change to virtax beside the released one. It is not part of v0.4.0.
+
+- The code: [the branch `nine-lives-twin` of the fork](https://github.com/LSUDOKO/virtax/compare/nine-lives...nine-lives-twin), on top of the twelve commits of Nine Lives.
+- The proof: [`experiments/lost_server/`](../experiments/lost_server).
+- What it showed: [`evidence/2027-01-02-lost-server/`](../evidence/2027-01-02-lost-server).
+
+## What was shown
+
+One machine lost its server, or the server that stood by for it, 17 times in a row: **17 of 17 survived**. In all 127,677 answers in order, none wrong, and 127,677 of 127,677 lines on the disk at the end.
+
+| What happens to the server | Survived | The machine is then on | The client waited, at most |
+| --- | ---: | --- | ---: |
+| Linux reset at once (`sysrq b`) | **5 of 5** | the other server | 4.0 s |
+| A kernel panic (`sysrq c`) | **3 of 3** | the other server | 4.0 s |
+| Cut from the network for 20 s | **3 of 3** | the other server | 4.0 s |
+| virtax's worker and storage server killed | **2 of 2** | the other server | 4.0 s |
+| The same, and started again at once | **2 of 2** | the server it was on | 1.1 s |
+| The server that stands by reset | **2 of 2** | the server it was on | 2.1 s |
+
+All of it ran on one build of [the branch](https://github.com/LSUDOKO/virtax/tree/nine-lives-twin), with nobody touching anything in between. Of the answers, 2,157 came while a server stood by. The others came after the loss, from a machine that had nobody standing by until the next turn. The [earlier series](../evidence/2027-01-02-lost-server) are there too, with the turns that failed and [what was mended](#faults-it-met) for them.
+
+Three AWS servers: two that run machines, and one with virtax's control node, its ingress, its object storage and the client. In the machine a program answers questions over one TCP connection that is never opened again. Each answer is the next number of a count that only its memory has, with a hash over every question before it. Before it answers, it writes the question to a file, synced, and every tenth to an SQLite database.
+
+A turn counts only if all of this holds:
+
+- No answer is wrong, missing or given twice, and the connection is the one from before.
+- It is the same process in the same boot of the machine.
+- The file and the database hold every answer that was given. They are read from the disk anew, with the page cache dropped, **after the lost server is back** and has done whatever it does on its return.
+- `PRAGMA integrity_check` says `ok`.
+
+**And one that never came back.** At last the server under the machine was terminated through the EC2 API, with its operating system given no time to shut down, 92 s into a client's run through virtax's ingress. The client waited 4.0 s, and went on over the same connection: 51,000 answers in order, none wrong. All 80,059 lines since the machine's start were right on the disk, as the other server reads it. [What the client saw](../evidence/2027-01-02-lost-server/terminated.json).
+
+**The control.** The same reset under a machine that nobody stood by for: the client's connection was reset, and the machine started cold, with its count at 0, once its server was back. [Its data](../evidence/2027-01-02-lost-server/plain.json).
+
+The connection also held for a client on a laptop over the open internet, in a reset and in a panic. That laptop's own line was too poor for its times to mean anything. [All of the runs, and which do not count](../evidence/2027-01-02-lost-server).
+
+These are resets, panics, cuts and terminations of EC2 servers. Nobody pulled the plug of a physical one.
+
+## How it works
+
+It is a live move that never ends.
+
+1. A machine with the label `standby=true` is moved with virtax's own `vx machine move`. Where the move would switch, it goes on instead: the machine keeps running on **A**, and **B** stands by.
+2. Every 40 ms A holds the machine still, and takes its state and the pages it wrote. It asks the storage server for a **mark** in the log of each disk: the place up to which the disk belongs to this round. All of it goes to B.
+3. B lays the memory, follows the disks exactly to the marks, and answers.
+4. What the machine gave its net to send during the round is **held back until B has answered**. So nobody outside has ever seen an answer that B does not know of.
+5. If B hears nothing for 3 s, it asks virtax's cluster log for the machine. If A is not answered for 2 s, it holds the machine still and asks the same log to call the move off. The log puts one first and refuses the other. No clock decides, so two servers never both run the machine.
+6. B has the disks from the last mark, writes into a new layer of its own, and runs the machine with virtax's own `prepare` and `restore`. TCP sends again what was lost in between, and the connections go on.
+
+Steps 1, 5 and 6 are virtax's own move, cluster log and restore. What is new is the mark, the round without an end, the hold of the net, and both ends of giving up.
+
+## What it costs
+
+| For a machine of one processor and 256 MiB | Nobody stands by | A server stands by |
+| --- | ---: | ---: |
+| One question and its answer, half within | 0.8 to 0.9 ms | 41 ms |
+| The same, 99 of 100 within | 2.7 to 3.5 ms | 43 to 46 ms |
+| Computing | 100% | 45% |
+| Synced writes of 4 KiB, a second | 12,263 | 3,036 |
+| Writing over 64 MiB of memory, times a second | 1,107 | about 1 |
+
+An answer waits for its round, so a conversation that asks one thing at a time gets some 24 answers a second instead of hundreds. Many at once do not wait for each other. The machine is held still for 10 to 11 ms in half of the rounds, and for more where it writes much memory: up to 122 ms in this test. **The last row is the worst case**: each page written goes over the network before the round ends. This is for a small service that must not go away, not for a busy database. [The numbers](../evidence/2027-01-02-lost-server/cost.txt).
+
+It is asked for with a label. A machine without the label takes none of this path.
+
+## Faults it met
+
+The proof found three faults in this change, and each is mended and has its turns in the evidence.
+
+| Fault | How it showed | What was wrong |
+| --- | --- | --- |
+| Blocks of zeros on the disk, later | SQLite said `malformed` two losses after the one that did it | A server that came back trusted its own unsynced copy of a layer that the other had closed meanwhile. It now keeps a synced record of who stood by |
+| A disk that nobody could open | `two segments are its Map segment 0` | A worker that came back completed a layer that the other had closed |
+| A machine that hears and never speaks | After worker and storage server were killed and came back at once | The hold of the net was lifted, and no net was told of it |
+
+The first two have tests in virtax's storage suite that failed before, one of them under its power-loss simulator. The third is caught by the kind `restart`. Before the disk was read with the cache dropped, the proof did not see the first fault at all: the machine's memory hid it.
+
+## What it does not do
+
+- **It is asked for, machine by machine**, and it begins some seconds after the move is asked for.
+- **After a loss nobody stands by until the machine is moved again.** Nothing does that by itself yet.
+- Control node, ingress and object storage have to stay up. Here they were on a third server.
+- It was tried with machines of one processor and 256 MiB. A bigger one that writes more memory is held still for longer, and that is not measured.
+- A connection that goes out of the machine under its server's own address is not carried over, and `vx machine exec` is not held back, and is refused now and then, when it comes while the machine is held still.
+- While a server stands by, no points are captured.
+- If both servers are lost, so is the machine.
+
+## Tests
+
+virtax's own tests on the branch, with those that it adds, on the third server:
+
+| Crate | Passed | Failed | Left out, as virtax marks them |
+| --- | ---: | ---: | ---: |
+| The monitor, `virtax-vmm` | 339 | 0 | 188 |
+| The storage server, `virtax-storage` | 698 | 0 | 32 |
+| The worker, `virtax-worker` | 1,351 | 1 | 44 |
+| The cluster's log, `virtax-cluster` | 699 | 0 | 1 |
+
+The one that failed, of the worker's name server, fails on untouched virtax 0.1.30 on that server too. The branch also mends a thing in v0.4.0: a test of virtax's asks that each signal handler runs on a stack of its own, and one of the keeper's did not. Six tests are new: five of the storage server and one of the cluster's log. What the worker does while it stands by has no unit test: its test is the loss of servers above.
+
+## Run it
+
+[`experiments/lost_server/README.md`](../experiments/lost_server/README.md) says how, with three servers of your own.
+
+## Who did it before
+
+Holding the output until a second server has the state is [Remus](https://www.usenix.org/legacy/event/nsdi08/tech/full_papers/cully/cully.pdf) (Cully et al., NSDI 2008), and QEMU has COLO. Among the entries of this hackathon, [Keepsake](https://github.com/iftikar0016/keepsake) holds answers until a copy has them. What is new here is doing it inside virtax, for its own layered disks and with its own cluster log as the judge.
