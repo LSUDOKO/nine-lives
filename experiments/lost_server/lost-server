@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Loses the server a machine runs on, again and again, while another stands by.
+Runs on the third server, which has the cluster's control and the client.
+
+lost-server KIND... [--machine NAME] [--seconds 16] [--out FILE]
+Kinds: reset (sysrq b), panic (sysrq c), cut (every packet but ssh dropped for
+20 s), worker (kill -9 of virtax-worker and virtax-storage), restart (the same,
+and both are started again at once), standby (the server
+that stands by is reset, and the machine is to run on where it is).
+"""
+import argparse, json, re, subprocess, sys, time
+from pathlib import Path
+
+here = Path(__file__).parent
+words = argparse.ArgumentParser()
+words.add_argument("kinds", nargs="+")
+words.add_argument("--seconds", type=int, default=16)
+words.add_argument("--machine", default="twin")
+words.add_argument("--out", default="out/losses.jsonl")
+words = words.parse_args()
+
+
+def ssh(host, line, check=True, timeout=12, tries=4):
+    # The laptop's own line to the servers may drop: what is asked here may be asked again.
+    for left in reversed(range(tries)):
+        try:
+            done = subprocess.run(["ssh", "-o", "ConnectTimeout=4", host, line], text=True, capture_output=True, timeout=timeout)
+            if done.returncode != 255 or not left:
+                break
+        except subprocess.TimeoutExpired:
+            if not left:
+                raise
+        subprocess.run(["ssh", "-O", "exit", host], capture_output=True)
+    if check and done.returncode:
+        raise RuntimeError(f"{host}: {line[:80]}: {done.stderr[-400:]}")
+    return done.stdout
+
+
+def on_c(line, check=True):
+    done = subprocess.run(["bash", "-c", ". ~/lab.env; cd ~/lost_server; " + line], text=True, capture_output=True, timeout=30)
+    if check and done.returncode:
+        raise RuntimeError(f"{line[:80]}: {done.stderr[-400:]}")
+    return done.stdout
+
+
+machine = on_c(f"cat {words.machine}.id").strip()
+
+
+def where():
+    got = on_c(f"vx machine get {machine}")
+    return re.search(r"Worker: (\S+)", got)[1], re.search(r"Phase: (\S+)", got)[1], re.search(r"10\.64\.[0-9.]+", got)[0]
+
+
+def until(what, true, most=120):
+    began = time.time()
+    while time.time() - began < most:
+        try:
+            if true():
+                return time.time() - began
+        except (RuntimeError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.5)
+    raise RuntimeError(f"not within {most} s: {what}")
+
+
+def journal(host, since, pattern):
+    said = ssh(host, f"sudo journalctl -u virtax-worker -u virtax-storage --since '@{since:.0f}' --no-pager -o cat", check=False)
+    said = re.sub(r"\x1b\[[0-9;]*m", "", said)
+    return [line for line in said.splitlines() if re.search(pattern, line)]
+
+
+kill = dict(
+    reset="sudo sh -c 'echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger'",
+    panic="sudo sh -c 'echo 1 > /proc/sys/kernel/sysrq; echo 1 > /proc/sys/kernel/panic; echo c > /proc/sysrq-trigger'",
+    cut="sudo systemd-run -q sh -c 'nft \"add table inet cut; add chain inet cut in { type filter hook input priority -500; policy drop; }; add rule inet cut in tcp dport 22 accept; add chain inet cut out { type filter hook output priority -500; policy drop; }; add rule inet cut out tcp sport 22 accept; add chain inet cut on { type filter hook forward priority -500; policy drop; }\"; ip link show >/dev/null; sleep 20; nft delete table inet cut'",
+    worker="sudo systemctl kill --kill-whom=main -s KILL virtax-worker virtax-storage",
+)
+kill["standby"] = kill["reset"]
+# Back at once: the worker is there again before the other one takes it for lost.
+kill["restart"] = kill["worker"] + "; sleep 0.1; sudo systemctl restart virtax-storage virtax-worker"
+
+
+def once(turn, kind):
+    on, phase, address = where()
+    other = dict(a="b", b="a")[on]
+    until(f"{other} is there", lambda: "active" == ssh(other, "systemctl is-active virtax-worker", check=False).strip()
+          and re.search(rf"^{other} .*alive", on_c("vx node list"), re.M))
+    began = time.time()
+    asked = 0
+
+    def stands():
+        # A server that just came back may not have heard of the move yet, and refuse it: asked again.
+        nonlocal asked
+        if "Moving to:" not in on_c(f"vx machine get {machine}"):
+            asked += 1
+            on_c(f"vx machine move {machine} --to {other}", check=False)
+            return False
+        return journal(on, max(began - 1, time.time() - 12), "has the machine as it was at its last hold")
+
+    until(f"{other} stands by", stands, 60)
+    said_by = round(time.time() - began, 1)
+    until("the program answers", lambda: on_c(f"timeout 1 bash -c '</dev/tcp/{address}/7000' 2>/dev/null && echo yes", check=False).strip() == "yes", 30)
+    out = f"/tmp/asked-{turn}.json"
+    line = ["python3", "asker.py", address, "7000"]
+    line += [str(words.seconds), out]
+    on_c(f"rm -f {out} {out}.live; nohup {' '.join(line)} > {out}.said 2>&1 < /dev/null &")
+    began_asking = time.time()
+    time.sleep(6)
+    lost = other if kind == "standby" else on
+    at = time.time()
+    try:
+        ssh(lost, kill[kind], check=False, timeout=5, tries=1)
+    except subprocess.TimeoutExpired:
+        pass
+    if kind in ("reset", "panic", "standby"):
+        subprocess.run(["ssh", "-O", "exit", lost], capture_output=True)
+    time.sleep(max(0, began_asking + words.seconds - time.time()))
+    until("the client is done", lambda: on_c("pgrep -f [a]sker.py", check=False).strip() == "", 40)
+    answer, error = on_c(f"cat {out}", check=False), on_c(f"tail -c 400 {out}.said", check=False)
+    said = dict(turn=turn, kind=kind, client="c", at=time.strftime("%FT%TZ", time.gmtime(at)), lost=lost, ran_on=on, stood_by_after_s=said_by, moves_asked=asked)
+    try:
+        got = json.loads(answer)
+    except ValueError:
+        got = dict(error=error[-300:], asked=0, wrong=None, gaps=[], waits=None, end=None, first={}, count=None, chain=None)
+    end, first = got["end"] or {}, got["first"]
+    now, phase, _ = where()
+    went = now != on
+    until("the lost server is back", lambda: ssh(lost, "systemctl is-active virtax-worker", check=False).strip() == "active", 150)
+    until("it is alive", lambda: re.search(rf"^{lost} .*alive", on_c("vx node list"), re.M), 60)
+    time.sleep(6)
+    # What the program says comes from the guest's memory: its disk is read anew, with nothing kept.
+    try:
+        disk = json.loads(on_c(f"timeout 25 vx machine exec {machine} -- python3 -c \"$(cat verify.py)\"").strip().splitlines()[-1])
+    except (RuntimeError, ValueError, IndexError) as why:
+        disk = dict(bad=None, why=str(why)[-200:])
+    said.update(runs_on=now, asked=got["asked"], wrong=got["wrong"], error=got["error"], waits_ms=got["waits"],
+                client_waited_s=max([gap["seconds"] for gap in got["gaps"]], default=None),
+                same_connection=got["error"] is None, same_process=bool(end) and all(end[k] == first[k] for k in ("boot", "pid", "started")),
+                lines=end.get("lines"), count=end.get("count"), before=got.get("before"), after=got.get("after"), line_gaps=end.get("gaps"), sqlite=end.get("integrity"), rows=end.get("rows"),
+                hash_same=bool(end) and end["chain"] == (end["last"] or "").split()[-1])
+    said["disk"] = disk
+    said["ok"] = (got["error"] is None and got["wrong"] == 0 and said["same_process"] and said["lines"] == said["count"] == got["count"]
+                  and said["line_gaps"] == 0 and said["sqlite"] == "ok" and said["rows"] == said["count"] // 10 and said["hash_same"]
+                  and disk.get("bad") == 0 and disk["lines"] == said["count"] and disk["sqlite"] == "ok" and disk["rows"] == said["count"] // 10
+                  and phase == "running" and (kind in ("worker", "restart") or went == (kind != "standby")))
+    if went:
+        took = journal(now, at - 1, "the machine is this worker's: it runs on here|a machine whose last came straight runs here")
+        said["taken_over"] = [re.search(r"(asked_ms=\d+|seen_to_ran_us=\d+)", line)[1] for line in took]
+    (here / words.out).parent.mkdir(exist_ok=True)
+    with open(here / words.out, "a") as file:
+        file.write(json.dumps(said) + "\n")
+    print(json.dumps({k: said[k] for k in ("turn", "kind", "ok", "ran_on", "runs_on", "asked", "wrong", "error", "client_waited_s", "waits_ms", "lines", "rows", "sqlite", "disk", "before", "after")}), flush=True)
+    return said["ok"]
+
+
+good = 0
+for turn, kind in enumerate(words.kinds, 1):
+    try:
+        good += once(turn, kind)
+    except Exception as error:
+        print(f"turn {turn}, {kind}: {type(error).__name__}: {error}", flush=True)
+        sys.exit(1)
+print(f"{good} of {len(words.kinds)}")
+sys.exit(good != len(words.kinds))

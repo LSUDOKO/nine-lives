@@ -121,11 +121,11 @@
                 <tr><th scope="row">A second server</th><td>Needed</td><td>Not needed</td></tr>
                 <tr><th scope="row">While all is well</th><td>Sends changed memory to the copy</td><td>Notes device changes in a local journal</td></tr>
                 <tr><th scope="row">The monitor is killed</th><td>Covered</td><td>Covered</td></tr>
-                <tr><th scope="row">The whole server dies</th><td>Covered</td><td>Not covered</td></tr>
+                <tr><th scope="row">The whole server dies</th><td>Covered</td><td>Not in the release. <a href="https://github.com/LSUDOKO/nine-lives#when-the-whole-server-is-lost">A branch covers it</a>, with a second server</td></tr>
               </tbody>
             </table>
           </div>
-          <p class="lead quiet">Failover here means a mirrored machine, as in <a href="https://www.usenix.org/conference/nsdi-08/remus-high-availability-asynchronous-virtual-machine-replication">Remus</a>. The two answer different faults, and a server that matters can use both.</p>
+          <p class="lead quiet">Failover here means a mirrored machine, as in <a href="https://www.usenix.org/conference/nsdi-08/remus-high-availability-asynchronous-virtual-machine-replication">Remus</a>. The two answer different faults. The branch does both: 17 of 17 losses of a server survived on AWS, and the price is a wait of 41 ms for each answer.</p>
         </section>
 
         <section class="limits wrap band" aria-labelledby="limits-title">

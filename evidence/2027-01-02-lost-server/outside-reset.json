@@ -1,0 +1,78 @@
+{
+ "asked": 14,
+ "wrong": 0,
+ "error": null,
+ "gaps": [
+  {
+   "at": 1798889156.2432663,
+   "seconds": 4.727
+  },
+  {
+   "at": 1798889163.6525526,
+   "seconds": 1.196
+  },
+  {
+   "at": 1798889166.5040033,
+   "seconds": 19.583
+  }
+ ],
+ "waits": {
+  "answers": 14,
+  "p50_ms": 386.8,
+  "p90_ms": 4727.2,
+  "p99_ms": 19582.8,
+  "p100_ms": 19582.8
+ },
+ "end": {
+  "count": 127753,
+  "chain": "a4557c8f3a8b3f015ef2182d35de99bf38e08d5210ffd181757719bf6c108fc3",
+  "lines": 127753,
+  "last": "127753 570d6d330466 a4557c8f3a8b3f015ef2182d35de99bf38e08d5210ffd181757719bf6c108fc3",
+  "gaps": 0,
+  "rows": 12775,
+  "last_row": [
+   127750,
+   "ef4daaaea519b7055715e544aa703413cf42335a64b928ed95d48724c6b512c1"
+  ],
+  "integrity": "ok",
+  "boot": "a5431ebd-164a-40cc-81ee-8aba64eb5cab",
+  "pid": 1,
+  "started": 1798888204.1649852,
+  "now": 1798889186.852743,
+  "up": 939.724550181
+ },
+ "first": {
+  "count": 127739,
+  "chain": "e4bd249bb98ee36121350e84c92bd30286f76ded3b349dda489012a85812dfd2",
+  "lines": 127739,
+  "last": "127739 c1920b150ff2 e4bd249bb98ee36121350e84c92bd30286f76ded3b349dda489012a85812dfd2",
+  "gaps": 0,
+  "rows": 12773,
+  "last_row": [
+   127730,
+   "be9dac02b9376785a1502dafec7c95ccca851a089f6ca05fc462bdba95e54164"
+  ],
+  "integrity": "ok",
+  "boot": "a5431ebd-164a-40cc-81ee-8aba64eb5cab",
+  "pid": 1,
+  "started": 1798888204.1649852,
+  "now": 1798889156.028318,
+  "up": 912.02666169
+ },
+ "count": 127753,
+ "chain": "72addc1a16eef2eef183e982688523ac29496e900cbd8a5acbbc79e04ca5f3bb",
+ "before": {
+  "answers": 12,
+  "p50_ms": 386.8,
+  "p90_ms": 1195.6,
+  "p99_ms": 4727.2,
+  "p100_ms": 4727.2
+ },
+ "after": {
+  "answers": 1,
+  "p50_ms": 298.2,
+  "p90_ms": 298.2,
+  "p99_ms": 298.2,
+  "p100_ms": 298.2
+ }
+}

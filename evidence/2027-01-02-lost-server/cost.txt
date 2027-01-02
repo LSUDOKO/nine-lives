@@ -1,0 +1,13 @@
+stood by: {"spins": 3089, "synced_4k_writes": 3049, "sweeps_of_64_mib": 1}
+number=1 rounds=1 held_us_half=12647 held_us_99=12647 held_us_most=12647 bytes=2867200
+number=251 rounds=250 held_us_half=10840 held_us_99=42669 held_us_most=122146 bytes=785375232
+alone: {"spins": 7057, "synced_4k_writes": 12358, "sweeps_of_64_mib": 1107}
+error: the machine cannot do this in the phase it is in
+  phase: paused
+stood by: 
+number=1 rounds=1 held_us_half=11226 held_us_99=11226 held_us_most=11226 bytes=3407872
+alone: {"spins": 7040, "synced_4k_writes": 12229, "sweeps_of_64_mib": 1106}
+stood by: {"spins": 3349, "synced_4k_writes": 3023, "sweeps_of_64_mib": 1}
+number=1 rounds=1 held_us_half=11521 held_us_99=11521 held_us_most=11521 bytes=3280896
+number=251 rounds=250 held_us_half=10236 held_us_99=36681 held_us_most=107356 bytes=749568000
+alone: {"spins": 7227, "synced_4k_writes": 12202, "sweeps_of_64_mib": 1107}
