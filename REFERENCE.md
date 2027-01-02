@@ -12,7 +12,7 @@
   <br>
   <a href="evidence/2027-01-01-thousand-0.1.30"><img alt="9,100 of 9,100 deaths survived" src="https://img.shields.io/badge/deaths%20survived-9%2C100%20of%209%2C100-ff5a36?style=for-the-badge&labelColor=000000"></a>
   <a href="#on-a-real-server"><img alt="Proved on a real server: 15,915 deaths" src="https://img.shields.io/badge/real%20server-15%2C915%20deaths%20survived-ff5a36?style=for-the-badge&labelColor=000000"></a>
-  <a href="#unit-tests"><img alt="332 monitor tests pass" src="https://img.shields.io/badge/monitor%20tests-332%20pass-ffb454?style=for-the-badge&labelColor=000000"></a>
+  <a href="#unit-tests"><img alt="333 monitor tests pass" src="https://img.shields.io/badge/monitor%20tests-333%20pass-ffb454?style=for-the-badge&labelColor=000000"></a>
   <a href="https://github.com/boxd-sh/virtax/releases/tag/v0.1.30"><img alt="Source for virtax 0.1.30" src="https://img.shields.io/badge/virtax-0.1.30-bfad9f?style=for-the-badge&labelColor=000000"></a>
   <a href="https://virtax.dev/hackathon"><img alt="virtax holiday hackathon" src="https://img.shields.io/badge/virtax-holiday%20hackathon-4a150c?style=for-the-badge&labelColor=000000"></a>
   <a href="#licence"><img alt="Licence: PolyForm Noncommercial and Apache-2.0" src="https://img.shields.io/badge/licence-PolyForm%20NC%20%2B%20Apache--2.0-8a766b?style=for-the-badge&labelColor=000000"></a>
@@ -39,7 +39,7 @@ That was done with 501 machines on [a real server](#on-a-real-server), three tim
 
 **With a second server that stands by, it goes on after its whole server is lost.** On AWS 17 of 17 turns in a row were survived: its server reset, panicked or cut from the network 11 times, the server that stood by reset twice, and virtax's own processes killed 4 times. All 127,677 answers came in order, none wrong, and every one of them was on the disk. At last its server was terminated for good: the client waited 4.0 s and went on over the same connection. This is [in the release since v0.5.0](#when-the-whole-server-is-lost), asked for machine by machine, and has a price.
 
-Nine Lives is a change to virtax's own monitor, the process that a virtual machine lives in, and since v0.5.0 to its worker and storage server: twenty patches for virtax 0.1.30 ([read the first twelve in a fork of virtax](https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives)) and a small kernel module. On stock virtax a machine dies with its monitor. Here somebody always keeps what KVM needs to go on, and a new monitor takes the machine up where it stood, on the same server, tens of milliseconds later.
+Nine Lives is a change to virtax's own monitor, the process that a virtual machine lives in, and since v0.5.0 to its worker and storage server: twenty-two patches for virtax 0.1.30 ([read the first twelve in a fork of virtax](https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives)) and a small kernel module. On stock virtax a machine dies with its monitor. Here somebody always keeps what KVM needs to go on, and a new monitor takes the machine up where it stood, on the same server, tens of milliseconds later.
 
 <p align="center">
   <img src="docs/media/all.gif" alt="Terminal recording. A list of every virtax process on the server. Then one line kills them all by their control groups. The machine is in life 7 and had stood still for 28.8 ms. The client's count of answers goes on over the same connection, and uptime says that the machine has been up for 2 minutes." width="100%">
@@ -472,7 +472,7 @@ The third is for a machine that has found a write which crashes its monitor. It 
 | [`prove/cost`](prove/cost) | Measures a machine that nobody kills, on both monitors in turns | [No steady cost in speed, 0.2 MiB of memory](#what-it-costs) |
 | [`prove/probes`](prove/probes) | Asks the kernel alone, with no virtax: does a KVM machine outlive a kill of any of its holders? | Passes |
 | [`./try`](try) | The whole way on an empty server | Passes on the released build |
-| [Unit tests](#unit-tests) | The monitor, the tool, the website | 332, 187 and 37 pass |
+| [Unit tests](#unit-tests) | The monitor, the tool, the website | 333, 187 and 37 pass |
 
 ### Death at each of 26 places
 
@@ -575,7 +575,7 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 
 | What | Tests | Run by |
 | --- | --- | --- |
-| The patched monitor | 332 pass in CI. 112 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 30: 28 run in CI, and two, for an interrupt masked as its monitor died and for a disk that is still to come, are run by hand | `tools/build test` |
+| The patched monitor | 333 pass in CI. 112 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 31: 29 run in CI, and two, for an interrupt masked as its monitor died and for a disk that is still to come, are run by hand | `tools/build test` |
 | `ninelives`, the tool | 34 pass | `python3 tests/test_ninelives.py` |
 | All the Python: those 34, the proofs' own code, and the records of the experiments | 162 pass | `python3 -m unittest discover -s tests` |
 | [The part for two servers](docs/lost-server.md#tests), in virtax's own suites | 3,087 pass, and one fails that fails on untouched virtax 0.1.30 too | `cargo test` |
@@ -922,7 +922,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 | Path | What is there |
 | --- | --- |
-| [`patches/`](patches) | The change to virtax, as twenty commits. The first twelve, for one server, are on the branch `nine-lives` of [a fork](https://github.com/LSUDOKO/virtax). 0013 is the watchdog. 0014 to 0019, for two servers, are on `nine-lives-twin` |
+| [`patches/`](patches) | The change to virtax, as twenty-two commits. The first twelve, for one server, are on the branch `nine-lives` of [a fork](https://github.com/LSUDOKO/virtax). 0013 is the watchdog. 0014 to 0019, for two servers, are on `nine-lives-twin`. 0021 and 0022 are two more for two servers |
 | [`kernel/`](kernel) | The kernel module, under GPL-2.0 |
 | [`ninelives`](ninelives) | The operator's tool |
 | [`try`](try) | The whole thing on an empty server |

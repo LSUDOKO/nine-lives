@@ -1,0 +1,237 @@
+From 9226f490325fb51a1d9c98463db21d53e7b25e65 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 21:52:21 +0530
+Subject: [PATCH 22/22] worker: a machine that has nothing to send is held six
+ times less often
+
+Another worker stands by with it. Its vmm says at once when it has given a net
+something to send, and the next round then begins.
+---
+ worker/bin/src/work/stand_by.rs       | 37 ++++++++++++++++++--
+ worker/bin/src/work/tests.rs          |  7 ++++
+ worker/vmm/proto/virtax/vmm/vmm.proto | 12 +++++++
+ worker/vmm/src/orders.rs              | 15 ++++++++
+ worker/vmm/src/vm/virtio/net.rs       | 50 +++++++++++++++++++++++++--
+ 5 files changed, 116 insertions(+), 5 deletions(-)
+
+diff --git a/worker/bin/src/work/stand_by.rs b/worker/bin/src/work/stand_by.rs
+index 85dad84d..7f01657a 100644
+--- a/worker/bin/src/work/stand_by.rs
++++ b/worker/bin/src/work/stand_by.rs
+@@ -10,7 +10,8 @@
+ //! the round. Only then does the machine run on, and only then does its vmm
+ //! give its host what it was given to send until that hold. So nothing the
+ //! world outside has seen of the machine is unknown to the worker that has it
+-//! next.
++//! next. While the machine has nothing to send nobody waits for that, and it
++//! is held only [`QUIET`] so often: its vmm says at once when it has.
+ //!
+ //! Which of the two has the machine is the cluster's to say, never a clock's.
+ //! The one that stands by, told nothing for [`LOST`], asks for the switch the
+@@ -39,8 +40,16 @@ use crate::names::*;
+ use crate::proto as wire;
+ use crate::state::{LiveLeft, Machine, Released, Switch};
+ 
+-/// From one round's hold to the next.
++/// From one round's hold to the next, while the machine has something to send.
+ const EVERY: Duration = Duration::from_millis(40);
++/// And while it has nothing to send: nobody waits for what it did since, and
++/// each hold costs it.
++const QUIET: Duration = Duration::from_millis(240);
++/// A round held for longer than this is not put off: a machine that writes so
++/// much memory would only have more of it to send at once.
++const LIGHT: Duration = Duration::from_millis(40);
++/// Set to 0 on a worker, it holds a silent machine as often as a speaking one.
++const QUIET_MS: &str = "VIRTAX_STANDBY_QUIET_MS";
+ /// How long the machine is held still for a round that is not answered,
+ /// before its move is asked to be called off.
+ const UNANSWERED: Duration = Duration::from_secs(2);
+@@ -181,12 +190,34 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+                 }
+                 Err(error) => break error,
+             }
+-            tokio::time::sleep(EVERY.saturating_sub(began.elapsed())).await;
++            let held = began.elapsed();
++            tokio::time::sleep(EVERY.saturating_sub(held)).await;
++            if held <= LIGHT {
++                self.until_it_speaks(QUIET.saturating_sub(began.elapsed()))
++                    .await;
++            }
+         };
+         module_calls::let_go(reader).await;
+         why
+     }
+ 
++    /// Waits until the machine gave a net something to send, and no longer
++    /// than `within`. A vmm that cannot say is not waited for.
++    async fn until_it_speaks(&mut self, within: Duration) {
++        let within_ms = match std::env::var(QUIET_MS) {
++            Ok(ms) => ms.parse().unwrap_or(0),
++            Err(_) => u32::try_from(within.as_millis()).unwrap_or(0),
++        };
++        if let Some(running) = self.running.as_mut()
++            && within_ms != 0
++        {
++            let _ = running
++                .orders
++                .waiting(vmm::WaitingRequest { within_ms })
++                .await;
++        }
++    }
++
+     /// Why no worker is to stand by with the machine any more, once there is
+     /// a reason.
+     fn no_longer_stood_by(&self, id: &MachineId, to: &NodeName) -> Option<String> {
+diff --git a/worker/bin/src/work/tests.rs b/worker/bin/src/work/tests.rs
+index bd2d6899..d9f7bafe 100644
+--- a/worker/bin/src/work/tests.rs
++++ b/worker/bin/src/work/tests.rs
+@@ -1419,6 +1419,13 @@ impl FakeVmm {
+ 
+ #[tonic::async_trait]
+ impl Vmm for FakeVmm {
++    async fn waiting(
++        &self,
++        _: Request<vmm::WaitingRequest>,
++    ) -> Result<Response<vmm::WaitingAnswer>, Status> {
++        Ok(Response::new(vmm::WaitingAnswer { waiting: true }))
++    }
++
+     async fn throttle(
+         &self,
+         request: Request<vmm::ThrottleRequest>,
+diff --git a/worker/vmm/proto/virtax/vmm/vmm.proto b/worker/vmm/proto/virtax/vmm/vmm.proto
+index 220dda4b..25b73bf3 100644
+--- a/worker/vmm/proto/virtax/vmm/vmm.proto
++++ b/worker/vmm/proto/virtax/vmm/vmm.proto
+@@ -25,6 +25,7 @@ service Vmm {
+   rpc Call(stream CallRequest) returns (stream Characters);
+   rpc Gain(GainRequest) returns (Busy);
+   rpc Seen(SeenRequest) returns (Seen);
++  rpc Waiting(WaitingRequest) returns (WaitingAnswer);
+   rpc Telemetry(TelemetryRequest) returns (stream TelemetryBatch);
+ }
+ 
+@@ -233,6 +234,17 @@ message ResumeRequest {
+   bool holds_output = 1;
+ }
+ 
++// Answers as soon as something that the machine was given to send waits for the
++// worker that stands by (ResumeRequest.holds_output), or once `within_ms` is
++// over.
++message WaitingRequest {
++  uint32 within_ms = 1;
++}
++
++message WaitingAnswer {
++  bool waiting = 1;
++}
++
+ message SaveRequest {
+   // A processor caught in system management mode while it holds a
+   // hypervisor the machine runs itself, which KVM cannot be given back
+diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
+index 13d81ec1..63326bfd 100644
+--- a/worker/vmm/src/orders.rs
++++ b/worker/vmm/src/orders.rs
+@@ -1665,6 +1665,21 @@ impl vmm_server::Vmm for Orders {
+         .await
+     }
+ 
++    async fn waiting(
++        &self,
++        request: Request<proto::WaitingRequest>,
++    ) -> Result<Response<proto::WaitingAnswer>, Status> {
++        let within = Duration::from_millis(request.into_inner().within_ms.min(1000).into());
++        let asked = std::time::Instant::now();
++        loop {
++            let waiting = crate::vm::virtio::net::waiting();
++            if waiting || asked.elapsed() >= within {
++                return Ok(Response::new(proto::WaitingAnswer { waiting }));
++            }
++            tokio::time::sleep(Duration::from_millis(2)).await;
++        }
++    }
++
+     async fn throttle(
+         &self,
+         request: Request<proto::ThrottleRequest>,
+diff --git a/worker/vmm/src/vm/virtio/net.rs b/worker/vmm/src/vm/virtio/net.rs
+index bfa088be..2128b38e 100644
+--- a/worker/vmm/src/vm/virtio/net.rs
++++ b/worker/vmm/src/vm/virtio/net.rs
+@@ -100,6 +100,30 @@ pub fn holds_output() -> bool {
+     HOLDS_OUTPUT.load(std::sync::atomic::Ordering::Acquire)
+ }
+ 
++/// The rings that are held, by where the driver says how much it gave them:
++/// how much it had given when the last of it was let out. A ring that its driver
++/// gave up stays here: at worst the machine is held as often as one that speaks.
++static HELD: Mutex<std::collections::BTreeMap<u64, (Arc<GuestMemoryMmap>, u16)>> =
++    Mutex::new(std::collections::BTreeMap::new());
++
++fn given(memory: &GuestMemoryMmap, ring: u64) -> Option<u16> {
++    // The available ring: its flags, then how many buffers were ever given.
++    memory
++        .load::<u16>(GuestAddress(ring + 2), std::sync::atomic::Ordering::Acquire)
++        .ok()
++        .map(u16::from_le)
++}
++
++/// Whether the machine gave a net something to send since its last release.
++pub fn waiting() -> bool {
++    holds_output()
++        && HELD
++            .lock()
++            .unwrap_or_else(std::sync::PoisonError::into_inner)
++            .iter()
++            .any(|(ring, (memory, out))| given(memory, *ring) != Some(*out))
++}
++
+ /// The ring a pair sends from.
+ const TRANSMIT: usize = 1;
+ /// The longest a paused machine waits for its host to send what was released.
+@@ -329,9 +353,16 @@ impl Net {
+             if index == TRANSMIT && holds_output() {
+                 // A new monitor takes over from one that died between two
+                 // rounds: what is in the ring is released by the next round.
+-                if !matches!(activated, Activated::FromState) {
++                let ring = queue.avail_ring();
++                let out = if matches!(activated, Activated::FromState) {
++                    queue.next_avail()
++                } else {
+                     release(&vhost, memory, active, &self.taps.0[pair])?;
+-                }
++                    given(memory, ring).unwrap_or_else(|| queue.next_avail())
++                };
++                HELD.lock()
++                    .unwrap_or_else(std::sync::PoisonError::into_inner)
++                    .insert(ring, (Arc::clone(memory), out));
+                 continue;
+             }
+             vhost.set_backend(index, Some(&self.taps.0[pair]))?;
+@@ -747,6 +778,21 @@ fn serve_control(
+ mod tests {
+     use super::*;
+ 
++    /// What the driver gave is counted without an end, so that more of it is
++    /// seen also where the count begins again at 0.
++    #[test]
++    fn what_a_driver_gave_is_read_from_its_ring() {
++        let memory = GuestMemoryMmap::from_ranges(&[(GuestAddress(0), 0x1000)]).unwrap();
++        assert_eq!(given(&memory, 0x100), Some(0));
++        memory
++            .write_obj(u16::MAX.to_le(), GuestAddress(0x102))
++            .unwrap();
++        assert_eq!(given(&memory, 0x100), Some(u16::MAX));
++        memory.write_obj(0u16, GuestAddress(0x102)).unwrap();
++        assert_ne!(given(&memory, 0x100), Some(u16::MAX));
++        assert_eq!(given(&memory, 0x1000), None, "a ring outside of the memory");
++    }
++
+     struct Fake(usize);
+ 
+     impl Placed for Fake {
+-- 
+2.56.1
+
