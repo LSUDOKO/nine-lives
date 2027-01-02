@@ -29,6 +29,21 @@ With detection disabled, a connected client timed out after three seconds. With 
 
 **26 of 26 hang locations recovered.** In a separate instrumented build, 13 stops recovered in under 1.7 seconds. The other 13 used the existing 15-second candidate deadline. Two additional single-worker stalls recovered while the heartbeat continued. Four guest CPUs checked 301,026 writes and as many reads with no discrepancy. [Inspect every attempt](evidence/2027-01-02-watchdog/points.json).
 
+### PostgreSQL when the primary fails
+
+A third VM ran **16 PostgreSQL clients**. Each received 32 payment confirmations, then paused inside a new transfer after both accounts had changed. The test killed the Virtax monitor and keeper together and confirmed both exits before proceeding.
+
+| [KVM experiment](https://github.com/LSUDOKO/nine-lives/actions/runs/53299276149) | Acknowledged payments retained | Outcome for 16 open transfers |
+| --- | ---: | --- |
+| Kernel retained the VM | 512/512 | All 16 committed on their original connections |
+| Primary VM lost, synchronous standby promoted | 512/512 | All 16 rolled back. Clients need new connections. |
+
+Both runs reconciled one additional commit with a withheld reply, rejected a conflicting retry and passed PostgreSQL integrity checks after restart. [Inspect the receipts, wallet balances and timing](evidence/2027-01-02-postgres).
+
+**Separate KVM installations.** In a [two-runner test](https://github.com/LSUDOKO/nine-lives/actions/runs/53299440734), the source Virtax services died with 16 transactions open. The surviving payment service retained 64 acknowledged payments, resolved 16 uncertain outcomes and accepted 48 more. All 128 matched after restart. This protocol mirrors payments between databases. It requires a surviving controller to verify the old writer is gone and does not transfer SQL connections.
+
+### Earlier results
+
 | Earlier experiment | Observation | Evidence |
 | --- | --- | --- |
 | Stock Virtax compared with Nine Lives | Stock lost the guest on its first kill. Nine Lives survived 1,000 of 1,000 SIGKILLs with a 16.7 ms median monitor standstill. | [Results and distributions](REFERENCE.md#results) |
