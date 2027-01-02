@@ -325,6 +325,7 @@ The one for the virtax that the server runs: the installer refuses any other. v0
 ```sh
 git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
 curl -fsSLO https://github.com/LSUDOKO/nine-lives/releases/download/v0.5.0/virtax-vmm
+chmod +x virtax-vmm
 sudo ./ninelives install virtax-vmm   # The kernel module and the monitor. Machines that run now are left alone.
 sudo ./ninelives undo                 # Puts virtax's own monitor back.
 ```

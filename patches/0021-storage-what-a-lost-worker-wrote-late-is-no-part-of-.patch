@@ -1,18 +1,18 @@
-From 106e9f987233b9c9368ea39a19b1ef2a9f735206 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
 Date: Sat, 2 Jan 2027 21:52:21 +0530
-Subject: [PATCH 21/22] storage: what a lost worker wrote late is no part of a
- layer another one closed
+Subject: [PATCH] storage: what a lost worker wrote late is no part of a layer
+ another one closed
 
 A worker that is lost and only cut off can still be granted a place for the
 layer and write a segment there, as the other worker closes it. The cluster
 leaves that place as it is, and whoever opened the disk next refused it: two
 segments were the layer's same one. The sealed one is the layer's.
 ---
- worker/storage/src/engine/place.rs      | 28 ++++++++---
+ worker/storage/src/engine/place.rs      | 28 ++++++---
  worker/storage/tests/engine.rs          | 11 +++-
- worker/storage/tests/engine/stood_by.rs | 67 +++++++++++++++++++++++++
- 3 files changed, 98 insertions(+), 8 deletions(-)
+ worker/storage/tests/engine/stood_by.rs | 84 ++++++++++++++++++++++---
+ 3 files changed, 105 insertions(+), 18 deletions(-)
 
 diff --git a/worker/storage/src/engine/place.rs b/worker/storage/src/engine/place.rs
 index 406bbfd0..fe365389 100644
@@ -85,7 +85,7 @@ index befcb249..84345da7 100644
                          layer: layer.clone(),
                      };
 diff --git a/worker/storage/tests/engine/stood_by.rs b/worker/storage/tests/engine/stood_by.rs
-index 2f952c31..4fc9df80 100644
+index 2f952c31..a2d756c4 100644
 --- a/worker/storage/tests/engine/stood_by.rs
 +++ b/worker/storage/tests/engine/stood_by.rs
 @@ -1,6 +1,7 @@
@@ -96,7 +96,31 @@ index 2f952c31..4fc9df80 100644
  
  const SIZE: u64 = 32 * MIB;
  
-@@ -225,6 +226,72 @@ fn a_lost_servers_own_copy_of_the_layer_is_not_read_when_it_comes_back() {
+@@ -62,16 +63,13 @@ fn a_lost_workers_disk_is_taken_over_at_the_last_mark_and_never_past_it() {
+         // The cluster grants a place to whoever asks for the layer, so one
+         // that is only cut off could write a segment of it that this worker
+         // writes too: this worker closes the layer, and writes one of its own.
+-        let chain: &[&str] = if goes_on { &["v-0"] } else { &[] };
+-        let live = if goes_on { "v-1" } else { "v-0" };
+-        if goes_on {
+-            destination
+-                .freeze(&volume, LayerName::from(live))
+-                .expect("the lost worker's layer is closed");
+-            place
+-                .record
+-                .put("v", SIZE, chain, Some(live), Some("worker-1"));
+-        }
++        let (chain, live): (&[&str], _) = (&["v-0"], "v-1");
++        destination
++            .freeze(&volume, LayerName::from(live))
++            .expect("the lost worker's layer is closed");
++        place
++            .record
++            .put("v", SIZE, chain, Some(live), Some("worker-1"));
+         let mut model_there = Model::new(SIZE);
+         model_there.bytes = at_mark;
+         model_there.check(&taken);
+@@ -225,6 +223,72 @@ fn a_lost_servers_own_copy_of_the_layer_is_not_read_when_it_comes_back() {
      model.check(&back.warm(&volume).expect("warm on the server that was lost"));
  }
  
@@ -169,6 +193,3 @@ index 2f952c31..4fc9df80 100644
  /// A worker whose program was lost for a while, and not its server, comes back
  /// with the layer still open, as the one that stood by has closed it: it lets
  /// the volume go, as for a machine that is elsewhere, and writes nothing of a
--- 
-2.56.1
-
