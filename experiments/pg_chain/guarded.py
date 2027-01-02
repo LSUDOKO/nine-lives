@@ -6,6 +6,7 @@
 processes, network, storage directory and monitor of each are their own, the kernel and the pool are shared.
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -15,11 +16,11 @@ from experiments.pg_chain.run import cut, members, observed, wait_for
 from prove.lab import address, here, holders, made, vx
 
 LOSSES = 3
-NODES = [f"pg{n}" for n in range(1, LOSSES + 2)]
+CPUS, MEMORY, FILL = os.environ.get("SIZE", "1 256M 0").split()  # FILL: MiB of its memory written before, read after.
 
 
-def machine(name, disk, net, node, *shape):
-    return made("machine", "create", disk, "--name", name, "--on", node, "--cpus", "1", "--memory", "256M",
+def machine(name, disk, net, node, *shape, cpus="1", memory="256M"):
+    return made("machine", "create", disk, "--name", name, "--on", node, "--cpus", cpus, "--memory", memory,
                 "--net", f"eth0={net}", *shape)
 
 
@@ -34,7 +35,10 @@ def main():
     disk = Path("/run/pg-chain/disk").read_text().strip()  # Made before the nodes joined: they have no name server.
     other = made("disk", "copy", disk, "--name", "guarded-asks")
     vx("disk", "wait", other)
-    works = machine("guarded", disk, net, "pg1", "--label", "standby=true", "--wait", "--", "python3", "-c", (here / "guest/server.py").read_text())
+    works = machine("guarded", disk, net, "pg1", "--label", "standby=true", "--wait", "--", "python3", "-c", (here / "guest/server.py").read_text(),
+                    cpus=CPUS, memory=MEMORY)
+    if int(FILL):
+        vx("machine", "exec", works, "--", "sh", "-c", f"dd if=/dev/urandom of=/dev/shm/some bs=1M count={FILL} && sha256sum /dev/shm/some > /dev/shm/sum")
     asks = machine("guarded-asks", other, net, "pg5", "--wait", "--", "sleep", "infinity")
     # pg5 has the client, so nobody is to stand by there. worker-0 is virtax's own and cannot: it stays, for the guard to find out.
     vx("node", "exclude", "pg5")
@@ -74,6 +78,7 @@ def main():
         guard.terminate()
         guard.wait()
         print(Path("guard.log").read_text())
+    same = int(FILL) and vx("machine", "exec", works, "--", "sha256sum", "-c", "/dev/shm/sum").strip().endswith("OK")
     after, before = said.get("after") or {}, said.get("before") or {}
     checks = {
         "three servers were lost, each a different one": len({turn["lost"] for turn in turns}) == LOSSES,
@@ -81,9 +86,10 @@ def main():
         "the one TCP connection held, no answer lost, repeated or out of order": said.get("asked", 0) > 1 and after.get("answered") == said["asked"] + 1 and not said["broken"],
         "the same boot": bool(after) and after.get("boot") == before.get("boot"),
         "the count in its memory is right": said.get("counted") is True,
+        **({"the memory that was filled reads back as written": same} if int(FILL) else {}),
         "every block of its disk read back as written": bool(after) and after["wrong"] == 0 and not after["errors"] and after["writes"] > before["writes"],
     }
-    result = dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), turns=turns, checks=checks, asked=said.get("asked"), broken=said.get("broken"),
+    result = dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), cpus=int(CPUS), memory=MEMORY, filled_mib=int(FILL), turns=turns, checks=checks, asked=said.get("asked"), broken=said.get("broken"),
                   slowest_ms=max((took for _, took in said.get("slow") or []), default=None), disk={key: after.get(key) for key in ("writes", "reads", "wrong", "errors")},
                   guard=Path("guard.log").read_text().splitlines())
     Path("guarded.json").write_text(json.dumps(result, indent=1))

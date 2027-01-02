@@ -224,7 +224,7 @@ esac
             pass
         clock, asked, cluster = [0], [], {"on": "a", "moving": None}
         members = [dict(kind="ingress", name="i"), dict(kind="worker", name="off", placement="excluded"),
-                   *(dict(kind="worker", name=name, placement="included", health="alive") for name in ("a", "b", "stock"))]
+                   *(dict(kind="worker", name=name, placement="included", health="alive") for name in ("a", "b", "c", "stock"))]
 
         def vx(noun, what, *words):
             if (noun, what) == ("node", "list"):
@@ -238,19 +238,18 @@ esac
 
         def sleep(seconds):
             clock[0] += seconds
-            if clock[0] == 8:  # It is stood by for, and then its server is lost.
+            if clock[0] == 2:  # It is stood by for, and then its server is lost.
                 cluster.update(moving="b")
             if clock[0] == 20:
                 cluster.update(on="b", moving=None)
-            if clock[0] == 21:
+            if clock[0] == 22:
                 raise Enough
         with patch.object(tool, "vx", vx), patch.object(tool.time, "sleep", sleep), \
                 patch.object(tool.time, "monotonic", lambda: clock[0]), patch("builtins.print"):
             with self.assertRaises(Enough):
                 tool.guard()
-        # virtax chooses, and where its choice did not stand by the others are asked in turn, then virtax again.
-        self.assertEqual(asked, [(0, "mch_1", "a", None), (1, "mch_1", "a", "b"), (3, "mch_1", "a", None),
-                                 (7, "mch_1", "a", "b"), (20, "mch_1", "b", None)])
+        # virtax chooses. Where its choice did not stand by another is asked, and after a loss neither that one nor the lost one.
+        self.assertEqual(asked, [(0, "mch_1", "a", None), (1, "mch_1", "a", "b"), (20, "mch_1", "b", "c"), (21, "mch_1", "b", None)])
 
     def test_a_worker_that_stands_by_is_put_in_place_and_undone_with_the_monitor(self):
         self.server("0.1.30")

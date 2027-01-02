@@ -102,8 +102,11 @@ jobs:
       fail-fast: false
       matrix:
         trial: [1, 2, 3, 4, 5]
+        size: [small, big]
     runs-on: ubuntu-26.04
     timeout-minutes: 25
+    env:
+      SIZE: ${{ matrix.size == 'big' && '4 4G 1536' || '1 256M 0' }} # Processors, memory, and MiB of it that are filled.
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v6
@@ -114,7 +117,7 @@ jobs:
       - run: |
           . ~/virtax/env
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" IMAGE=python:3.13-alpine experiments/pg_chain/nodes
-          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" timeout 10m python3 -u -m experiments.pg_chain.guarded
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" "SIZE=$SIZE" timeout 10m python3 -u -m experiments.pg_chain.guarded
       - if: always()
         run: |
           . ~/virtax/env
@@ -123,7 +126,7 @@ jobs:
           for i in {1..5}; do sudo journalctl -u pg-lab-pg$i -n 24 --no-pager -o cat; done
       - if: always()
         uses: actions/upload-artifact@v6
-        with: {name: 'guarded-${{ matrix.trial }}', path: guarded.json}
+        with: {name: 'guarded-${{ matrix.size }}-${{ matrix.trial }}', path: guarded.json}
   compare:
     needs: chain
     if: inputs.profile != 'corrupt'

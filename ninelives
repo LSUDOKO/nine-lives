@@ -574,7 +574,7 @@ def unguarded(listed):
 def guard(every=1, longest=60):
     """Standing by is a move that does not end: a machine that is not moving has nobody. The cluster's log decides
     who has the machine, so a second guard, or one that starts again, does no harm."""
-    asked = {}  # By machine and the server it runs on: when to ask again, how long to wait then, and who did not stand by.
+    asked = {}  # By machine: the server it runs on, when to ask again, how long to wait then, and who was asked or lost.
     while True:
         try:
             listed = json.loads(vx("machine", "list", "--label", "standby=true", "--json"))["machines"]
@@ -584,7 +584,9 @@ def guard(every=1, longest=60):
         for one in unguarded(listed):
             # After a loss it runs on another server, so it is asked for at once. Called off on the same one, later and later.
             which, now = (one["id"], one.get("on")), time.monotonic()
-            at, wait, tried = asked.get(which, (0, every, []))
+            on, at, wait, tried = asked.get(which[0], (which[1], 0, every, []))
+            if on != which[1]:
+                at, wait, tried = 0, every, [*tried, on]  # The lost one may still be in the list as alive.
             if now < at:
                 continue
             try:
@@ -597,7 +599,7 @@ def guard(every=1, longest=60):
             except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
                 to = other
                 print(f"{which[0]} runs on {which[1]} and NOBODY stands by: {reason(error)}", flush=True)
-            asked[which] = now + wait, min(wait * 2, longest), tried + [to] if to else tried
+            asked[which[0]] = which[1], now + wait, min(wait * 2, longest), tried + [to] if to else tried
         time.sleep(every)
 
 
