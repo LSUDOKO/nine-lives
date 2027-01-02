@@ -93,6 +93,13 @@ def replay(root):
         folder = root / f"chain-{trial}"
         r = json.loads((folder / "chain.json").read_text())
         require(r["trial"] == trial, "mislabeled artifact")
+        require(
+            r["data_disk"]
+            and r["mount"] == r["mount_after"]
+            and r["mount"].split()[1:3]
+            in (["/data", "ext4"], ["/data", "xfs"], ["/data", "btrfs"]),
+            "missing database volume",
+        )
         verify_loaded(r, folder / "receipts.tsv.gz", "namespaces")
         records.append(r)
     return summarize(records)

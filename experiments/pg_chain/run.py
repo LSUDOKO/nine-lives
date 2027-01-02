@@ -9,10 +9,11 @@ import subprocess
 import time
 from pathlib import Path
 
-from experiments.continuity import DATA, guest, postgres, require
+from experiments.continuity import guest, postgres, require
 from experiments.pg_chain import encoding, traffic
 from prove.lab import address, holders, made, vx
 
+DATA = "/data/db"
 CLIENTS, LOSSES = 16, 3
 REPORT = Path("chain.json")
 SCHEMA = """
@@ -139,7 +140,17 @@ def provision(r, disk=None):
             "infinity",
         )
 
-    machine = boot(disk, "pg1", "--label", "standby=true")
+    data = made("disk", "create", "2G", "--name", "pg-data")
+    vx("disk", "wait", data)
+    r["data_disk"] = data
+    machine = boot(
+        disk, "pg1", "--block", f"data={data}:/data", "--label", "standby=true"
+    )
+    r["mount"] = guest(machine, "grep ' /data ' /proc/mounts")
+    require(
+        r["mount"].split()[2] in ("ext4", "xfs", "btrfs"),
+        "database needs a disk filesystem",
+    )
     observer = boot(peer, "pg5")
     ip = address(machine)
     password = secrets.token_hex(24)
@@ -150,7 +161,10 @@ def provision(r, disk=None):
         address=ip,
         boot=guest(machine, "cat /proc/sys/kernel/random/boot_id"),
     )
-    guest(machine, "mkdir -p /run/postgresql; chown postgres /run/postgresql")
+    guest(
+        machine,
+        "mkdir -p /run/postgresql /data/db; chown postgres /run/postgresql /data/db",
+    )
     postgres(
         machine,
         f"""umask 077
@@ -325,6 +339,8 @@ def run(r, cloud=None, loaded=False):
         if loaded:
             r["ledger"] = json.loads(query(traffic.LEDGER))
             r["total"] = int(query("SELECT count(*) FROM traffic"))
+        r["mount_after"] = guest(machine, "grep ' /data ' /proc/mounts")
+        require(r["mount_after"] == r["mount"], "changed data mount")
         r["clean"] = True
         r["payments"] = json.loads(
             query(

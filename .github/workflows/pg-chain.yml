@@ -46,10 +46,11 @@ jobs:
       fail-fast: false
       matrix:
         trial: [1, 2, 3, 4, 5]
+        profile: ${{ fromJSON(inputs.profile == 'gigabit' && '["gigabit"]' || inputs.profile == 'unlimited' && '["unlimited"]' || '["unlimited","gigabit"]') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     env:
-      PROFILE: ${{ inputs.profile || 'gigabit' }}
+      PROFILE: ${{ matrix.profile }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v6
@@ -83,7 +84,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: chain-${{ matrix.trial }}
+          name: ${{ matrix.profile }}-chain-${{ matrix.trial }}
           path: |
             chain.json
             receipts.tsv.gz
@@ -93,5 +94,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v6
-        with: {pattern: 'chain-*', path: trials}
-      - run: python3 -m experiments.pg_chain.encoding trials
+        with: {pattern: '*-chain-*', path: trials}
+      - run: |
+          set -eu
+          for profile in ${{ inputs.profile || 'unlimited gigabit' }}; do
+            mkdir "$profile"
+            for n in 1 2 3 4 5; do
+              mv "trials/$profile-chain-$n" "$profile/chain-$n"
+            done
+            python3 -m experiments.pg_chain.encoding "$profile"
+          done
