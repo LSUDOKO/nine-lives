@@ -213,7 +213,7 @@ These are of [the same run](https://github.com/LSUDOKO/nine-lives/actions/runs/5
 
 [`prove/many`](prove/many) does it to a full server. On a runner with 4 processors, 20 machines had their monitors killed in the same 3 ms, five times, and went on after 41 to 239 ms. In five more rounds every process of virtax went with them, 21 machines at once, and all went on after 30 to 200 ms. Every one of the 20 TCP connections lasted the whole time ([data](evidence/2027-01-01-thousand-0.1.30/many-all-of-virtax.json)).
 
-What it asks of you: `make`, `gcc` and the kernel's headers on the server, and no Secure Boot, or a key of your own to sign it with. Where one of these is missing, `install` puts the monitor in place all the same, and says that it did so without the module and why. After an update of the kernel, `ninelives hold` builds it again. [Earlier runs, and the ones that failed](evidence/2027-01-01-held).
+What it asks of you: what virtax's own module asks, `gcc`, `make` and the kernel's headers. Where the server has DKMS, as a virtax worker does, DKMS builds the module, signs it with the server's own key and builds it again for each new kernel. So it loads **with Secure Boot on**: in a machine with Secure Boot, the signed module was loaded, the same module without its signature was refused, and a small KVM machine outlived 20 of 20 kills of every process that held it ([`prove/secure-boot`](prove/secure-boot), [what it said](evidence/2027-01-02-secure-boot)). If the key is not enrolled yet, `install` puts the monitor in place all the same, without the module, and prints the command that enrols it. Without DKMS, run `ninelives hold` after an update of the kernel. [Earlier runs, and the ones that failed](evidence/2027-01-01-held).
 
 ## On a real server
 
@@ -441,7 +441,7 @@ The third is for a machine that has found a write which crashes its monitor. It 
 | [`prove/cost`](prove/cost) | Measures a machine that nobody kills, on both monitors in turns | [No steady cost in speed, 0.2 MiB of memory](#what-it-costs) |
 | [`prove/probes`](prove/probes) | Asks the kernel alone, with no virtax: does a KVM machine outlive a kill of any of its holders? | Passes |
 | [`./try`](try) | The whole way on an empty server | Passes on the released build |
-| [Unit tests](#unit-tests) | The monitor, the tool, the website | 331, 157 and 37 pass |
+| [Unit tests](#unit-tests) | The monitor, the tool, the website | 331, 159 and 37 pass |
 
 ### Death at each of 26 places
 
@@ -545,8 +545,8 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 | What | Tests | Run by |
 | --- | --- | --- |
 | The patched monitor | 331 pass in CI. 112 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 29: 27 run in CI, and two, for an interrupt masked as its monitor died and for a disk that is still to come, are run by hand | `tools/build test` |
-| `ninelives`, the tool | 32 pass | `python3 tests/test_ninelives.py` |
-| All the Python: those 32, the proofs' own code, and the records of the experiments | 157 pass | `python3 -m unittest discover -s tests` |
+| `ninelives`, the tool | 34 pass | `python3 tests/test_ninelives.py` |
+| All the Python: those 34, the proofs' own code, and the records of the experiments | 159 pass | `python3 -m unittest discover -s tests` |
 | The website and its data | 37 pass | `cd site && bun run check` |
 
 <details>
