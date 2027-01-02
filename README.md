@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://youtu.be/SHLo--h-PN4">Film, 2:45</a> ·
   <a href="https://nine-lives.adoranto737.workers.dev">Website</a> ·
   <a href="#try-it">Try it</a> ·
   <a href="docs/design.md">Design</a> ·
@@ -40,6 +41,11 @@ The kills in the first three rows were done to the monitor of v0.4.0. On v0.5.0 
 <p align="center">
   <img src="docs/media/all.gif" alt="A real terminal: one line ends every process of virtax on the server, and the client's connection goes on" width="100%">
   <br><sub><b>A real terminal, in real time.</b> One line kills the worker, the storage server, the control node, the ingress, two monitors and two keepers. The machine stood still for 28.8 ms and its connection went on.</sub>
+</p>
+
+<p align="center">
+  <a href="https://youtu.be/SHLo--h-PN4"><img src="docs/media/film.jpg" alt="The film of Nine Lives on YouTube. A module with a dead, smoking lamp stands beside a smaller one that still glows. Killed. Still running. Same machine, same connection." width="100%"></a>
+  <br><sub><b><a href="https://youtu.be/SHLo--h-PN4">The film, 2 min 45 s.</a></b> The kill in it is a real recording: 22.2 ms, over one connection. It was made for v0.4.0, when the part for two servers was still a branch of its own.</sub>
 </p>
 
 ## What it does with virtax
