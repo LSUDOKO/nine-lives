@@ -166,7 +166,7 @@ def audit(r):
     )
 
 
-def run(r):
+def cluster(r):
     network = made("network", "create", "--name", "bank")
     disk = made(
         "disk", "from-image", "docker.io/library/postgres:17-alpine", "--name", "bank"
@@ -240,6 +240,11 @@ pg_ctl -D {DATA} -l /tmp/log -o "-c listen_addresses=*" start -w""",
         )
     )
     r["sync"] = True
+    return primary, spare, observer, ip, backup, client, query
+
+
+def run(r):
+    primary, spare, observer, ip, backup, client, query = cluster(r)
     # Keep the same backend and a real open transaction through each handoff.
     sql = ["SET synchronous_commit='remote_apply';"]
     for i in range(1, 6):
