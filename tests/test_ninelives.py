@@ -223,13 +223,18 @@ esac
         class Enough(Exception):
             pass
         clock, asked, cluster = [0], [], {"on": "a", "moving": None}
+        members = [dict(kind="ingress", name="i"), dict(kind="worker", name="off", placement="excluded"),
+                   *(dict(kind="worker", name=name, placement="included", health="alive") for name in ("a", "b", "stock"))]
 
-        def vx(what, *words):
+        def vx(noun, what, *words):
+            if (noun, what) == ("node", "list"):
+                return json.dumps({"members": members})
             if what == "list":
                 both = [dict(id="mch_1", phase="running", **cluster), dict(id="mch_2", phase="stopped", on="a")]
                 return json.dumps({"machines": both})
-            asked.append((clock[0], words[0], cluster["on"]))
-            return json.dumps({"moving": "other"})
+            to = words[words.index("--to") + 1] if "--to" in words else None
+            asked.append((clock[0], words[0], cluster["on"], to))
+            return json.dumps({"moving": to or "stock"})
 
         def sleep(seconds):
             clock[0] += seconds
@@ -243,7 +248,9 @@ esac
                 patch.object(tool.time, "monotonic", lambda: clock[0]), patch("builtins.print"):
             with self.assertRaises(Enough):
                 tool.guard()
-        self.assertEqual(asked, [(0, "mch_1", "a"), (1, "mch_1", "a"), (3, "mch_1", "a"), (7, "mch_1", "a"), (20, "mch_1", "b")])
+        # virtax chooses, and where its choice did not stand by the others are asked in turn, then virtax again.
+        self.assertEqual(asked, [(0, "mch_1", "a", None), (1, "mch_1", "a", "b"), (3, "mch_1", "a", None),
+                                 (7, "mch_1", "a", "b"), (20, "mch_1", "b", None)])
 
     def test_a_worker_that_stands_by_is_put_in_place_and_undone_with_the_monitor(self):
         self.server("0.1.30")

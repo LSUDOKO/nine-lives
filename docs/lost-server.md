@@ -66,7 +66,7 @@ vx machine create ... --label standby=true
 ./ninelives guard                          # wherever vx runs
 ```
 
-`guard` has each such machine moved with `vx machine move` when nobody stands by for it. virtax chooses the server. After a loss it asks at once. Where virtax refuses, as when there is no second server, it asks again after 1, 2, 4 and at last 60 seconds, and says why. It decides nothing about who has the machine: if it is not running, or runs twice, virtax's cluster log is still the judge.
+`guard` has each such machine moved with `vx machine move` when nobody stands by for it. virtax chooses the server. If that one cannot stand by, for it still has virtax's own worker, the others are asked in turn. After a loss it asks at once. Where virtax refuses, as when there is no second server, it asks again after 1, 2, 4 and at last 60 seconds, and says why. It decides nothing about who has the machine: if it is not running, or runs twice, virtax's cluster log is still the judge.
 
 ## What it costs
 

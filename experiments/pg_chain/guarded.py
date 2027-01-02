@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from experiments.pg_chain.run import cut, members, observed, wait_for
-from prove.lab import address, find, here, holders, made, vx
+from prove.lab import address, here, holders, made, vx
 
 LOSSES = 3
 NODES = [f"pg{n}" for n in range(1, LOSSES + 2)]
@@ -36,9 +36,8 @@ def main():
     vx("disk", "wait", other)
     works = machine("guarded", disk, net, "pg1", "--label", "standby=true", "--wait", "--", "python3", "-c", (here / "guest/server.py").read_text())
     asks = machine("guarded-asks", other, net, "pg5", "--wait", "--", "sleep", "infinity")
-    # No machine is to be placed on the client's server, or on the runner's first worker, which is virtax's own.
-    for node in set(find(json.loads(vx("node", "list", "--json")), "name")) - set(NODES):
-        print("left out:", node, subprocess.run(["vx", "node", "exclude", node], capture_output=True, text=True).stderr.strip(), flush=True)
+    # pg5 has the client, so nobody is to stand by there. worker-0 is virtax's own and cannot: it stays, for the guard to find out.
+    vx("node", "exclude", "pg5")
     began = time.time()
     guard = subprocess.Popen([sys.executable, "ninelives", "guard"], stdout=open("guard.log", "w"), stderr=subprocess.STDOUT)
     vx("machine", "exec", asks, "--", "python3", "-c",
