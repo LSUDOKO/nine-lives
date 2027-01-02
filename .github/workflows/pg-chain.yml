@@ -52,7 +52,8 @@ jobs:
       - timeout-minutes: 8
         run: |
           . ~/virtax/env
-          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 -m experiments.pg_chain.run
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 -m experiments.pg_chain.run --loaded
+          python3 -m experiments.pg_chain.verify . --environment namespaces
       - if: always()
         run: |
           . ~/virtax/env
@@ -61,4 +62,8 @@ jobs:
           for i in {1..5}; do sudo journalctl -u pg-lab-pg$i -n 24 --no-pager -o cat; done
       - if: always()
         uses: actions/upload-artifact@v6
-        with: {name: chain, path: chain.json}
+        with:
+          name: chain
+          path: |
+            chain.json
+            receipts.tsv.gz

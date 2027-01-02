@@ -74,6 +74,15 @@ def inventory():
     return ids
 
 
+def boot_ids():
+    boots = {node: ssh(node, "cat /proc/sys/kernel/random/boot_id") for node in NODES}
+    require(
+        len(set(boots.values())) == len(NODES) and all(boots.values()),
+        "workers share a kernel",
+    )
+    return boots
+
+
 def holder(node):
     # Use the kernel's descriptors, not a guest-reported process number.
     command = """sudo -n python3 - <<'PYTHON'
