@@ -1,0 +1,35 @@
+diff --git a/worker/bin/src/work/stand_by.rs b/worker/bin/src/work/stand_by.rs
+index 85dad84..886ef5e 100644
+--- a/worker/bin/src/work/stand_by.rs
++++ b/worker/bin/src/work/stand_by.rs
+@@ -167,6 +167,11 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+         let mut had = BTreeMap::new();
+         let mut number = 0;
+         let mut told = Told::default();
++        // Opt in on the primary. The choice never changes a hold or its
++        // acknowledgement, only the time spent running between two holds.
++        let adaptive = std::env::var("NINE_STANDBY_PACING").as_deref() == Ok("adaptive");
++        let mut cost = Duration::from_millis(2);
++        tracing::info!(%id, %to, adaptive = adaptive, "standby pacing selected");
+         let why = loop {
+             if let Some(why) = self.no_longer_stood_by(id, to) {
+                 break anyhow!(why);
+@@ -181,7 +186,17 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+                 }
+                 Err(error) => break error,
+             }
+-            tokio::time::sleep(EVERY.saturating_sub(began.elapsed())).await;
++            let elapsed = began.elapsed();
++            let delay = if adaptive {
++                // Bound the effect of the initial full copy and long stalls.
++                // Smooth the observed copy cost, then give the guest at least
++                // that long to run. A slow peer cannot cause a busy loop.
++                cost = (cost * 3 + elapsed.min(EVERY)) / 4;
++                cost.clamp(Duration::from_millis(2), EVERY)
++            } else {
++                EVERY.saturating_sub(elapsed)
++            };
++            tokio::time::sleep(delay).await;
+         };
+         module_calls::let_go(reader).await;
+         why

@@ -15,7 +15,7 @@ jobs:
         id: twin
         with:
           path: out
-          key: twin-${{ hashFiles('experiments/pg_chain/build', 'experiments/pg_chain/netns.patch', 'tools/release') }}
+          key: twin-${{ hashFiles('experiments/pg_chain/build', 'experiments/pg_chain/*.patch', 'tools/release') }}
       - if: steps.twin.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
@@ -36,6 +36,10 @@ jobs:
         with: {name: twin, path: out, retention-days: 7}
   chain:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3, 4, 5]
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
@@ -43,6 +47,7 @@ jobs:
       - uses: actions/download-artifact@v6
         with: {name: twin, path: out}
       - run: |
+          echo "${{ matrix.trial }}" > out/trial
           chmod +x out/*
           sha256sum out/*
           bash experiments/pg_chain/setup
@@ -63,7 +68,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: chain
+          name: chain-${{ matrix.trial }}
           path: |
             chain.json
             receipts.tsv.gz

@@ -12,6 +12,13 @@ for attempt in {1..100}; do
     sleep 0.1
 done
 export NINE_LAB_WORKER="${root##*/}"
+# Alternate primary modes, reversing the order on even trials.
+if test -f "$bin/trial"; then
+    trial=$(cat "$bin/trial")
+    if (( (trial + ${NINE_LAB_WORKER#pg}) % 2 == 0 )); then
+        export NINE_STANDBY_PACING=adaptive
+    fi
+fi
 exec "$bin/virtax-worker" --config "$root/worker.toml" --pools "$root/storage.toml" \
     --vmm "$bin/virtax-vmm" --held "$state/worker/held.json" \
     --kernel /usr/share/virtax/guest/bzImage --firmware /usr/share/virtax/guest/firmware.fd \

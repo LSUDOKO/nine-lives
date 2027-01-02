@@ -168,6 +168,14 @@ SQL""",
 
 def run(r, cloud=None, loaded=False):
     disk = None
+    if not cloud and Path("out/trial").exists():
+        r["trial"] = int(Path("out/trial").read_text())
+        r["host_boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        r["cpu"] = next(
+            line.split(":", 1)[1].strip()
+            for line in Path("/proc/cpuinfo").read_text().splitlines()
+            if line.startswith("model name")
+        )
     if cloud:
         r["instances"] = cloud.inventory()
         r["host_boot_ids"] = cloud.boot_ids()
@@ -226,9 +234,24 @@ def run(r, cloud=None, loaded=False):
                     ["journalctl", "-u", f"pg-lab-{old}", "--no-pager", "-o", "cat"],
                     text=True,
                 )
+                if "trial" in r and "standby pacing selected" in log:
+                    plain = re.sub(r"\x1b\[[0-9;]*m", "", log)
+                    match = re.search(
+                        r"standby pacing selected.*?adaptive=(true|false)", plain
+                    )
+                    if not match:
+                        match = re.search(
+                            r"adaptive=(true|false).*?standby pacing selected", plain
+                        )
+                    require(match is not None, "missing pacing confirmation")
+                    event["adaptive"] = match[1] == "true"
                 return f"{new} has the machine as it was at its last hold" in log
 
             wait_for(ready, "no confirmed standby", 90)
+            if "trial" in r:
+                require(
+                    event.get("adaptive") is ((r["trial"] + n) % 2 == 0), "wrong pacing"
+                )
             if loaded:
                 traffic.progress(observer, event)
             event["sessions"] = json.loads(

@@ -29,6 +29,7 @@ cd twin
 # Distinct physical hosts have separate virtax_host memory name registries.
 # On the shared test kernel each worker needs its own name for the same VM.
 git apply ../experiments/pg_chain/netns.patch
+git apply ../experiments/pg_chain/pacing.patch
 (cd worker/images && go mod download)
 cargo build --release --locked -p virtax-worker -p virtax-vmm
 for bin in virtax-worker virtax-vmm; do
