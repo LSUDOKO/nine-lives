@@ -1,0 +1,27 @@
+  operator API key: ./.virtax-state/api-key
+  control API for callers: 10.1.0.96:7400
+  web console: http://10.255.255.251:7480
+virtax 0.1.30 runs here: . /home/runner/virtax/env
+The kernel module: It is loaded. A machine that starts from now on, or is renewed, also outlives one kill of its monitor and its keeper. A new kernel needs this again.
+It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper.
+│ Waiting for the disk dsk_b96d18292e0770e74677…
+│ Creating machine mch_43b0b3ce7a5913499236
+To clean up: vx machine remove mch_43b0b3ce7a5913499236 --disks all; sudo ./ninelives undo
+  boot e91df9c2-65ab-4045-b446-e842e1b9b92f  writer 2f72e15bd2c6170a  receipts 1..169  SQLite OK
+mch_43b0b3ce7a5913499236: monitor 7669 was killed; monitor 7754 has it. It stood still for 14.9 ms, and is in life 2.
+  boot e91df9c2-65ab-4045-b446-e842e1b9b92f  writer 2f72e15bd2c6170a  receipts 1..369  SQLite OK
+mch_43b0b3ce7a5913499236: monitor 7754 was killed; monitor 7819 has it. It stood still for 15.0 ms, and is in life 3.
+  boot e91df9c2-65ab-4045-b446-e842e1b9b92f  writer 2f72e15bd2c6170a  receipts 1..568  SQLite OK
+mch_43b0b3ce7a5913499236: monitor 7819 was killed; monitor 7878 has it. It stood still for 12.4 ms, and is in life 4.
+  boot e91df9c2-65ab-4045-b446-e842e1b9b92f  writer 2f72e15bd2c6170a  receipts 1..767  SQLite OK
+Now the monitor and its keeper together: nobody is left but the kernel module.
+  boot e91df9c2-65ab-4045-b446-e842e1b9b92f  writer 2f72e15bd2c6170a  receipts 1..1059  SQLite OK
+LIFE  MONITOR  ENDED    BY       STOOD STILL  DISK AFTER  TRIED IN VAIN
+1     7669     8 s ago  a death  14.9 ms      34.0 ms     0
+2     7754     6 s ago  a death  15.0 ms      13.3 ms     0
+3     7819     4 s ago  a death  12.4 ms      25.6 ms     0
+4     7878     3 s ago  a death  18.1 ms      22.6 ms     0
+It is in life 5. Of the last 4, half stood still for 15.0 ms at most, the longest 18.1 ms.
+PASS: same boot and writer across three kills of its monitor and one of monitor and keeper together, 1059 consecutive receipts.
+The machine is mch_43b0b3ce7a5913499236. Kill it yourself: sudo ./ninelives kill mch_43b0b3ce7a5913499236
+To clean up: vx machine remove mch_43b0b3ce7a5913499236 --disks all; sudo ./ninelives undo

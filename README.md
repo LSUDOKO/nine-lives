@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/media/banner.png" alt="Nine Lives. Kill it. It goes on. A running virtax machine that survives kill -9 of its own monitor: 9,100 of 9,100 deaths survived, 16.7 ms median standstill, no answer or disk block lost." width="100%">
+  <img src="docs/media/banner.png" alt="Nine Lives. Kill it. It goes on. Crash, kill or upgrade its monitor: the virtax machine keeps running. 9,100 of 9,100 deaths survived in public CI, 15,915 of 15,915 on a real server, 501 machines killed at once and all back, 16.7 ms median standstill." width="100%">
 </p>
 
 <p align="center">
@@ -31,7 +31,9 @@
   <a href="https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives"><b>The change, as a fork of virtax</b></a>
 </p>
 
-**One sweep of `cgroup.kill` ends every process that virtax runs on a server: the worker, the storage server, the control node, the ingress, and each machine's monitor and keeper. Nothing of virtax is left. 16.9 to 37.1 ms later both machines on it run again: same memory, same boot, same TCP connection.** Done 10 times in a row, with 96,489 answers in order, none lost, and 18,363 disk writes read back right.
+**Crash, kill or upgrade the process that runs a virtual machine, and the machine keeps running: same memory, same boot, same disks, same open TCP connections.** It goes on even when every process that virtax runs on the server dies at once: the worker, the storage server, the control node, the ingress, and each machine's monitor and keeper.
+
+That was done with 501 machines on [a real server](#on-a-real-server), three times: all 501 ran again within 1.2 s each time. In CI, where it is two machines, they ran again after 16.9 to 37.1 ms in each of ten rounds, with 96,489 answers in order, none lost, and 18,363 disk writes read back right.
 
 Nine Lives is a change to virtax's own monitor, the process that a virtual machine lives in: twelve patches for virtax 0.1.30 ([read them in a fork of virtax](https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives)) and a small kernel module. On stock virtax a machine dies with its monitor. Here somebody always keeps what KVM needs to go on, and a new monitor takes the machine up where it stood, on the same server, tens of milliseconds later.
 
@@ -51,7 +53,11 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 | Both by the out-of-memory killer ¹ | **40 of 40** | 25.5 ms | 64.9 ms at most |
 | Every process of virtax on the server ¹ | **10 of 10 rounds**, both machines | 23.2 ms | 37.1 ms at most |
 
-¹ With [the kernel module](#when-nobody-is-left) loaded. [Every row, with its data](#results). These are of GitHub's runners, where KVM is nested. **[On a real server](#on-a-real-server)** with 501 machines on it, every process of virtax was killed three times, and all 501 ran again within 1.2 s each time.
+Each row is one machine that died that many times in a row: 1,000 of 1,000 is a thousand deaths. (`kill -9` is the Linux command that ends a process at once. Its 9 is the number of the signal, not of the kills.)
+
+¹ With [the kernel module](#when-nobody-is-left) loaded. [Every row, with its data](#results). These are of GitHub's runners, where KVM is nested. Those of [a real server](#on-a-real-server), with no hypervisor under it, have a section of their own.
+
+**With a database on it.** Three client sessions of PostgreSQL 17 each held a transaction open while the monitor under the database was upgraded from v0.3.0 to v0.4.0, then killed together with its keeper, then given a build that kills itself, then rolled back, then upgraded again. No session broke, all 15 transactions committed, and the longest pause was 16.5 ms. [More on it](#a-database-and-open-sessions).
 
 **What it is for.** A fix of the monitor goes under running machines with `ninelives renew`, without moving or restarting one, and if the new build does not work the one before goes on. A bug in the monitor, an operator's `kill`, a restart of virtax or a server short of memory no longer end the machines on it.
 
@@ -70,13 +76,13 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 | Run a command | With [`tools/exec`](#a-command-that-goes-on) the command and every byte of its input and output |
 | Move to a new build of the monitor | `ninelives renew`, in place. [A broken build](#a-new-build-and-a-broken-one) is given up at the first machine |
 
-**What still ends a machine.** The host's own kernel or its hardware: outliving the server takes a copy on another one, and the price of keeping it. And, on a server that cannot load the module, monitor and keeper killed in the same instant.
+**What still ends a machine.** The host's own kernel or its hardware: outliving the server takes a copy on another one, and the price of keeping it. [Experiments with such copies](#beyond-one-server-experiments) are in this repository, and are not part of what is installed. And, on a server that cannot load the module, monitor and keeper killed in the same instant.
 
 **What it does for virtax.** Making and proving this found faults in virtax itself. 63 are reported, each with a test that fails; virtax has closed 56 of them as done. [The list](#faults-found-in-virtax).
 
 ## Contents
 
-[For judges](#for-judges) · [The problem](#the-problem) · [Results](#results) · [On a real server](#on-a-real-server) · [Try it](#try-it) · [Use it](#use-it) · [A command that goes on](#a-command-that-goes-on) · [How it works](#how-it-works) · [When the monitor crashes](#when-the-monitor-crashes) · [Everything that was tested](#everything-that-was-tested) · [What it costs](#what-it-costs) · [Faults found in virtax](#faults-found-in-virtax) · [Runs that failed](#runs-that-failed-and-what-they-mended) · [Limits](#limits) · [Operating it](docs/operate.md) · [Experiments](docs/experiments.md) · [Prior work](#prior-work) · [Paper and deck](#the-paper-and-the-deck) · [Run the proofs](#run-the-proofs-yourself) · [Repository](#the-repository) · [Releases](#releases) · [Licence](#licence)
+[For judges](#for-judges) · [The problem](#the-problem) · [Results](#results) · [On a real server](#on-a-real-server) · [Beyond one server: experiments](#beyond-one-server-experiments) · [Try it](#try-it) · [Use it](#use-it) · [A command that goes on](#a-command-that-goes-on) · [How it works](#how-it-works) · [When the monitor crashes](#when-the-monitor-crashes) · [Everything that was tested](#everything-that-was-tested) · [What it costs](#what-it-costs) · [Faults found in virtax](#faults-found-in-virtax) · [Runs that failed](#runs-that-failed-and-what-they-mended) · [Limits](#limits) · [Operating it](docs/operate.md) · [Experiments](docs/experiments.md) · [Prior work](#prior-work) · [Paper and deck](#the-paper-and-the-deck) · [Run the proofs](#run-the-proofs-yourself) · [Repository](#the-repository) · [Releases](#releases) · [Licence](#licence)
 
 ## For judges
 
@@ -85,6 +91,7 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 | 1 min | [The recording above](docs/media/all.gif), and [one kill on stock virtax](#the-problem) | What changes |
 | 2 min | [`prove/everything`](prove/everything) and [what it printed](evidence/2027-01-01-thousand-0.1.30/console/everything.txt) | Every process killed, and what is checked after it |
 | 2 min | [On a real server](#on-a-real-server) | 500 machines killed at once, with no hypervisor under them |
+| 2 min | [A database and open sessions](#a-database-and-open-sessions) | Transactions held open through an upgrade, a double kill, a broken build and a rollback |
 | 5 min | [`kernel/ninelives.c`](kernel/ninelives.c), 357 lines | How a process is made in the memory of a dead one |
 | 5 min | [docs/design.md](docs/design.md) | The keeper, the journal, and the write in the middle |
 | 5 min | [The fork of virtax](https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives), or [`patches/`](patches) | Twelve commits on virtax 0.1.30, each with one purpose |
@@ -92,6 +99,7 @@ Nine Lives is a change to virtax's own monitor, the process that a virtual machi
 | 2 min | [boxd-sh/virtax#2419](https://github.com/boxd-sh/virtax/issues/2419) | A fault of virtax that these proofs found, confirmed and fixed in 0.1.24 |
 | 2 min | [The replay](https://nine-lives.adoranto737.workers.dev/runs) | Each of 9,100 deaths and the answers around it |
 | 10 min | [`./try`](#try-it) on an empty server | Three kills of the monitor during SQLite commits, and one of monitor and keeper together |
+| 5 min | [Beyond one server](#beyond-one-server-experiments) | What was tried for a server that is lost, and what it does not show |
 | No server | `./try --offline` | Checks the archived runs on a laptop |
 
 **What it does with virtax.** It changes the monitor itself: 40 files, 4,754 lines added and 98 taken away. The new monitor builds the machine with virtax's own `prepare` and `restore`, the code that moves machines between servers. The worker, the storage server, the control plane and virtax's kernel module are as virtax ships them. Our own module is beside them: `ninelives install` loads it, and `--no-module` leaves it out.
@@ -133,18 +141,6 @@ The same kill on virtax's own monitor. The next answer never comes, and the mach
 | A new build that is broken | | The build before it goes on with the machine, and the update stops there |
 
 ## Results
-
-**Can the survivor rebuild its protection and take another loss?** In [a six-guest Virtax trial](docs/regrow.md), a single buyer received all 300 payment replies through two monitor kills. After each loss the survivor gained two CPUs, forked a new copy and replayed 32 writes. The first copy also converted its database layout and carried the second recovery. The slowest request took 954.72 ms during repair.
-
-**Does a client have to wait for a missing host?** In two [active Linux trials](docs/host-loss.md), the destination owned the only receipt stream before the source processes died. The slowest of 600 timed writes took **11.91 ms**, with 276 commits after loss was confirmed. This measures continued service on the surviving runner. The same report covers an optional read-only hardware power check for point recovery, tested with simulated BMC responses.
-
-**Can a client keep writing through a VMM kill?** With a prewarmed Virtax Linux copy and both backend connections ready, the slowest of 900 SQLite writes across three loaded single-worker trials took **44.09 ms**. Before preconnection we saw 112.31 ms. The earlier timeout-based two-runner Linux experiment recovered a missing serial reply in **7.06 ms after promotion**, with **22.52 s** elapsed through the CI transport and destination receipt. [Inspect the commands, timelines and limits](docs/warm.md).
-
-**What if the primary dies before announcing a commit?** In a [three-runner KVM test](docs/quorum.md), two surviving Virtax voters recovered the missing decision. Slot 3 ran once and the shared word reached 312. In a separate two-runner test all six stale writes were rejected and retried. These experiments use a small real-mode workload. The Linux recovery path below has different guarantees.
-
-**Can a client continue when a server stops answering?** In two experiments a second KVM runner answered the missing transaction automatically after the first lost its Virtax processes. Takeover took 27–28 seconds through the lab transport. In a separate four-guest trial a binary TCP client received all 300 replies over one connection. For read-only traffic, racing two loaded copies kept all 16,271 scheduled reads below 100 ms across 240 handoffs. [See the raw timings, failure cases and limits of each setup](docs/failover.md).
-
-**What happens to an acknowledged payment?** A synchronous PostgreSQL standby retained all five transfers and ten concurrent inserts after the primary stopped. A separate test restored a SQLite queue on another KVM runner from an uploaded archive. [Read the records, replay them offline or try the single-disk point command](docs/continuity.md). In-place recovery still requires the host kernel to survive.
 
 > **Read the times as those of this server.** The runs of this section are on GitHub's runners: KVM is nested and the server is shared. The same on [a real server](#on-a-real-server) is below.
 
@@ -251,6 +247,28 @@ GitHub's runners are virtual machines on shared hosts. So the released monitor a
 
 Two thirds of the standstill here are Linux itself, in one call of its network threads. With one setting of the kernel the standstill of a single machine falls **from 24 to 8.5 ms**. [Where the time goes, what it costs, and how to run all of it on a server of yours](docs/real-server.md) · [All of the data, and the recordings](evidence/2027-01-01-real-server)
 
+## Beyond one server: experiments
+
+What `ninelives install` puts on a server keeps a machine on that server. These experiments ask what it would take to go on when the server itself is lost. **None of them shows a virtax machine that goes on after its own server is gone.** In each, a second copy answers in the place of the first, and something has to stay up for that.
+
+<p align="center">
+  <img src="docs/media/boundary.png" alt="Table in two parts. Nine Lives, installed: a dead monitor, monitor and keeper together, every process of virtax, the storage server as well, and a broken new build; in each the same machine goes on. Experiments: a stopped database, a lost copy, a lost copy twice over, a lost Linux host; in each a second copy answers and a gateway or that copy has to stay up. Not solved: the same virtax machine after its server is lost." width="100%">
+</p>
+
+| Question | What ran | What came of it | What has to stay up |
+| --- | --- | --- | --- |
+| Is a payment that was answered still there when the database's machine stops? | PostgreSQL 17 in virtax machines, with a synchronous standby on the same server | All 5 payments and 10 inserts were on the standby. [Details](docs/continuity.md) | The server, and the standby |
+| Does a client get its answer when the other server goes silent? | SQLite in virtax machines on two runners, each of its own cluster. All of virtax on the first was killed after a commit and before the answer | 2 of 2: the second answered by itself, and no answer was lost or doubled. It took 27 and 28 s, nearly all of it the lab's transport. [Details](docs/failover.md) | The gateway, its journal, and the second server |
+| Can a client keep one connection while a stock monitor is killed under it? | A copy forked from a virtax point, kept warm. Three trials of 300 synced writes under load | 900 of 900 answered, the slowest after 44.1 ms. [Details](docs/warm.md) | The gateway, the copy, and the server |
+| Can the survivor make a new copy, and lose another? | Six virtax machines over the run. Two monitors killed, each time a new copy forked and 32 writes replayed | 300 of 300 payments on one connection, the slowest after 954.7 ms. [Details](docs/regrow.md) | The gateway, the survivor, and the server |
+| Do two loaded copies hide a pause? | The same reads sent to two machines through 240 kills and renewals | All 16,271 first answers within 86 ms. The machine that was interrupted took up to 600 ms. [Details](docs/failover.md) | One of the two copies |
+| Can a whole Linux go on at another host? | A Linux guest with two processors in **QEMU, not virtax**, copied to a second runner. Its receipts are in a virtax machine there | 2 of 2: 600 writes, the slowest after 11.9 ms, 276 of them after the loss was known. [Details](docs/host-loss.md) | The second host |
+| Can a decision outlive the server that made it? | Three runners vote, with the votes in virtax machines. What they run is a **4 KiB program in bare KVM** | The two that were left found the decision, and nothing ran twice. [Details](docs/quorum.md) | Two of the three voters |
+
+The servers here are GitHub's runners, and what they sent each other went through GitHub's artifacts. No server had its power cut: the processes were killed and the host's kernel lived on. A check of the power through Redfish was tried against simulated answers only. The rules for who may answer are [modelled in TLA+](model), and the check of the model must fail when one of its rules is taken out. Each page has its failed runs too.
+
+Two of the ideas came from other entries: answers held until a copy has them from [Keepsake](https://github.com/iftikar0016/keepsake), work on more than one server from [Astride](https://github.com/mohamedwael201193/astride).
+
 ## Try it
 
 Without KVM, run `./try --offline` from this checkout to [check the archived experiments](#for-judges).
@@ -263,6 +281,11 @@ git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
 ```
 
 A [SQLite writer](prove/receipts.py) commits numbered receipts with WAL and full synchronization. The script kills the monitor three times, and then the monitor and its keeper together. Before the first kill and after each recovery it reads a consistent snapshot, checks SQLite integrity and verifies every receipt number and amount. A different boot or writer ID, missing row or stalled count fails the run. The writer stops adding rows at 100,000.
+
+<p align="center">
+  <img src="docs/media/proof-try.png" alt="Console output of ./try: three kills of the monitor, then monitor and keeper together. Each time the same boot and writer, and SQLite is OK. PASS with 1059 consecutive receipts." width="100%">
+  <br><sub><a href="https://github.com/LSUDOKO/nine-lives/actions/runs/53177397959">The run</a> · <a href="evidence/2027-01-01-four-kills/console/try.txt">Output</a></sub>
+</p>
 
 ### Which build should I use?
 
@@ -413,11 +436,12 @@ The third is for a machine that has found a write which crashes its monitor. It 
 | [`prove/shapes`](prove/shapes) | Kills after, and in the middle of, what is done to a machine | 15 of 15 |
 | [`prove/renew`](prove/renew) | Puts a new build under machines that work, then a broken one | All went on; the broken build was given up at the first |
 | [`prove/renew --back`](prove/renew) | From v0.3.0, made for virtax 0.1.25, to this build, back, and on again | All went on, the longest pause on the way to this build 355 ms |
+| [A database](#a-database-and-open-sessions) | Changes and kills the monitor under PostgreSQL five times, with transactions open | 15 of 15 committed on the same sessions |
 | [`prove/shrink`](prove/shrink) | Gives a machine processors and takes them back. Kills nothing | Stock: 1 of 16 tries failed. Patched: 0 of 16 |
 | [`prove/cost`](prove/cost) | Measures a machine that nobody kills, on both monitors in turns | [No steady cost in speed, 0.2 MiB of memory](#what-it-costs) |
 | [`prove/probes`](prove/probes) | Asks the kernel alone, with no virtax: does a KVM machine outlive a kill of any of its holders? | Passes |
 | [`./try`](try) | The whole way on an empty server | Passes on the released build |
-| [Unit tests](#unit-tests) | The monitor, the tool, the website | 331, 101 and 37 pass |
+| [Unit tests](#unit-tests) | The monitor, the tool, the website | 331, 157 and 37 pass |
 
 ### Death at each of 26 places
 
@@ -474,6 +498,20 @@ A machine is not always running quietly when its monitor dies. Each of these is 
 
 </details>
 
+### A database and open sessions
+
+PostgreSQL 17 ran in one virtax machine, a synchronous standby in another, and the clients in a third. Each of three sessions opened a transaction, wrote, and waited with it open until the monitor under the database had been changed or killed. Only then it committed.
+
+| What was done to the monitor | The machine stood still |
+| --- | ---: |
+| Upgraded, v0.3.0 to v0.4.0 | 13.5 ms |
+| Killed together with its keeper | 9.3 ms |
+| Given a build that kills itself, so the build before went on | 16.2 ms |
+| Rolled back to v0.3.0 | 10.2 ms |
+| Upgraded again | 16.5 ms |
+
+The sessions were the same from the first to the last, all 15 transactions committed, and the machine never started again. In [a second run](https://github.com/LSUDOKO/nine-lives/actions/runs/53178454124) a WebSocket gateway and a Redis server, each in a machine of its own, lost monitor and keeper together and were then renewed. One WebSocket and one Redis connection carried all five messages through it, and no pause was longer than 18.6 ms. Each is one run with little load: they show that sessions outlive these deaths, not how fast a busy database is through them. [The run](https://github.com/LSUDOKO/nine-lives/actions/runs/53177815430) · [Data](evidence/2027-01-01-bank/concurrent.json) · [How it was done](docs/continuity.md)
+
 ### A new build, and a broken one
 
 Six machines at work went on under a new build after 13.8, 15.6, 17.1, 43.6, 47.1 and 59.0 ms. None was started again, and none lost a block of its disk. Then a build that cannot run was installed. The first machine went on under the build before it, and the others were left alone.
@@ -507,7 +545,8 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 | What | Tests | Run by |
 | --- | --- | --- |
 | The patched monitor | 331 pass in CI. 112 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 29: 27 run in CI, and two, for an interrupt masked as its monitor died and for a disk that is still to come, are run by hand | `tools/build test` |
-| `ninelives`, the tool | 28 pass | `python3 tests/test_ninelives.py` |
+| `ninelives`, the tool | 32 pass | `python3 tests/test_ninelives.py` |
+| All the Python: those 32, the proofs' own code, and the records of the experiments | 157 pass | `python3 -m unittest discover -s tests` |
 | The website and its data | 37 pass | `cd site && bun run check` |
 
 <details>
@@ -534,11 +573,15 @@ A machine that nobody kills pays 0.2 MiB more memory for its monitor, in every r
 
 The last of the ten ran with the kernel module, the others without it. [What each run printed](evidence/cost-v0.4.0).
 
-**Earlier releases.** Nine runs of v0.2.0 said much the same:
-
 <p align="center">
-  <img src="docs/media/chart-cost.png" alt="The patched monitor against stock over nine runs of the patches of v0.2.0. Mean differences: disk reads +1.2%, synced writes +1.2%, network round trips -2.0%, compute -0.9%, time until ready +3.3%. Single runs spread from -23% to +19%." width="100%">
+  <img src="docs/media/chart-cost.png" alt="The patched monitor against stock over ten runs on virtax 0.1.30. Mean differences: disk reads +0.8%, synced writes +2.6%, network round trips +3.4%, compute +0.3%, time until ready +6.0%. Single runs spread from -24% to +27%." width="100%">
 </p>
+
+<details>
+<summary><b>Earlier releases</b></summary>
+<br>
+
+Nine runs of v0.2.0 said much the same:
 
 | Over nine runs | Mean difference | Lowest | Highest |
 | --- | ---: | ---: | ---: |
@@ -549,6 +592,8 @@ The last of the ten ran with the kernel module, the others without it. [What eac
 | Time until ready (less is better) | +3.3% | −18.2% | +19.1% |
 
 These are all nine CI runs that finished with the patches of v0.2.0, each with four machines of either kind in turns. One run has synced writes 23% slower, another 18% faster. So a cost of some percent could hide there, most likely in the time until a machine is ready. The data is in [evidence/cost-v0.2.0](evidence/cost-v0.2.0). Five runs with the patches of v0.3.0 show no steady cost either: disk reads +1.9%, synced writes −2.6%, network round trips 0.0%, compute −2.3% and time until ready +1.2% in the mean, with zero within the 95% interval of each, 167 to 266 KiB more memory, and again a wide spread, up to 28% either way for a single run ([data](evidence/cost-v0.3.0)). An earlier version of this page gave the means of 18 runs of older builds, which are in [evidence/all-runs](evidence/all-runs).
+
+</details>
 
 ## Faults found in virtax
 
@@ -744,13 +789,15 @@ The committed runs hold more than 45,000 kills of the patched monitor and its ke
 What ends a machine still:
 
 - **Monitor and keeper killed in the same instant, without [the kernel module](#when-nobody-is-left).** So also the kernel's out-of-memory killer, which kills all that share a memory.
-- **The host's kernel.** A server that crashes takes its machines with it.
+- **The host's kernel, and its hardware.** A server that crashes takes its machines with it. [The experiments beyond one server](#beyond-one-server-experiments) do not change that.
 - **Nine monitors in a row that live less than 250 ms each.** Then the machine itself is what kills them.
 - **A death while the machine is being made or restarts itself.** It does not run at that moment.
 
 What a machine loses at a death: open connections over vsock, such as `vx machine exec` (not [`tools/exec`](#a-command-that-goes-on)), and console output that was not passed on yet. An order that was under way, such as a resize, may have to be given again.
 
-A guest that can crash its monitor gets a new one each time, so it may try more often than on stock virtax. Only x86-64 is supported. Match the server to the [monitor build](#which-build-should-i-use).
+A guest that can crash its monitor gets a new one each time, so it may try more often than on stock virtax. Only x86-64 is supported.
+
+**Under heavy load a client waits longer than the machine stands still.** Where each answer had to read 128 MiB, with two processors busy and a disk writing, the worst answer after a death took 290 to 472 ms in four runs, though the machine itself stood still for 18 to 42 ms. [Ways to shorten it](docs/continuity.md#heavy-client-latency) helped on some servers and not on others, so none is on by default. Match the server to the [monitor build](#which-build-should-i-use).
 
 ## Prior work
 
@@ -851,6 +898,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [`prove/`](prove) | The proofs |
 | [`evidence/`](evidence) | What they showed: JSON, console output, recordings |
 | [`docs/`](docs) | [Design](docs/design.md), [the real server](docs/real-server.md), [decisions](docs/decisions.md), [faults found](docs/found.md), the pictures of this page with [the script that draws them](docs/media/src/make.py), and [the paper and the deck](docs/paper) |
+| [`experiments/`](experiments), [`model/`](model) | [Beyond one server](#beyond-one-server-experiments): the code, and the rules in TLA+. Nothing here is installed by `ninelives` |
 | [`site/`](site), [`brand/`](brand) | The website, and the marks |
 
 <details>
