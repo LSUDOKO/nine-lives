@@ -1,3 +1,5 @@
+> Detailed record of earlier runs, releases and experiments. See [current changes](README.md) for the opt-in watchdog.
+
 <p align="center">
   <img src="docs/media/banner.png" alt="Nine Lives. Kill it. It goes on. Crash, kill or upgrade its monitor: the virtax machine keeps running. 9,100 of 9,100 deaths survived in public CI, 15,915 of 15,915 on a real server, 501 machines killed at once and all back, 16.7 ms median standstill." width="100%">
 </p>

@@ -1,3 +1,5 @@
+> Historical review. Scores are unofficial. See [current evidence](README.md) for later changes.
+
 # Nine Lives · AI judging and competitor review
 [Follow-up review of Virtax 0.1.26, the shutdown fix and request deadlines](docs/engineering-review-026.md)
 

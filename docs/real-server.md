@@ -119,7 +119,7 @@ Four machines of either kind in turns, that nobody killed, against virtax's own 
 | Time until ready (less is better) | +6.5% |
 | Memory for each monitor | +233 KiB |
 
-One run is too few to tell some percent from noise, and the writes went to a volume at its limit, so their 34% say nothing either. [Nine more runs](../README.md#what-it-costs).
+One run is too few to tell some percent from noise, and the writes went to a volume at its limit, so their 34% say nothing either. [Nine more runs](../REFERENCE.md#what-it-costs).
 
 ## Do it yourself
 
