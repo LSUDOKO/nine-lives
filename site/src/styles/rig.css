@@ -1,0 +1,106 @@
+/* The open server. Pictures in one frame lie on each other, and the names stand on top of them. */
+.rig {
+  container-type: inline-size;
+}
+.rig-view {
+  position: relative;
+  aspect-ratio: 1536 / 760;
+  overflow: hidden;
+  border: 1px solid var(--hair);
+  border-radius: clamp(14px, 2.4cqw, 28px);
+  background: #120b09;
+}
+.rig img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+.rig img.was {
+  z-index: 1;
+  opacity: 1;
+}
+.rig img.on {
+  z-index: 2;
+  opacity: 1;
+  transition: opacity 0.45s;
+}
+/* A death is sudden. */
+.rig img.on[data-picture="killed"],
+.rig img.on[data-picture="lost"] {
+  transition-duration: 0.09s;
+}
+
+.flag {
+  --top: 4.5%;
+  position: absolute;
+  z-index: 3;
+  top: var(--top);
+  left: var(--x);
+  height: calc(var(--to) - var(--top));
+  padding-left: 0.6em;
+  border-left: 1.5px solid rgb(245 235 221 / 0.55);
+  font-size: clamp(10px, 1.55cqw, 18px);
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: color 0.3s, border-color 0.3s;
+}
+.flag.row-2 {
+  --top: 13.5%;
+}
+.flag.left {
+  right: calc(100% - var(--x));
+  left: auto;
+  padding: 0 0.6em 0 0;
+  border-width: 0 1.5px 0 0;
+  text-align: right;
+}
+.flag b {
+  display: block;
+  font-weight: 600;
+}
+.flag i {
+  font-style: normal;
+}
+.flag span {
+  display: block;
+  color: var(--ash);
+  font-size: 0.86em;
+}
+.flag.hot {
+  border-color: var(--ember);
+}
+.flag.hot b {
+  color: #ff8564;
+}
+.flag.hot[data-flag="keeper"] {
+  border-color: var(--amber);
+}
+.flag.hot[data-flag="keeper"] b {
+  color: var(--amber);
+}
+.flag.out {
+  border-color: rgb(245 235 221 / 0.25);
+}
+.flag.out b {
+  color: var(--ash);
+}
+.screen {
+  position: absolute;
+  z-index: 3;
+  top: 27.2%;
+  left: 72.1%;
+  width: 25%;
+  height: 31.2%;
+  padding: 1.6cqw 1.2cqw;
+  font: 500 clamp(6.5px, 1.5cqw, 17px) / 1.5 var(--f-mono);
+  white-space: pre-line;
+}
+@container (max-width: 560px) {
+  .flag span,
+  .flag i {
+    display: none;
+  }
+}

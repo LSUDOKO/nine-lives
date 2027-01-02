@@ -8,83 +8,101 @@
   <body>
     <!-- part nav -->
     <main id="main">
-      <div class="stage">
-        <div class="stage-view" aria-hidden="true">
-          <img src="/src/art/still.avif" width="1600" height="900" alt="" fetchpriority="high" />
-          <canvas></canvas>
+      <section class="hero wrap">
+        <div class="hero-top">
+          <h1 class="chrome">Kill it. It goes on.</h1>
+          <p class="lead">Crash, kill or upgrade the process that runs a virtax microVM, and it keeps running. Same memory, same boot, same connections.</p>
         </div>
+        <!-- part rig -->
+        <div class="hero-act">
+          <p class="status" role="status" data-say>The monitor runs the machine. Now kill it.</p>
+          <div class="actions">
+            <button class="btn btn-ember glass" type="button" data-play="nine">Kill the monitor<span class="lamp"></span></button>
+            <button class="btn glass" type="button" data-play="stock">The same kill on stock virtax<span class="lamp"></span></button>
+          </div>
+        </div>
+      </section>
 
-        <section class="hero wrap">
-          <h1 class="chrome"><span data-line>Kill it.</span> <span data-line>It goes on.</span></h1>
-          <div class="hero-foot">
-            <p class="lead">Crash, kill or upgrade the process that runs a virtax microVM, and it keeps running. Even when every process of virtax on the server dies at once. Same memory, same boot, same connections.</p>
-            <div class="hero-act">
-              <p class="status" role="status"></p>
-              <div class="actions">
-                <button class="btn btn-ember glass" type="button" data-kill>Kill the monitor<span class="lamp"></span></button>
-                <a class="btn btn-ember glass" href="/runs" data-instead>Watch it die<span class="lamp"><!-- icon arrow-right --></span></a>
-                <a class="btn glass" href="/how">How it works<span class="lamp"><!-- icon arrow-right --></span></a>
-              </div>
-            </div>
-          </div>
-        </section>
+      <section class="walk wrap band" aria-labelledby="walk-title">
+        <h2 id="walk-title">One kill, step by step</h2>
+        <div class="walk-grid">
+          <div class="walk-view"><!-- part rig --></div>
+          <ol class="steps">
+            <li data-step="run" class="on">
+              <h3>The monitor runs the machine</h3>
+              <p>One process, the monitor, drives the processors and the devices of a Linux machine. The keeper, a second and much smaller process, shares its address space and waits.</p>
+            </li>
+            <li data-step="killed">
+              <h3>The monitor dies</h3>
+              <p>It ends between two instructions and cannot save, warn or clean up. The Linux kernel keeps the virtual processors and the memory, because the keeper still holds them.</p>
+            </li>
+            <li data-step="held">
+              <h3>The keeper takes hold</h3>
+              <p>It reads every virtual processor from the kernel. A journal says which device writes were finished, so no write is made twice and none is lost.</p>
+            </li>
+            <li data-step="next">
+              <h3>A new monitor starts</h3>
+              <p>It takes the same memory and builds the devices again from the journal. One atomic step decides who owns the machine, so there are never two owners.</p>
+            </li>
+            <li data-step="on">
+              <h3>The same machine goes on</h3>
+              <p>Same memory, same boot, same TCP connections. Half of 1,000 kills cost 16.7 ms or less. A new keeper waits for the next one.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
 
-        <section class="stock wrap" aria-labelledby="stock-title">
-          <div class="stock-text">
-            <h2 id="stock-title">On stock virtax, the machine dies with its monitor.</h2>
-            <p class="lead">Each machine is run by one process, its monitor. When that process ends, virtax marks the machine as stopped and gives its memory back.</p>
-            <p class="lead">The memory was intact. The state of the processors and devices was not kept, so nothing could go on from it.</p>
+      <section class="films wrap band" aria-labelledby="films-title">
+        <h2 id="films-title">The same kill, recorded</h2>
+        <p class="lead">Two real terminals, in real time. Another machine asks the first one questions over one TCP connection while its monitor is killed.</p>
+        <div class="film">
+          <div>
+            <h3>Stock virtax: the machine is gone</h3>
+            <p>Answer 1896 never came. virtax marks the machine as stopped and gives its memory back.</p>
           </div>
-          <div class="stock-text">
-            <p class="h2">Updates have the same problem.</p>
-            <p class="lead">To replace the monitor you first move every machine off the server. If you have one server, there is nowhere to move them.</p>
+          <video src="/src/art/film-stock.mp4" poster="/src/art/film-stock.avif" width="1530" height="632" muted loop playsinline controls preload="none" aria-label="Terminal recording. The monitor of a stock virtax machine is killed. The client says: answer 1896 never came, timed out. The phase of the machine is: stopped."></video>
+        </div>
+        <div class="film">
+          <div>
+            <h3>Nine Lives: killed twice, and still there</h3>
+            <p>It stood still for 24.3 ms and then for 29.1 ms. The answers go on in order, over the connection that was open before.</p>
           </div>
-        </section>
+          <video src="/src/art/film-nine.mp4" poster="/src/art/film-nine.avif" width="1530" height="632" muted loop playsinline controls preload="none" aria-label="Terminal recording. The monitor of a Nine Lives machine is killed twice. Each time another monitor has the machine, and the count of answers over one connection goes on past 9,000."></video>
+        </div>
+      </section>
 
-        <section class="walk" aria-labelledby="walk-title">
-          <div class="walk-view wrap">
-            <h2 id="walk-title" class="walk-title">One kill, step by step</h2>
-            <ol class="steps">
-              <li>
-                <h3>The monitor runs the machine</h3>
-                <p>One process drives the processors and the devices. The keeper, a second and much smaller process, shares its address space and waits.</p>
-              </li>
-              <li>
-                <h3><code>kill -9</code></h3>
-                <p>The monitor ends between two instructions. It cannot save, warn or clean up. KVM keeps the virtual processors, because the keeper still holds them.</p>
-              </li>
-              <li>
-                <h3>The keeper wakes</h3>
-                <p>It sees that the monitor is gone. The machine stands still, with all of its state in place.</p>
-              </li>
-              <li>
-                <h3>It reads the processors</h3>
-                <p>It brings every virtual processor to the boundary of an instruction. Then KVM gives back the registers.</p>
-              </li>
-              <li>
-                <h3>A new monitor starts</h3>
-                <p>It takes the machine's memory from virtax's kernel module and builds the devices again from a journal.</p>
-              </li>
-              <li>
-                <h3>The machine goes on</h3>
-                <p>Same memory, same boot, same TCP connections. A keeper waits for the next kill.</p>
-              </li>
-            </ol>
-            <div class="rail" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          </div>
-        </section>
-      </div>
-
-      <div class="after" data-thread>
-        <section class="gives" aria-labelledby="gives-title">
-          <div class="gives-picture">
-            <img src="/src/art/nine.avif" srcset="/src/art/nine-960.avif 960w, /src/art/nine.avif 1536w" sizes="100vw" width="1536" height="1024" alt="Nine blown glass lamps in a row. One burns red, and the lamp after it has begun to glow." loading="lazy" />
-          </div>
-          <div class="wrap">
-            <h2 id="gives-title">A crash costs a pause, not a machine.</h2>
-            <p class="lead">A bug in the monitor, a stray signal, an operator's mistake: the monitor ends, and the next one takes the machine over where it stood.</p>
-          </div>
-        </section>
+      <section class="proof wrap band" aria-labelledby="proof-title">
+        <h2 id="proof-title">25,015 recorded deaths. The machine went on after each.</h2>
+        <p class="lead"><a href="%REPO%/tree/main/evidence/2027-01-01-thousand-0.1.30">9,100 in public CI</a> and <a href="%REPO%/tree/main/evidence/2027-01-01-real-server">15,915 on a rented bare-metal server</a>. Each link leads to the files it was counted from.</p>
+        <ul class="cards">
+          <li>
+            <img src="/src/art/proof-rack.avif" width="1080" height="720" alt="One rack server with hundreds of small lights on its front, all lit." loading="lazy" />
+            <h3>501 machines, killed at once</h3>
+            <p class="figure">1,503 of 1,503</p>
+            <p>Every process of virtax on a full AWS server died together, three times. The last machine was back after 1.2 s.</p>
+            <a href="%REPO%/blob/main/docs/real-server.md">Hardware, tables and raw runs</a>
+          </li>
+          <li>
+            <img src="/src/art/proof-pay.avif" width="1080" height="720" alt="A card terminal with a card in it, joined by a cable to an open server." loading="lazy" />
+            <h3>16 payments, stopped halfway</h3>
+            <p class="figure">16 of 16</p>
+            <p>PostgreSQL had 16 transfers open when monitor and keeper died together. All were finished on the connections they began on, and all 512 confirmed payments were kept.</p>
+            <a href="%REPO%/tree/main/evidence/2027-01-02-postgres">Receipts, balances and the CI run</a>
+          </li>
+          <li>
+            <img src="/src/art/proof-two.avif" width="1080" height="720" alt="Two servers joined by a cable. The left one is dark and unplugged, and the right one is running." loading="lazy" />
+            <h3>A whole server, lost</h3>
+            <p class="figure">17 of 17</p>
+            <p>On AWS, with a second server standing by, 127,677 answers came in order. It is a separate branch, not the release, and each answer takes about 41 ms.</p>
+            <a href="%REPO%/blob/main/docs/lost-server.md">Method, failures and price</a>
+          </li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-ember glass" href="/runs">Replay all 9,100 CI deaths<span class="lamp"><!-- icon arrow-right --></span></a>
+          <a class="btn glass" href="%REPO%/tree/main/evidence">All evidence<span class="lamp"><!-- icon arrow-up-right --></span></a>
+        </div>
+        <p class="quiet note">In the first two, monitor and keeper die together, so the optional kernel module was loaded. The photographs on this page are illustrations made with OpenAI's image generation. The terminals, the process ids and the numbers are recorded.</p>
+      </section>
 
         <section class="update wrap band" aria-labelledby="update-title">
           <div class="update-text">
@@ -121,7 +139,7 @@
                 <tr><th scope="row">A second server</th><td>Needed</td><td>Not needed</td></tr>
                 <tr><th scope="row">While all is well</th><td>Sends changed memory to the copy</td><td>Notes device changes in a local journal</td></tr>
                 <tr><th scope="row">The monitor is killed</th><td>Covered</td><td>Covered</td></tr>
-                <tr><th scope="row">The whole server dies</th><td>Covered</td><td>Not in the release. <a href="https://github.com/LSUDOKO/nine-lives#when-the-whole-server-is-lost">A branch covers it</a>, with a second server</td></tr>
+                <tr><th scope="row">The whole server dies</th><td>Covered</td><td>Not in the release. <a href="%REPO%/blob/main/docs/lost-server.md">A branch covers it</a>, with a second server</td></tr>
               </tbody>
             </table>
           </div>
@@ -131,7 +149,7 @@
         <section class="limits wrap band" aria-labelledby="limits-title">
           <div class="limits-head">
             <h2 id="limits-title">What still kills it</h2>
-            <img src="/src/art/lamp-out.avif" srcset="/src/art/lamp-out-960.avif 960w, /src/art/lamp-out.avif 1024w" sizes="(max-width: 800px) 90vw, 40vw" width="1024" height="1024" alt="A glass lamp that has just gone out. A thread of smoke leaves its neck." loading="lazy" />
+            <img src="/src/art/dead.avif" width="960" height="720" alt="The cards of the open server, all dark. Smoke rises from one of them." loading="lazy" />
           </div>
           <div class="limits-list"><!-- md limits --></div>
         </section>
@@ -149,7 +167,6 @@
             <img src="/src/art/cat.avif" srcset="/src/art/cat-960.avif 960w, /src/art/cat.avif 1536w" sizes="(max-width: 800px) 130vw, 70vw" width="1536" height="1024" alt="A glass cat sits upright. An ember glows in its chest." loading="lazy" />
           </div>
         </section>
-      </div>
     </main>
     <!-- part foot -->
   </body>
