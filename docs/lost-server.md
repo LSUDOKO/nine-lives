@@ -2,7 +2,7 @@
 
 `ninelives install` keeps a machine on its server. This page is about the next step: a virtax machine that goes on, with its memory, its processes, its disk and its open TCP connections, **after the server it ran on is gone**. It was proved by taking servers away, and it is in the release since v0.5.0, for machines that ask for it.
 
-- The code: patches [0014 to 0019](../patches), which are [the branch `nine-lives-twin` of the fork](https://github.com/LSUDOKO/virtax/compare/nine-lives...nine-lives-twin).
+- The code: patches [0014 to 0019](../patches), which are [the branch `nine-lives-twin` of the fork](https://github.com/LSUDOKO/virtax/compare/nine-lives...nine-lives-twin), and 0021 and 0022, which came after.
 - The proof: [`experiments/lost_server/`](../experiments/lost_server).
 - What it showed: [`evidence/2027-01-02-lost-server/`](../evidence/2027-01-02-lost-server).
 
@@ -19,7 +19,7 @@ One machine went through 17 turns in a row, and **17 of 17 were survived**: its 
 | The same, and started again at once | **2 of 2** | the server it was on | 1.1 s |
 | The server that stands by reset | **2 of 2** | the server it was on | 2.1 s |
 
-All of it ran on one build of [the branch](https://github.com/LSUDOKO/virtax/tree/nine-lives-twin), before the release, with nobody touching anything in between. v0.5.0 has the same six commits. Its own `virtax-worker` was proven on one server: [`prove/standby`](../prove/standby) puts it under a running machine and takes it away again. The losses in [`experiments/pg_chain`](../experiments/pg_chain) ran on a build of the same commits with two more patches for the test, one so that five workers can share a kernel and one that can compress what goes between them. Of the answers, 2,157 came while a server stood by. The others came after the loss, from a machine that had nobody standing by until the next turn. The [earlier series](../evidence/2027-01-02-lost-server) are there too, with the turns that failed and [what was mended](#faults-it-met) for them.
+All of it ran on one build of [the branch](https://github.com/LSUDOKO/virtax/tree/nine-lives-twin), before the release, with nobody touching anything in between. v0.5.0 has the same six commits, and two more that came after these turns: [0021](../patches/0021-storage-what-a-lost-worker-wrote-late-is-no-part-of-.patch) mends [a fault](#faults-it-met), and [0022](../patches/0022-worker-a-machine-that-has-nothing-to-send-is-held-le.patch) holds a silent machine less often. Its own `virtax-worker` was proven on one server: [`prove/standby`](../prove/standby) puts it under a running machine and takes it away again. The losses in [`experiments/pg_chain`](../experiments/pg_chain) ran on a build of the same commits with two more patches for the test, one so that five workers can share a kernel and one that can compress what goes between them. Of the answers, 2,157 came while a server stood by. The others came after the loss, from a machine that had nobody standing by until the next turn. The [earlier series](../evidence/2027-01-02-lost-server) are there too, with the turns that failed and [what was mended](#faults-it-met) for them.
 
 Three AWS servers: two that run machines, and one with virtax's control node, its ingress, its object storage and the client. In the machine a program answers questions over one TCP connection that is never opened again. Each answer is the next number of a count that only its memory has, with a hash over every question before it. Before it answers, it writes the question to a file, synced, and every tenth to an SQLite database.
 
@@ -43,7 +43,7 @@ These are resets, panics, cuts and terminations of EC2 servers. Nobody pulled th
 It is a live move that never ends.
 
 1. A machine with the label `standby=true` is moved with virtax's own `vx machine move`. Where the move would switch, it goes on instead: the machine keeps running on **A**, and **B** stands by.
-2. Every 40 ms A holds the machine still, and takes its state and the pages it wrote. It asks the storage server for a **mark** in the log of each disk: the place up to which the disk belongs to this round. All of it goes to B.
+2. Every 40 ms A holds the machine still, and takes its state and the pages it wrote. While the machine has nothing to send, nobody waits for that, and it is held every 240 ms. Its monitor says so at once when it has given a net something to send. The next round begins then, once the machine ran for as long as it was last held still. It asks the storage server for a **mark** in the log of each disk: the place up to which the disk belongs to this round. All of it goes to B.
 3. B lays the memory, follows the disks exactly to the marks, and answers.
 4. What the machine gave its net to send during the round is **held back until B has answered**. So nobody outside has ever seen an answer that B does not know of.
 5. If B hears nothing for 3 s, it asks virtax's cluster log for the machine. If A is not answered for 2 s, it holds the machine still and asks the same log to call the move off. The log puts one first and refuses the other. No clock decides, so two servers never both run the machine.
@@ -84,15 +84,16 @@ It is asked for with a label. A machine without the label takes none of this pat
 
 ## Faults it met
 
-The proof found three faults in this change, and each is mended and has its turns in the evidence.
+The proofs found four faults in this change. Each is mended.
 
 | Fault | How it showed | What was wrong |
 | --- | --- | --- |
 | Blocks of zeros on the disk, later | SQLite said `malformed` two losses after the one that did it | A server that came back trusted its own unsynced copy of a layer that the other had closed meanwhile. It now keeps a synced record of who stood by |
 | A disk that nobody could open | `two segments are its Map segment 0` | A worker that came back completed a layer that the other had closed |
 | A machine that hears and never speaks | After worker and storage server were killed and came back at once | The hold of the net was lifted, and no net was told of it |
+| The next reader refused a disk | `two segments are its Log segment 169` | A worker that is lost and only cut off can still be granted a place for a layer, and write a segment there while the other worker closes that layer. The cluster leaves the place as it is. The sealed one is the layer's, and the late one is now passed by |
 
-The first two have tests in virtax's storage suite that failed before, one of them under its power-loss simulator. The third is caught by the kind `restart`. Before the disk was read with the cache dropped, the proof did not see the first fault at all: the machine's memory hid it.
+The first two and the last have tests in virtax's storage suite that failed before, one of them under its power-loss simulator. The last one was found by chance: a test that had passed in every build until then failed once in CI, on the day of the release. The third is caught by the kind `restart`. Before the disk was read with the cache dropped, the proof did not see the first fault at all: the machine's memory hid it.
 
 ## What it does not do
 
@@ -100,9 +101,9 @@ The first two have tests in virtax's storage suite that failed before, one of th
 - **After a loss nobody stands by until the machine is moved again.** [`ninelives guard`](#use-it) does that, for as long as it runs. Until the next server has the machine, a second loss ends it.
 - Control node, ingress and object storage have to stay up. Here they were on a third server.
 - It was tried with machines of one processor and 256 MiB. A bigger one that writes more memory is held still for longer, and that is not measured.
-- A connection that goes out of the machine under its server's own address is not carried over, and `vx machine exec` is not held back, and is refused now and then, when it comes while the machine is held still.
+- A connection that goes out of the machine under its server's own address is not carried over, and what `vx machine exec` answers is not held back.
 - While a server stands by, no points are captured.
-- If both servers are lost, so is the machine.
+- If both servers are lost, so is the machine. And if the second one is lost before it has closed the layer that it took over, a segment that the first one wrote late still makes the next reader refuse the disk.
 
 ## Tests
 

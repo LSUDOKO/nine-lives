@@ -1,0 +1,174 @@
+From 106e9f987233b9c9368ea39a19b1ef2a9f735206 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 21:52:21 +0530
+Subject: [PATCH 21/22] storage: what a lost worker wrote late is no part of a
+ layer another one closed
+
+A worker that is lost and only cut off can still be granted a place for the
+layer and write a segment there, as the other worker closes it. The cluster
+leaves that place as it is, and whoever opened the disk next refused it: two
+segments were the layer's same one. The sealed one is the layer's.
+---
+ worker/storage/src/engine/place.rs      | 28 ++++++++---
+ worker/storage/tests/engine.rs          | 11 +++-
+ worker/storage/tests/engine/stood_by.rs | 67 +++++++++++++++++++++++++
+ 3 files changed, 98 insertions(+), 8 deletions(-)
+
+diff --git a/worker/storage/src/engine/place.rs b/worker/storage/src/engine/place.rs
+index 406bbfd0..fe365389 100644
+--- a/worker/storage/src/engine/place.rs
++++ b/worker/storage/src/engine/place.rs
+@@ -573,6 +573,27 @@ impl Pools {
+                     ),
+                 ));
+             }
++            let kind = match header.kind {
++                SegmentKind::Log => &mut found.log,
++                SegmentKind::Map => &mut found.map,
++                SegmentKind::Memory => &mut found.memory,
++                SegmentKind::State => &mut found.state,
++                SegmentKind::Checkpoint => &mut found.checkpoint,
++            };
++            // A layer told whole is made of the places its writer named. Where a
++            // worker that was lost, and only cut off, wrote a segment of it
++            // after another worker had taken it over, the cluster has that
++            // place as held still: it is no part of the layer.
++            let whole = |place: &PoolPlace| sealed.contains(&(place.name.to_string(), place.at));
++            if let Some(other) = kind.get(&header.ordinal)
++                && whole(other) != whole(&place)
++            {
++                tracing::warn!(%layer, ?place, ?other, writer = header.node, ordinal = header.ordinal, "a segment of a whole layer that another worker wrote as well: the sealed one is the layer's");
++                if !whole(&place) {
++                    continue;
++                }
++                kind.remove(&header.ordinal);
++            }
+             match header.kind {
+                 SegmentKind::Log => {
+                     found
+@@ -586,13 +607,6 @@ impl Pools {
+                 }
+                 SegmentKind::Memory | SegmentKind::State | SegmentKind::Checkpoint => {}
+             }
+-            let kind = match header.kind {
+-                SegmentKind::Log => &mut found.log,
+-                SegmentKind::Map => &mut found.map,
+-                SegmentKind::Memory => &mut found.memory,
+-                SegmentKind::State => &mut found.state,
+-                SegmentKind::Checkpoint => &mut found.checkpoint,
+-            };
+             found.read.insert((place.name.clone(), place.at));
+             // Its header was read, so it is in the pool: a write into its
+             // first piece after a start (a checkpoint slot's, a map's, written
+diff --git a/worker/storage/tests/engine.rs b/worker/storage/tests/engine.rs
+index befcb249..84345da7 100644
+--- a/worker/storage/tests/engine.rs
++++ b/worker/storage/tests/engine.rs
+@@ -361,9 +361,18 @@ impl Cluster for View {
+             Told::Kept { point, .. } => Some(AnyLayer::State(point.clone())),
+             _ => None,
+         };
++        // As the cluster does: a place that another worker holds for a layer
++        // told whole, and the report does not name, is left as it is.
++        let named = match &told {
++            Told::Whole { of: Some(of), .. } => of.as_slice(),
++            _ => &[],
++        };
+         if let Some(layer) = &sealing {
+             for segment in &mut state.segments {
+-                if segment.layer() == Some(layer) {
++                let left = !named.is_empty()
++                    && !named.contains(&(segment.on.clone(), segment.at))
++                    && matches!(&segment.usage, Use::Held { by, .. } if *by != self.node);
++                if segment.layer() == Some(layer) && !left {
+                     segment.usage = Use::Sealed {
+                         layer: layer.clone(),
+                     };
+diff --git a/worker/storage/tests/engine/stood_by.rs b/worker/storage/tests/engine/stood_by.rs
+index 2f952c31..4fc9df80 100644
+--- a/worker/storage/tests/engine/stood_by.rs
++++ b/worker/storage/tests/engine/stood_by.rs
+@@ -1,6 +1,7 @@
+ use super::follow::{pushed, switched};
+ use super::power_loss::{power_lost, until_whole, watched};
+ use super::*;
++use virtax_storage::engine::{BLOCK, SegmentHeader};
+ 
+ const SIZE: u64 = 32 * MIB;
+ 
+@@ -225,6 +226,72 @@ fn a_lost_servers_own_copy_of_the_layer_is_not_read_when_it_comes_back() {
+     model.check(&back.warm(&volume).expect("warm on the server that was lost"));
+ }
+ 
++/// A worker that is lost and only cut off is granted a place and writes a
++/// segment of the layer there as the other worker closes it: the layer is the
++/// places that worker named, whichever of the two is read first.
++#[test]
++fn a_segment_a_lost_worker_wrote_late_is_no_part_of_the_layer_the_other_one_closed() {
++    let place = Place::small();
++    let volume = VolumeName::from("v");
++    place
++        .record
++        .put("v", SIZE, &[], Some("v-0"), Some("worker-0"));
++    let mut model = Model::new(SIZE);
++    let source = place.worker("worker-0");
++    let disk = source.warm(&volume).expect("warm");
++    let destination = place.worker("worker-1");
++    destination.follow(&volume, None).expect("a follow");
++    scribble(&mut model, &disk, 7, 60);
++    let tail = source.marked(&volume).expect("a mark");
++    assert!(
++        source
++            .marked_in_pool(&volume, &tail, Duration::from_secs(30))
++            .expect("live")
++    );
++    destination
++        .follow(&volume, Some(tail.end))
++        .expect("a follow on");
++    drop(disk);
++    let _ = source.stop();
++    switched(&place, "v-0", "worker-0", "worker-1");
++    let taken = destination
++        .take_over_lost(&volume, &tail)
++        .expect("a take over");
++    destination
++        .freeze(&volume, LayerName::from("v-1"))
++        .expect("closed");
++    place
++        .record
++        .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-1"));
++    settle(&destination);
++    until_whole(&place, "v-0");
++    drop(taken);
++    let _ = destination.stop();
++    let layer = AnyLayer::Disk(LayerName::from("v-0"));
++    let mut late = 0;
++    for (_, at) in place.record.places_of(&layer) {
++        let mut block = vec![0; BLOCK];
++        place.pool_read(at, &mut block);
++        let mut header = SegmentHeader::decode(&block).expect("a segment of the layer");
++        let granted = place
++            .record
++            .state
++            .lock()
++            .expect("record")
++            .grant(&NodeName::from("worker-0"), layer.clone())
++            .expect("a free place");
++        header.at = granted.at;
++        place.pool_write(granted.at, &header.encode().expect("a header"));
++        late += 1;
++    }
++    assert!(late > 0);
++    place
++        .record
++        .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-2"));
++    let third = place.worker("worker-2");
++    model.check(&third.warm(&volume).expect("warm on a third worker"));
++}
++
+ /// A worker whose program was lost for a while, and not its server, comes back
+ /// with the layer still open, as the one that stood by has closed it: it lets
+ /// the volume go, as for a machine that is elsewhere, and writes nothing of a
+-- 
+2.56.1
+
