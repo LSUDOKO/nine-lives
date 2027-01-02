@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: |
-          tools/one-server
+          bash experiments/pg_chain/setup
           mkdir out
           cp /usr/local/bin/virtax-{worker,vmm} out/
           . ~/virtax/env
