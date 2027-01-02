@@ -412,7 +412,7 @@ The tests found four faults in this change, and each is mended. The failed turns
 
 <!--P22-->
 
-Patch [0022](patches/0022-worker-a-machine-that-has-nothing-to-send-is-held-si.patch) mends no fault, but lowers the cost: a machine that has nothing to send is held still every 240 ms and not every 40, and its monitor says at once when it has something.
+Patch [0022](patches/0022-worker-a-machine-that-has-nothing-to-send-is-held-le.patch) mends no fault, but lowers the cost: a machine that has nothing to send is held still every 240 ms and not every 40, and its monitor says at once when it has something.
 
 <!--/P22-->
 
