@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from experiments.continuity import DATA, guest, postgres, require
-from experiments.pg_chain import pace, traffic
+from experiments.pg_chain import encoding, traffic
 from prove.lab import address, holders, made, vx
 
 CLIENTS, LOSSES = 16, 3
@@ -234,30 +234,32 @@ def run(r, cloud=None, loaded=False):
                     ["journalctl", "-u", f"pg-lab-{old}", "--no-pager", "-o", "cat"],
                     text=True,
                 )
-                if "trial" in r and "standby pacing selected" in log:
+                if "trial" in r and "standby encoding selected" in log:
                     plain = re.sub(r"\x1b\[[0-9;]*m", "", log)
                     match = re.search(
-                        r"standby pacing selected.*?adaptive=(true|false)", plain
+                        r"standby encoding selected.*?compressed=(true|false)", plain
                     )
                     if not match:
                         match = re.search(
-                            r"adaptive=(true|false).*?standby pacing selected", plain
+                            r"compressed=(true|false).*?standby encoding selected",
+                            plain,
                         )
                     require(match is not None, "missing pacing confirmation")
-                    event["adaptive"] = match[1] == "true"
+                    event["compressed"] = match[1] == "true"
                 return f"{new} has the machine as it was at its last hold" in log
 
             wait_for(ready, "no confirmed standby", 90)
             if "trial" in r:
                 require(
-                    event.get("adaptive") is ((r["trial"] + n) % 2 == 0), "wrong pacing"
+                    event.get("compressed") is ((r["trial"] + n) % 2 == 0),
+                    "wrong encoding",
                 )
             if loaded:
                 if "trial" in r:
-                    event["resources"] = [pace.counters((old, new))]
+                    event["resources"] = [encoding.counters((old, new))]
                 traffic.progress(observer, event)
                 if "trial" in r:
-                    event["resources"].append(pace.counters((old, new)))
+                    event["resources"].append(encoding.counters((old, new)))
             event["sessions"] = json.loads(
                 query(
                     "SELECT json_agg(pid ORDER BY pid) FROM pg_stat_activity WHERE state='idle in transaction'"

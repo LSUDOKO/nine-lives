@@ -54,14 +54,14 @@ def summarize(records):
         require(len(r["turns"]) == 3, "incomplete sequence")
         modes = {False: [], True: []}
         for n, t in enumerate(r["turns"], 1):
-            require(t["adaptive"] is ((r["trial"] + n) % 2 == 0), "unexpected order")
-            modes[t["adaptive"]].append(measure(t))
+            require(t["compressed"] is ((r["trial"] + n) % 2 == 0), "unexpected order")
+            modes[t["compressed"]].append(measure(t))
         pair = {}
         for key in modes[True][0]:
-            fixed, adaptive = [
+            raw, compressed = [
                 median(row[key] for row in modes[m]) for m in (False, True)
             ]
-            pair[key] = [fixed, adaptive, adaptive / fixed]
+            pair[key] = [raw, compressed, compressed / raw]
         pairs.append(pair)
     return {
         "pairs": pairs,

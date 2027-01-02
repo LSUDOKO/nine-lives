@@ -1,0 +1,274 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index aafc474..80cd3a7 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -6261,6 +6261,7 @@ dependencies = [
+  "hickory-proto",
+  "hyper-util",
+  "libc",
++ "lz4_flex",
+  "nix 0.32.0",
+  "opentelemetry",
+  "prost",
+diff --git a/worker/bin/Cargo.toml b/worker/bin/Cargo.toml
+index 985e9ce..f48d9d6 100644
+--- a/worker/bin/Cargo.toml
++++ b/worker/bin/Cargo.toml
+@@ -10,6 +10,7 @@ anyhow.workspace = true
+ clap.workspace = true
+ hickory-proto.workspace = true
+ libc.workspace = true
++lz4_flex = { version = "0.13.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
+ nix = { workspace = true, features = ["signal", "process", "socket"] }
+ prost.workspace = true
+ bytes.workspace = true
+diff --git a/worker/bin/proto/virtax/worker/workers.proto b/worker/bin/proto/virtax/worker/workers.proto
+index 70d4d8b..e40d795 100644
+--- a/worker/bin/proto/virtax/worker/workers.proto
++++ b/worker/bin/proto/virtax/worker/workers.proto
+@@ -135,6 +135,8 @@ message ExpectAnswer {
+   // This worker stands by with a machine that runs on where it is (`stands`
+   // in LastChunk).
+   bool stands = 5;
++  // Only negotiated standby data chunks can use LZ4 blocks.
++  bool standby_lz4 = 6;
+ }
+ 
+ // One run of a chunk that carries several: `len` bytes from `at`, which are
+@@ -286,6 +288,8 @@ message LastChunk {
+   // In the chunk that ends it, where each of the machine's disks was as the
+   // machine was held still, all of it in the pool.
+   repeated PushedRequest disks = 13;
++  // Exact decoded data length. Zero means the original raw format.
++  uint32 lz4_size = 14;
+ }
+ 
+ message LastReady {
+diff --git a/worker/bin/src/peers.rs b/worker/bin/src/peers.rs
+index b515dac..0c1a009 100644
+--- a/worker/bin/src/peers.rs
++++ b/worker/bin/src/peers.rs
+@@ -544,6 +544,7 @@ impl Workers for Peers {
+             runs: true,
+             parts: true,
+             stands: true,
++            standby_lz4: true,
+             reads: self.reads,
+         }))
+     }
+diff --git a/worker/bin/src/work.rs b/worker/bin/src/work.rs
+index f866ad6..f1ec1a8 100644
+--- a/worker/bin/src/work.rs
++++ b/worker/bin/src/work.rs
+@@ -14095,6 +14095,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+                         runs: answer.get_ref().runs,
+                         parts: answer.get_ref().parts,
+                         stands: answer.get_ref().stands,
++                        standby_lz4: answer.get_ref().standby_lz4,
+                     },
+                 );
+             }
+diff --git a/worker/bin/src/work/stand_by.rs b/worker/bin/src/work/stand_by.rs
+index 85dad84..097895c 100644
+--- a/worker/bin/src/work/stand_by.rs
++++ b/worker/bin/src/work/stand_by.rs
+@@ -74,6 +74,7 @@ struct Round {
+     state: Vec<u8>,
+     units: Vec<straight::Run>,
+     takes_runs: bool,
++    compress: bool,
+ }
+ 
+ impl<C: Cluster, P: Processes> Hand<C, P> {
+@@ -275,7 +276,12 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+             state,
+             units: straight::units(left),
+             takes_runs: self.takes(to).runs,
++            compress: self.takes(to).standby_lz4
++                && std::env::var("NINE_STANDBY_LZ4").as_deref() == Ok("1"),
+         };
++        if number == 1 {
++            tracing::info!(%id, %to, compressed = round.compress, "standby encoding selected");
++        }
+         let held_since = Instant::now();
+         let mut marked = Some(marking);
+         let mut disks = Vec::new();
+@@ -488,16 +494,19 @@ async fn send_round(
+     let (units, takes_runs, pages) = (round.units.clone(), round.takes_runs, out.clone());
+     // Reading may wait on the host's disk (a page put away): off the
+     // runtime's threads.
++    let compress = round.compress;
+     let reading = tokio::task::spawn_blocking(move || {
+         pages.blocking_send(first).map_err(|_| ended())?;
+         let mut packer = straight::Packer::new(takes_runs);
+         let mut bytes = 0;
+         let send = |carried: Vec<straight::Carried>| {
+             for carried in carried {
++                let (data, lz4_size) = encode(carried.data, compress);
+                 pages
+                     .blocking_send(wire::LastChunk {
+                         at: carried.at,
+-                        data: carried.data,
++                        data,
++                        lz4_size,
+                         zeros: carried.zeros,
+                         runs: carried.runs,
+                         ..Default::default()
+@@ -548,7 +557,7 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+     ) -> anyhow::Result<u64> {
+         let started = Instant::now();
+         let id = MachineId::from(first.machine.as_str());
+-        if first.state.is_empty() || first.attempt.is_empty() {
++        if first.lz4_size != 0 || first.state.is_empty() || first.attempt.is_empty() {
+             bail!("a round of machine {id} carries no state, or names no attempt");
+         }
+         let from = lock(&self.expecting)
+@@ -564,9 +573,13 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+                 .await?
+                 .ok_or_else(|| anyhow!("a round of machine {id} ended before all of it came"))?;
+             if chunk.whole {
++                if chunk.lz4_size != 0 {
++                    bail!("compressed end marker");
++                }
+                 break chunk.disks;
+             }
+-            chunks.push(chunk);
++            // Validate before taking the old standby or mutating its pages.
++            chunks.push(decode(chunk)?);
+         };
+         let mut stood = standing.lock().await;
+         let watched = match &*stood {
+@@ -764,3 +777,62 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+         Ok(())
+     }
+ }
++
++// The existing packer already represents zero runs without sending bytes.
++// Keep incompressible data in its original Bytes allocation.
++fn encode(data: bytes::Bytes, enabled: bool) -> (bytes::Bytes, u32) {
++    if enabled && (4096..=straight::UNIT as usize).contains(&data.len()) {
++        let packed = lz4_flex::block::compress(&data);
++        if packed.len() < data.len() {
++            return (packed.into(), data.len() as u32);
++        }
++    }
++    (data, 0)
++}
++
++fn decode(mut chunk: wire::LastChunk) -> anyhow::Result<wire::LastChunk> {
++    let size = std::mem::take(&mut chunk.lz4_size) as usize;
++    if size != 0 {
++        if !(4096..=straight::UNIT as usize).contains(&size)
++            || chunk.data.is_empty() || chunk.data.len() >= size
++        {
++            bail!("bad standby block size");
++        }
++        let mut raw = vec![0; size];
++        if lz4_flex::block::decompress_into(&chunk.data, &mut raw)? != size {
++            bail!("short standby block");
++        }
++        chunk.data = raw.into();
++    }
++    Ok(chunk)
++}
++
++#[cfg(test)]
++mod standby_codec {
++    use super::*;
++
++    #[test]
++    fn raw_and_lz4() {
++        for len in [0, 4095, 4096, straight::UNIT as usize] {
++            let raw = bytes::Bytes::from(vec![7; len]);
++            for enabled in [false, true] {
++                let (data, lz4_size) = encode(raw.clone(), enabled);
++                assert_eq!(lz4_size != 0, enabled && len >= 4096);
++                let chunk = wire::LastChunk { data, lz4_size, ..Default::default() };
++                assert_eq!(decode(chunk).unwrap().data, raw);
++            }
++        }
++    }
++
++    #[test]
++    fn reject_malformed_blocks() {
++        for size in [1, 4096, straight::UNIT as u32 + 1] {
++            let chunk = wire::LastChunk {
++                data: vec![0xff; 8].into(),
++                lz4_size: size,
++                ..Default::default()
++            };
++            assert!(decode(chunk).is_err());
++        }
++    }
++}
+diff --git a/worker/bin/src/work/straight.rs b/worker/bin/src/work/straight.rs
+index 938dede..45f405b 100644
+--- a/worker/bin/src/work/straight.rs
++++ b/worker/bin/src/work/straight.rs
+@@ -425,6 +425,8 @@ pub struct Takes {
+     pub parts: bool,
+     /// A machine that runs on where it is, to stand by with.
+     pub stands: bool,
++    /// Can decode bounded LZ4 blocks in standby rounds.
++    pub standby_lz4: bool,
+ }
+ 
+ /// What one chunk carries: a piece alone, at `at`, as data or as `zeros`; or,
+diff --git a/worker/bin/src/work/switch.rs b/worker/bin/src/work/switch.rs
+index 4cd6bcf..c8c0ac0 100644
+--- a/worker/bin/src/work/switch.rs
++++ b/worker/bin/src/work/switch.rs
+@@ -890,6 +890,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+                 runs: answer.runs,
+                 parts: answer.parts,
+                 stands: answer.stands,
++                standby_lz4: answer.standby_lz4,
+             },
+         );
+         let peers = self.move_clients(peer, to);
+diff --git a/worker/bin/src/work/tests.rs b/worker/bin/src/work/tests.rs
+index bd2d689..cc7c123 100644
+--- a/worker/bin/src/work/tests.rs
++++ b/worker/bin/src/work/tests.rs
+@@ -192,6 +192,7 @@ impl crate::proto::workers_server::Workers for TakesPages {
+                 runs: true,
+                 parts: true,
+                 stands: true,
++                standby_lz4: true,
+                 reads: virtax_vmm::saved::VERSION,
+             }));
+         }
+diff --git a/worker/bin/src/work/tests/last/transport.rs b/worker/bin/src/work/tests/last/transport.rs
+index c86e7ad..9a76794 100644
+--- a/worker/bin/src/work/tests/last/transport.rs
++++ b/worker/bin/src/work/tests/last/transport.rs
+@@ -77,11 +77,13 @@ async fn how_fast_a_moves_last_and_rounds_travel_scattered_against_in_one_piece(
+         runs: true,
+         parts: false,
+         stands: false,
++        standby_lz4: false,
+     };
+     let parted = straight::Takes {
+         runs: true,
+         parts: true,
+         stands: false,
++        standby_lz4: false,
+     };
+     for (shape, runs, takes, peers) in [
+         ("scattered, one run a chunk", scattered(), one, &shared),
+@@ -610,6 +612,7 @@ async fn a_last_whose_reads_wait_leaves_the_runtime_s_threads_to_other_work() {
+             runs: true,
+             parts: true,
+             stands: false,
++            standby_lz4: false,
+         },
+         "",
+         0,
+@@ -676,6 +679,7 @@ async fn a_last_cut_short_by_its_deadline_reads_nothing_more_once_it_answers() {
+             runs: true,
+             parts: true,
+             stands: false,
++            standby_lz4: false,
+         },
+         "",
+         0,

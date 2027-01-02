@@ -16,7 +16,7 @@ export NINE_LAB_WORKER="${root##*/}"
 if test -f "$bin/trial"; then
     trial=$(cat "$bin/trial")
     if (( (trial + ${NINE_LAB_WORKER#pg}) % 2 == 0 )); then
-        export NINE_STANDBY_PACING=adaptive
+        export NINE_STANDBY_LZ4=1
     fi
 fi
 exec "$bin/virtax-worker" --config "$root/worker.toml" --pools "$root/storage.toml" \

@@ -79,4 +79,4 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v6
         with: {pattern: 'chain-*', path: trials}
-      - run: python3 -m experiments.pg_chain.pace trials
+      - run: python3 -m experiments.pg_chain.encoding trials

@@ -2,7 +2,7 @@
 
 import unittest
 
-from experiments.pg_chain.pace import summarize
+from experiments.pg_chain.encoding import summarize
 
 
 def cohort():
@@ -10,13 +10,13 @@ def cohort():
     for i in range(1, 6):
         turns = []
         for n in range(1, 4):
-            adaptive = (i + n) % 2 == 0
+            compressed = (i + n) % 2 == 0
             turns.append(
                 {
-                    "adaptive": adaptive,
+                    "compressed": compressed,
                     "sample_s": 5,
                     "before": [10] * 16,
-                    "armed": [30 if adaptive else 20] * 16,
+                    "armed": [30 if compressed else 20] * 16,
                     "resources": [
                         {"cpu_us": 123, "bytes": 456},
                         {"cpu_us": 8123, "bytes": 16456},
@@ -47,7 +47,7 @@ class Crossover(unittest.TestCase):
             lambda r: r[1].update(host_boot="host-1"),
             lambda r: r[2].update(boot="guest-1"),
             lambda r: r[0]["turns"].pop(),
-            lambda r: r[0]["turns"][0].update(adaptive=False),
+            lambda r: r[0]["turns"][0].update(compressed=False),
             lambda r: r[0]["turns"][1]["resources"][1].update(bytes=0),
         ):
             rows = cohort()
