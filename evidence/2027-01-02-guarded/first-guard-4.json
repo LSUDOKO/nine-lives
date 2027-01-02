@@ -1,0 +1,83 @@
+{
+ "at": "2027-01-02T15:52:13Z",
+ "turns": [
+  {
+   "lost": "pg1",
+   "stood_by_after_s": 1.4,
+   "vmm": 8158,
+   "processes": [
+    "virtax-keeper",
+    "virtax-vmm",
+    "virtax-vmm",
+    "virtax-worker",
+    "virtax-worker"
+   ],
+   "removed": true,
+   "taken_after_s": 3.1,
+   "now": "pg2",
+   "holders": 1
+  },
+  {
+   "lost": "pg2",
+   "stood_by_after_s": 9.2,
+   "vmm": 8330,
+   "processes": [
+    "virtax-keeper",
+    "virtax-vmm",
+    "virtax-vmm",
+    "virtax-worker",
+    "virtax-worker"
+   ],
+   "removed": true,
+   "taken_after_s": 3.1,
+   "now": "pg3",
+   "holders": 1
+  },
+  {
+   "lost": "pg3",
+   "stood_by_after_s": 15.0,
+   "vmm": 8505,
+   "processes": [
+    "virtax-keeper",
+    "virtax-vmm",
+    "virtax-vmm",
+    "virtax-worker",
+    "virtax-worker"
+   ],
+   "removed": true,
+   "taken_after_s": 3.4,
+   "now": "pg4",
+   "holders": 1
+  }
+ ],
+ "checks": {
+  "three servers were lost, each a different one": true,
+  "each time one other server had the machine": true,
+  "the one TCP connection held, no answer lost, repeated or out of order": true,
+  "the same boot": true,
+  "the count in its memory is right": true,
+  "every block of its disk read back as written": true
+ },
+ "asked": 9189,
+ "broken": null,
+ "slowest_ms": 3945.87,
+ "disk": {
+  "writes": 13366,
+  "reads": 13366,
+  "wrong": 0,
+  "errors": []
+ },
+ "guard": [
+  "mch_b5fdfd5a35930830bdcc runs on pg1: worker-0 is asked to stand by",
+  "mch_b5fdfd5a35930830bdcc runs on pg1: pg2 is asked to stand by",
+  "mch_b5fdfd5a35930830bdcc runs on pg2: worker-0 is asked to stand by",
+  "mch_b5fdfd5a35930830bdcc runs on pg2: pg1 is asked to stand by",
+  "mch_b5fdfd5a35930830bdcc runs on pg2: pg3 is asked to stand by",
+  "mch_b5fdfd5a35930830bdcc runs on pg3: worker-0 is asked to stand by",
+  "mch_b5fdfd5a35930830bdcc runs on pg3: pg1 is asked to stand by",
+  "mch_b5fdfd5a35930830bdcc runs on pg3: pg2 is asked to stand by",
+  "mch_b5fdfd5a35930830bdcc runs on pg3: pg4 is asked to stand by",
+  "mch_b5fdfd5a35930830bdcc runs on pg4: worker-0 is asked to stand by",
+  "mch_b5fdfd5a35930830bdcc runs on pg4: pg3 is asked to stand by"
+ ]
+}

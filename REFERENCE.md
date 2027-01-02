@@ -39,7 +39,7 @@ That was done with 501 machines on [a real server](#on-a-real-server), three tim
 
 **With a second server that stands by, it goes on after its whole server is lost.** On AWS 17 of 17 turns in a row were survived: its server reset, panicked or cut from the network 11 times, the server that stood by reset twice, and virtax's own processes killed 4 times. All 127,677 answers came in order, none wrong, and every one of them was on the disk. At last its server was terminated for good: the client waited 4.0 s and went on over the same connection. This is [in the release since v0.5.0](#when-the-whole-server-is-lost), asked for machine by machine, and has a price.
 
-Nine Lives is a change to virtax's own monitor, the process that a virtual machine lives in: twelve patches for virtax 0.1.30 ([read them in a fork of virtax](https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives)) and a small kernel module. On stock virtax a machine dies with its monitor. Here somebody always keeps what KVM needs to go on, and a new monitor takes the machine up where it stood, on the same server, tens of milliseconds later.
+Nine Lives is a change to virtax's own monitor, the process that a virtual machine lives in, and since v0.5.0 to its worker and storage server: twenty patches for virtax 0.1.30 ([read the first twelve in a fork of virtax](https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives)) and a small kernel module. On stock virtax a machine dies with its monitor. Here somebody always keeps what KVM needs to go on, and a new monitor takes the machine up where it stood, on the same server, tens of milliseconds later.
 
 <p align="center">
   <img src="docs/media/all.gif" alt="Terminal recording. A list of every virtax process on the server. Then one line kills them all by their control groups. The machine is in life 7 and had stood still for 28.8 ms. The client's count of answers goes on over the same connection, and uptime says that the machine has been up for 2 minutes." width="100%">
@@ -94,7 +94,7 @@ The hackathon asks [what was built on virtax and how it works under the hood](ht
 
 | Asked | Answer | Proof |
 | --- | --- | --- |
-| **What was built on virtax** | Crash recovery and live upgrade for virtax's VMM (the monitor of a KVM virtual machine), and high availability across two servers. It changes virtax itself and uses its own `prepare` and `restore`, layered disks and cluster log | [Twelve commits on 0.1.30](https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives), [the second server's branch](https://github.com/LSUDOKO/virtax/compare/nine-lives...nine-lives-twin), [63 faults reported to virtax](#faults-found-in-virtax) |
+| **What was built on virtax** | Crash recovery and live upgrade for virtax's VMM (the monitor of a KVM virtual machine), and high availability across two servers. It changes virtax itself and uses its own `prepare` and `restore`, layered disks and cluster log | [Twelve commits for one server](https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives), [six for two servers](https://github.com/LSUDOKO/virtax/compare/nine-lives...nine-lives-twin), [63 faults reported to virtax](#faults-found-in-virtax) |
 | **How it works under the hood** | A keeper that shares the monitor's memory (`CLONE_VM`), a write-ahead journal of virtio device state with exactly-once writes, a Linux kernel module that makes a process in a dead one's memory, and output held until a second server has the state | [docs/design.md](docs/design.md), [`kernel/ninelives.c`](kernel/ninelives.c), [docs/lost-server.md](docs/lost-server.md) |
 | **Whether it holds** | 9,100 of 9,100 deaths in public CI, 15,915 of 15,915 on bare metal, 17 of 17 turns with a second server (11 of them the loss of the machine's own server), 26 places of death between two stores, and the runs that failed | [CI run](https://github.com/LSUDOKO/nine-lives/actions/runs/53139622918), [bare metal](#on-a-real-server), [lost servers](evidence/2027-01-02-lost-server), [failed runs](#runs-that-failed-and-what-they-mended) |
 
@@ -472,7 +472,7 @@ The third is for a machine that has found a write which crashes its monitor. It 
 | [`prove/cost`](prove/cost) | Measures a machine that nobody kills, on both monitors in turns | [No steady cost in speed, 0.2 MiB of memory](#what-it-costs) |
 | [`prove/probes`](prove/probes) | Asks the kernel alone, with no virtax: does a KVM machine outlive a kill of any of its holders? | Passes |
 | [`./try`](try) | The whole way on an empty server | Passes on the released build |
-| [Unit tests](#unit-tests) | The monitor, the tool, the website | 332, 185 and 37 pass |
+| [Unit tests](#unit-tests) | The monitor, the tool, the website | 332, 187 and 37 pass |
 
 ### Death at each of 26 places
 
@@ -585,7 +585,7 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 <summary><b>The tests of the patches, as CI printed them</b></summary>
 <br>
 <p align="center">
-  <img src="docs/media/proof-tests.png" alt="Console output of the unit tests of the patches. In all 331 passed, 0 failed, 112 ignored" width="100%">
+  <img src="docs/media/proof-tests.png" alt="Console output of the unit tests of the patches. In all 331 passed, 0 failed, 112 ignored, of v0.4.0" width="100%">
   <br><sub><a href="evidence/2027-01-01-thousand-0.1.30/console/unit-tests.txt">All of them</a></sub>
 </p>
 </details>
@@ -934,7 +934,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 | [`site/`](site), [`brand/`](brand) | The website, and the marks |
 
 <details>
-<summary><b>The twelve commits</b></summary>
+<summary><b>The first twelve commits, for one server</b></summary>
 <br>
 
 | Patch | Lines | What it does |

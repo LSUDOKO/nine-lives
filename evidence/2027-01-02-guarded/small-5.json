@@ -1,0 +1,81 @@
+{
+ "at": "2027-01-02T16:03:26Z",
+ "cpus": 1,
+ "memory": "256M",
+ "filled_mib": 0,
+ "turns": [
+  {
+   "lost": "pg1",
+   "stood_by_after_s": 23.7,
+   "vmm": 7347,
+   "processes": [
+    "virtax-keeper",
+    "virtax-vmm",
+    "virtax-vmm",
+    "virtax-worker",
+    "virtax-worker"
+   ],
+   "removed": true,
+   "taken_after_s": 3.1,
+   "now": "pg2",
+   "holders": 1
+  },
+  {
+   "lost": "pg2",
+   "stood_by_after_s": 2.2,
+   "vmm": 7509,
+   "processes": [
+    "virtax-keeper",
+    "virtax-vmm",
+    "virtax-vmm",
+    "virtax-worker",
+    "virtax-worker"
+   ],
+   "removed": true,
+   "taken_after_s": 3.1,
+   "now": "pg3",
+   "holders": 1
+  },
+  {
+   "lost": "pg3",
+   "stood_by_after_s": 5.0,
+   "vmm": 7666,
+   "processes": [
+    "virtax-keeper",
+    "virtax-vmm",
+    "virtax-vmm",
+    "virtax-worker",
+    "virtax-worker"
+   ],
+   "removed": true,
+   "taken_after_s": 3.4,
+   "now": "pg4",
+   "holders": 1
+  }
+ ],
+ "checks": {
+  "three servers were lost, each a different one": true,
+  "each time one other server had the machine": true,
+  "the one TCP connection held, no answer lost, repeated or out of order": true,
+  "the same boot": true,
+  "the count in its memory is right": true,
+  "every block of its disk read back as written": true
+ },
+ "asked": 8410,
+ "broken": null,
+ "slowest_ms": 4749.31,
+ "disk": {
+  "writes": 13191,
+  "reads": 13191,
+  "wrong": 0,
+  "errors": []
+ },
+ "guard": [
+  "mch_e21b61dca1436de796bf runs on pg1: worker-0 is asked to stand by",
+  "mch_e21b61dca1436de796bf runs on pg1: pg2 is asked to stand by",
+  "mch_e21b61dca1436de796bf runs on pg2: pg3 is asked to stand by",
+  "mch_e21b61dca1436de796bf runs on pg3: pg4 is asked to stand by",
+  "mch_e21b61dca1436de796bf runs on pg4: worker-0 is asked to stand by",
+  "mch_e21b61dca1436de796bf runs on pg4: pg3 is asked to stand by"
+ ]
+}

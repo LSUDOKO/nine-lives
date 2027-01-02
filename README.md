@@ -23,14 +23,19 @@ On stock virtax a running machine is gone when its monitor (`virtax-vmm`) dies, 
 
 | What is done to a machine at work | What came of it | Check it |
 | --- | --- | --- |
-| Its monitor is killed, or crashes, at any instruction | **9,100 of 9,100** deaths survived in public CI. It stood still for 16.7 ms in half of them | [data](evidence/2027-01-01-thousand-0.1.30) |
+| Its monitor is killed or crashes, also with all that guards it | **9,100 of 9,100** deaths survived in public CI. After a plain kill it stood still for 16.7 ms in the median | [data](evidence/2027-01-01-thousand-0.1.30) |
 | The same on bare metal: 48 processors, no hypervisor under it | **15,915 of 15,915** | [data](evidence/2027-01-01-real-server) |
 | Every process of virtax is killed at once, under **501 machines** | 3 rounds, all 501 ran again within 1.2 s each time | [data](docs/real-server.md) |
 | Its monitor hangs and does not die | **100 of 100** found, ended and replaced. Noticed after 1.48 s in half of them | [data](evidence/2027-01-02-watchdog) |
 | The monitor is replaced by a new build, a broken build, and back | 3 PostgreSQL sessions with transactions open: all 15 committed, longest pause 16.5 ms | [data](evidence/2027-01-01-bank) |
 | **Its server is reset, panics or is cut off**, with a second one standing by | **17 of 17** turns on AWS, 127,677 answers in order, none wrong, every one on the disk | [data](evidence/2027-01-02-lost-server) |
 | Its server is terminated for good, in the middle of a connection | The client waited 4.0 s and went on over the same connection | [data](evidence/2027-01-02-lost-server/terminated.json) |
-| Three servers are lost one after the other, under PostgreSQL | 10 trials: 480 of 480 open transactions committed on their first connections, 394,680 write receipts matched | [data](evidence/2027-01-02-encoding) |
+| Three workers are lost one after the other under PostgreSQL, each a server of its own in all but kernel and disk pool ¹ | 10 trials: 480 of 480 open transactions committed on their first connections, 394,680 write receipts matched | [data](evidence/2027-01-02-encoding) |
+| The same while one bit is flipped in one of 200 packets between them ¹ | 10 trials: 480 of 480 transactions again, and 274,196 of 274,196 rows | [data](evidence/2027-01-02-damaged-links) |
+
+¹ Network namespaces on one GitHub runner, each with a worker, a storage server and monitors of its own. Each loss kills all of them and takes the network away.
+
+The kills in the first three rows were done to the monitor of v0.4.0. On v0.5.0 the same series ran again with up to 100 deaths of each kind, and all of them were survived.
 
 <p align="center">
   <img src="docs/media/all.gif" alt="A real terminal: one line ends every process of virtax on the server, and the client's connection goes on" width="100%">
@@ -91,7 +96,7 @@ vx machine create ... --label standby=true
 ./ninelives guard                            # wherever vx runs: a new standby after each loss
 ```
 
-GUARDLINE
+The guard was tried on its own ¹: ten times three workers were lost in a row and nobody asked for the next one. **30 of 30 losses were survived**, each time over one TCP connection, half of them with a machine of 4 processors and 4 GiB. After a loss the machine had nobody standing by for 2.6 s in the median and 24.7 s at the worst. [Data](evidence/2027-01-02-guarded).
 
 | What happens to the server, on AWS | Survived | The client waited, at most |
 | --- | ---: | ---: |
@@ -100,6 +105,8 @@ GUARDLINE
 | Cut from the network | **3 of 3** | 4.0 s |
 | Worker and storage server killed | **4 of 4** | 4.0 s |
 | The server that stands by is reset | **2 of 2** | 2.1 s |
+
+The AWS turns ran on the same six commits before they were released. The released worker itself is proven on one server only: [put under a running machine, and taken away again](prove/standby).
 
 **It has a price, only for machines that ask for it:** an answer takes 41 ms instead of 1 ms, and a busy processor gets 45% of its work done. It is for a small service that must not go away. [Protocol, failures and costs](docs/lost-server.md).
 
@@ -112,12 +119,12 @@ Each claim has a control on untouched virtax, a harness that anyone can run, and
 | A kill of the monitor | The machine is gone at the first one | 1,000 of 1,000 in a row |
 | A monitor that hangs | The client times out | 100 of 100 recovered |
 | A reset of the server | The connection is reset, and the machine starts cold | The same connection goes on |
-| A lost server under 16 open transactions | No progress in 15 s | All 16 commit on their connections |
+| A lost worker under 16 open transactions ¹ | No progress in 15 s | All 16 commit on their connections |
 | **While nothing fails**, over ten runs | | Disk, net and processor as fast as stock within the noise, 0.2 MiB more memory, ready 0.08 s later |
 
 - **Deaths at the worst moment.** A build that dies at each of 26 named places between two stores, in four ways. Kills of the keeper at its work, of each new monitor within 3 ms, by `cgroup.kill` and by the out-of-memory killer.
 - **A client that cannot be fooled.** One TCP connection, every answer numbered, a hash over all that the machine's memory ever had, and every disk block read back with the cache dropped.
-- **Tests.** The patched monitor passes 332 of its tests in CI, and 185 more cover the tool, the harnesses and the archived evidence. The storage part runs in virtax's power-loss simulator.
+- **Tests.** The patched monitor passes 332 of its tests in CI, and 187 more cover the tool, the harnesses and the archived evidence. The storage part runs in virtax's power-loss simulator.
 - **Failures are kept.** [Every run that failed](REFERENCE.md#runs-that-failed-and-what-they-mended) is there with its data and what it mended, four lost machines of earlier builds among them.
 
 ## Try it
@@ -141,8 +148,8 @@ Without a server, `./try --offline` checks the archived runs again on any comput
 ## Limits
 
 - **One server lost and nobody standing by ends its machines**, as on any virtax. Both servers lost ends them too.
-- Standing by was measured with machines of one processor and 256 to 512 MiB. Control node, ingress and object storage have to stay up. `vx machine exec` sessions and connections that go out under the server's own address are not carried over.
-- The servers in those tests were reset, panicked, cut off or terminated through the EC2 API. Nobody pulled a physical plug.
+- On AWS standing by was tried with one processor and 256 MiB. Up to 4 processors and 4 GiB were tried on one runner only. Control node, ingress and object storage have to stay up. `vx machine exec` sessions and connections that go out under the server's own address are not carried over.
+- The servers on AWS were reset, panicked, cut off or terminated through EC2. Nobody pulled a physical plug, and the PostgreSQL trials did not use separate servers at all.
 - The kernel module needs the kernel's headers. Without it, monitor and keeper killed in the same instant end the machine.
 - The watchdog is off by default. Nine monitors in a row that live less than 250 ms each end the machine. x86-64 only.
 - Under heavy load a client waits longer than the machine stands still: [290 to 472 ms](docs/continuity.md#heavy-client-latency) at worst in one test.
