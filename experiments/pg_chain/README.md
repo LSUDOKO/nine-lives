@@ -27,3 +27,35 @@ separate network namespaces, groups of processes, BPF pin trees, VMMs,
 storage daemons and local directories. They share a kernel, control plane and
 backing pool. Removing a whole worker leaves the other nodes alive. This
 does not test the loss of the shared kernel, storage pool or a physical host.
+
+## External EC2 observer
+
+The separate command `python3 -m experiments.pg_chain.run --observe-ec2`
+is for a **preconfigured disposable lab**. Do not use an existing production
+cluster. It creates a test network, two disks and two machines via vx.
+The AWS observer itself needs only read access to DescribeInstances and
+never invokes a stop or termination API.
+
+Run from a controller outside the five Nitro worker instances. Set up
+noninteractive SSH aliases pg1 through pg5 with the same names and private
+addresses in the Virtax node list. Each must run the same twin build with
+a genuinely shared storage pool. Start with no customer workloads. The
+operator needs vx access, AWS CLI credentials for the lab region, and
+permission to inspect worker journals, board serials and KVM descriptors
+via sudo on these dedicated hosts. Use a separate lab fault controller.
+
+The clients stay on pg5. The database starts on pg1. When the observer
+reports it is armed, the separate fault controller has up to five minutes
+to produce the requested loss of that indicated primary. Repeat for pg2
+and pg3 after the next standby becomes ready. A stopped or rebooted
+instance does not qualify. Each earlier instance must still be terminated
+at the end. In this mode elapsed_ms starts when the observer detects the
+EC2 state transition, so it does not measure the complete client outage.
+Keep chain.json even on failure. Verify with:
+
+```sh
+python3 -c 'import json; from experiments.pg_chain.verify import audit; audit(json.load(open("chain.json")))'
+```
+
+The local observer unit tests use mocked EC2 state only. They provide no
+evidence of permanent instance loss. The hosted workflow never uses AWS.

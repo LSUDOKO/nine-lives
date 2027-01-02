@@ -110,9 +110,9 @@ def observed(machine):
     ].lower()
 
 
-def provision(r):
+def provision(r, disk=None):
     net = made("network", "create", "--name", "chain")
-    disk = Path("/run/pg-chain/disk").read_text().strip()
+    disk = disk or Path("/run/pg-chain/disk").read_text().strip()
     peer = made("disk", "copy", disk, "--name", "observer")
     vx("disk", "wait", peer)
 
@@ -165,8 +165,19 @@ SQL""",
     return machine, observer, cmd
 
 
-def run(r):
-    machine, observer, cmd = provision(r)
+def run(r, cloud=None):
+    disk = None
+    if cloud:
+        r["instances"] = cloud.inventory()
+        disk = made(
+            "disk",
+            "from-image",
+            "docker.io/library/postgres:17-alpine",
+            "--name",
+            "chain",
+        )
+        vx("disk", "wait", disk)
+    machine, observer, cmd = provision(r, disk)
 
     def query(statement):
         return guest(observer, cmd + " -c " + shlex.quote(statement))
@@ -198,9 +209,12 @@ def run(r):
             event = {"old": old, "new": new}
             r["turns"].append(event)
             print("standing by", event, flush=True)
+            started = time.time()
             vx("machine", "move", machine, "--to", new)
 
-            def ready(old=old, new=new):
+            def ready(old=old, new=new, started=started):
+                if cloud:
+                    return cloud.ready(old, new, started)
                 log = subprocess.check_output(
                     ["journalctl", "-u", f"pg-lab-{old}", "--no-pager", "-o", "cat"],
                     text=True,
@@ -216,7 +230,12 @@ def run(r):
             require(len(event["sessions"]) == CLIENTS, "missing open work")
             time.sleep(0.2 + secrets.randbelow(800) / 1000)
             began = time.monotonic()
-            event.update(cut(old))
+            if cloud:
+                event.update(cloud.observe(old, r["instances"]))
+                # The external controller cannot timestamp the loss exactly.
+                began = time.monotonic()
+            else:
+                event.update(cut(old))
             guest(observer, f"touch /tmp/release{n}")
             barrier(f"done{n}")
             event["elapsed_ms"] = round((time.monotonic() - began) * 1000, 2)
@@ -226,10 +245,22 @@ def run(r):
             )
             event["boot"] = guest(machine, "cat /proc/sys/kernel/random/boot_id")
             event["address"] = address(machine)
-            event["active"] = sorted(members(new) & holders())
+            if cloud:
+                event["active"] = cloud.holder(new)
+                wait_for(
+                    lambda old=old: cloud.terminated(old, r["instances"]),
+                    "termination",
+                    180,
+                )
+                event["removed"] = True
+            else:
+                event["active"] = sorted(members(new) & holders())
             print("survived", event, flush=True)
         require(proc.wait(timeout=30) == 0, "clients failed")
-        r["removed"] = [lost(t["old"]) for t in r["turns"]]
+        r["removed"] = [
+            cloud.terminated(t["old"], r["instances"]) if cloud else lost(t["old"])
+            for t in r["turns"]
+        ]
         postgres(
             machine,
             f"pg_amcheck --install-missing --all --heapallindexed; pg_ctl -D {DATA} -m fast -w stop; pg_checksums --check -D {DATA}; pg_ctl -D {DATA} -l /tmp/log -o '-c listen_addresses=* -c shared_buffers=32MB' start -w",
@@ -252,11 +283,27 @@ def run(r):
 
 
 if __name__ == "__main__":
+    import argparse
+
     from experiments.pg_chain.verify import audit
 
-    result = {"turns": [], "passed": False}
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--observe-ec2",
+        action="store_true",
+        help="use existing pg1..pg5 and wait for independent failure injection",
+    )
+    args = parser.parse_args()
+    cloud = None
+    if args.observe_ec2:
+        from experiments.pg_chain import ec2 as cloud
+    result = {
+        "turns": [],
+        "passed": False,
+        "environment": "ec2" if cloud else "namespaces",
+    }
     try:
-        run(result)
+        run(result, cloud)
         audit(result)
         result["passed"] = True
     finally:
