@@ -1,0 +1,16 @@
+#!/bin/bash
+# One shared sparse file on this one kernel. Virtax leases 64 GiB pieces
+# to individual workers. The default single piece strands the other nodes.
+set -euo pipefail
+test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+python3 - <<'PY'
+from pathlib import Path
+text = Path("tools/one-server").read_text()
+step = "./virtax-install-linux-x86_64 up cluster.toml"
+assert text.count(step) == 1
+Path("tools/one-chain").write_text(text.replace(step, """
+sed -i 's/^size = "64GiB"/size = "2TiB"/' cluster.toml
+grep -q '^size = "2TiB"' cluster.toml
+""" + step))
+PY
+bash tools/one-chain

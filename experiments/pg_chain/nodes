@@ -65,6 +65,11 @@ PY
         systemctl is-active --quiet "pg-lab-$node" || exit 1
         sleep 0.25
     done
-    vx node join "$node" worker "$addr"
+    # A bound port can precede publication of the worker's rule range.
+    for attempt in {1..8}; do
+        sleep 1
+        if vx node join "$node" worker "$addr"; then break; fi
+        test "$attempt" -lt 8
+    done
 done
 vx node list
