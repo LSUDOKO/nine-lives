@@ -1,0 +1,39 @@
+name: PostgreSQL primary loss
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['experiments/pg_loss.py', '.github/workflows/pg-loss.yml']
+permissions:
+  contents: read
+jobs:
+  postgres:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [loss, held]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v4
+        id: built
+        with:
+          path: out
+          key: vmm-${{ hashFiles('tools/release', 'tools/build', 'patches/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qqy erofs-utils "linux-headers-$(uname -r)" >/dev/null
+          tools/build test
+      - run: |
+          set -eo pipefail
+          test -c /dev/kvm
+          tools/one-server
+          if [[ "${{ matrix.mode }}" == held ]]; then sudo ./ninelives hold; fi
+          sudo ./ninelives install --no-module out/virtax-vmm
+          sleep 3
+          . ~/virtax/env
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY,GITHUB_ACTIONS env "PATH=$PATH" python3 -m experiments.pg_loss "${{ matrix.mode }}"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: {name: 'pg-${{ matrix.mode }}', path: postgres.json}
