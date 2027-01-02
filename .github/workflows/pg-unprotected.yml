@@ -1,0 +1,29 @@
+name: PostgreSQL no standby
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['experiments/pg_chain/**','experiments/pg_negative.py','.github/workflows/pg-unprotected.yml']
+permissions:
+  contents: read
+jobs:
+  unprotected:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          bash experiments/pg_chain/setup
+          mkdir out
+          cp /usr/local/bin/virtax-{worker,vmm} out/
+          . ~/virtax/env
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" experiments/pg_chain/nodes
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 -m experiments.pg_negative
+      - if: always()
+        run: |
+          . ~/virtax/env
+          vx node list || true
+          vx machine list || true
+          for i in {1..5}; do sudo journalctl -u pg-lab-pg$i -n 24 --no-pager -o cat; done
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: {name: unprotected, path: unprotected.json}
