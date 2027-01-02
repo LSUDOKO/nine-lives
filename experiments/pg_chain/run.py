@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from experiments.continuity import DATA, guest, postgres, require
-from experiments.pg_chain import traffic
+from experiments.pg_chain import pace, traffic
 from prove.lab import address, holders, made, vx
 
 CLIENTS, LOSSES = 16, 3
@@ -227,7 +227,7 @@ def run(r, cloud=None, loaded=False):
             started = time.time()
             vx("machine", "move", machine, "--to", new)
 
-            def ready(old=old, new=new, started=started):
+            def ready(old=old, new=new, started=started, event=event):
                 if cloud:
                     return cloud.ready(old, new, started)
                 log = subprocess.check_output(
@@ -253,7 +253,11 @@ def run(r, cloud=None, loaded=False):
                     event.get("adaptive") is ((r["trial"] + n) % 2 == 0), "wrong pacing"
                 )
             if loaded:
+                if "trial" in r:
+                    event["resources"] = [pace.counters((old, new))]
                 traffic.progress(observer, event)
+                if "trial" in r:
+                    event["resources"].append(pace.counters((old, new)))
             event["sessions"] = json.loads(
                 query(
                     "SELECT json_agg(pid ORDER BY pid) FROM pg_stat_activity WHERE state='idle in transaction'"

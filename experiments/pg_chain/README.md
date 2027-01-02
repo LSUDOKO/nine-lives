@@ -100,3 +100,33 @@ instance loss. It cannot establish physical chassis placement or distinguish
 a graceful shutdown from an abrupt power cut. Preserve separate provider
 fault records showing how termination was initiated. The observer only reads
 state. Keep the lab isolated and remove its disposable resources afterwards.
+
+## Comparing replication pacing
+
+The [worker patch](pacing.patch) is separate from the shared-kernel name
+change. Apply it to the pinned twin source in [build](build). The worker
+reads `NINE_STANDBY_PACING=adaptive` when it starts standing by. Without
+that setting the existing 40 ms cycle remains. With it, the primary sleeps
+after a successful round for the smoothed cost of a hold, between 2 and
+40 ms. Each new cost contributes one quarter of the estimate, capped at
+40 ms before averaging. Slow copies leave more running time for the guest.
+The patch leaves the acknowledgement gate, disk log positions, cluster
+ownership decisions and failure thresholds intact. This trades more
+frequent replication for less waiting on short request/response exchanges.
+
+Each job provisions one independent lab. In odd trials the three successive
+primaries use adaptive, fixed, adaptive. Even trials reverse this order.
+The journal must confirm the selected setting. Accept the comparison only
+if all five runner kernel IDs and guest boots are distinct and every SQL
+audit passes. These are separate tests. There is no inter-runner failover.
+
+Run `python3 -m experiments.pg_chain.pace trials` after extracting artifacts
+into `trials/chain-1` through `trials/chain-5`. For each metric, take the
+median per mode on each runner and divide adaptive by fixed. Report the
+median of those five ratios. Counters bracket the two receipt samples and
+include the time to read the first sample. CPU covers both worker cgroups,
+including the VMM and storage processes. Bytes count transmitted traffic
+on both worker interfaces including guest and control traffic. They are
+proxies for total cost, not isolated replication counters. Report absolute
+rates alongside per-write values. These short windows cannot establish
+long-run saturation, idle cost, or performance on a WAN.

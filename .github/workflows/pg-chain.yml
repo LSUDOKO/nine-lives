@@ -72,3 +72,11 @@ jobs:
           path: |
             chain.json
             receipts.tsv.gz
+  compare:
+    needs: chain
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with: {pattern: 'chain-*', path: trials}
+      - run: python3 -m experiments.pg_chain.pace trials
