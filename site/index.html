@@ -125,7 +125,7 @@
               </tbody>
             </table>
           </div>
-          <p class="lead quiet">Failover here means a mirrored machine, as in <a href="https://www.usenix.org/conference/nsdi-08/remus-high-availability-asynchronous-virtual-machine-replication">Remus</a>. The two answer different faults. The branch does both: 17 of 17 losses of a server survived on AWS, and the price is a wait of 41 ms for each answer.</p>
+          <p class="lead quiet">Failover here means a mirrored machine, as in <a href="https://www.usenix.org/conference/nsdi-08/remus-high-availability-asynchronous-virtual-machine-replication">Remus</a>. The two answer different faults. A separate branch does both: on AWS a machine outlived the loss of its server 11 times of 11, and then its server's termination. The price is a wait of 41 ms for each answer.</p>
         </section>
 
         <section class="limits wrap band" aria-labelledby="limits-title">
