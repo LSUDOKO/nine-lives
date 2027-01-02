@@ -2,7 +2,7 @@ name: PostgreSQL no standby
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['experiments/pg_negative.py','.github/workflows/pg-unprotected.yml']
+    paths: ['experiments/pg_chain/**','experiments/pg_negative.py','.github/workflows/pg-unprotected.yml']
 permissions:
   contents: read
 jobs:

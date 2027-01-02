@@ -112,10 +112,7 @@ def observed(machine):
 
 def provision(r):
     net = made("network", "create", "--name", "chain")
-    disk = made(
-        "disk", "from-image", "docker.io/library/postgres:17-alpine", "--name", "chain"
-    )
-    vx("disk", "wait", disk)
+    disk = Path("/run/pg-chain/disk").read_text().strip()
     peer = made("disk", "copy", disk, "--name", "observer")
     vx("disk", "wait", peer)
 
