@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Has the monitor of a machine that works die at each place named in patches/0011.
+"""Has the monitor of a machine that works die at each place named in patches/0009.
 
     sudo -E prove/points [--rounds N] [--seconds N] [--out FILE]
 
@@ -17,7 +17,7 @@ from lab import all_of, here, lives, pair, vx
 
 FILE, NAMES_AT = "/run/virtax/nine-lives.points", 1024
 KILL, FAULT, ABORT, PANIC = range(4)
-WAYS = ["SIGKILL", "a bad address", "abort", "a panic"]
+WAYS = ["SIGKILL", "a bad address", "abort", "a panic", "SIGSTOP", "park worker"]
 CPUS = 4
 
 
@@ -66,6 +66,7 @@ def main():
     ask.add_argument("--seconds", type=int, default=600)
     ask.add_argument("--seed", type=int, default=9)
     ask.add_argument("--out", type=Path, default=Path("points.json"))
+    ask.add_argument("--hangs", action="store_true", help="freeze each location and park a single worker")
     given = ask.parse_args()
     random.seed(given.seed)
     until = time.monotonic() + given.seconds
@@ -87,6 +88,7 @@ def main():
         time.sleep(0.28)
         said, died = lives(machine), points.died
         heir = name in of_an_heir
+        started = time.monotonic()
         points.arm(name, 0 if heir else said["monitor"], after, how, wait_us)
         if heir:
             try:
@@ -101,7 +103,7 @@ def main():
         if points.died == died and not heir:
             points.disarm()
             reached = points.died != died
-        now = comes_back(machine, said["life"]) if heir or reached else said
+        now = comes_back(machine, said["life"], 38 if given.hangs else 20) if heir or reached else said
         if heir:
             # Where it is passed only sometimes, it may not have been.
             points.disarm()
@@ -109,15 +111,29 @@ def main():
             if now and reached and now["life"] == said["life"] + 1 and not now["deaths"][-1]["failed"]:
                 # It had the machine already, and died right after.
                 now = comes_back(machine, now["life"])
-        deaths.append(dict(point=name, how=WAYS[how], after=after, wait_us=wait_us, reached=reached, survived=bool(now),
+        deaths.append(dict(elapsed_ms=round((time.monotonic()-started)*1000, 2),
+                           failed=now["deaths"][-1]["failed"] if now and reached else None,
+                           point=name, how=WAYS[how], after=after, wait_us=wait_us, reached=reached, survived=bool(now),
                            refused=now["deaths"][-1]["refused"] if now and reached else 0,
                            standstill_ms=now["deaths"][-1]["standstill_us"] / 1000 if now and reached else None))
         if not now:
             gone = dict(point=name, how=WAYS[how])
             print(f"the machine did not come back from {WAYS[how]} at {name}", flush=True)
+        if given.hangs:
+            print(deaths[-1], flush=True)
+            with given.out.with_suffix(".jsonl").open("a") as log:
+                print(json.dumps(deaths[-1]), file=log)
         return bool(now)
 
     def try_all():
+        if given.hangs:
+            for name, mode in [(name, 4) for name in points.names] + [("exit.begun", 5), ("part.written", 5)]:
+                for _ in range(30):
+                    if not die(name, mode):
+                        return
+                    if deaths[-1]["reached"] or time.monotonic() >= until:
+                        break
+            return
         for turn in range(given.rounds):
             for name in points.names:
                 # A write at which a monitor crashes is given to no other: see below.
@@ -140,6 +156,7 @@ def main():
     if not gone:
         time.sleep(1)
         counts = counted()
+    if not gone and not given.hangs:
         # A write that crashes whoever makes it: once is enough for the keeper.
         for _ in range(40):
             if not die("heir.makes-a-write", FAULT) or deaths[-1]["reached"]:
@@ -164,6 +181,14 @@ def main():
         "the same boot": bool(after) and after["boot"] == before["boot"],
         "every block of its disk read back as written": bool(after) and after["wrong"] == 0 and not after["errors"],
     }
+    if given.hangs:
+        del checks["of a write that crashes its monitor no more than that write is lost"]
+        del checks["a monitor died at every place"]
+        checks["26 distinct process stops and two worker-only stalls"] = (
+            len(table) == 26 and len(survived) == 28
+            and {(one["point"], one["how"]) for one in survived}
+            == {(name, "SIGSTOP") for name in points.names} | {("exit.begun", "park worker"), ("part.written", "park worker")}
+            and all(one["elapsed_ms"] >= 1400 and one["refused"] == 0 for one in survived))
     given.out.write_text(json.dumps(dict(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), took_s=took, points=table, deaths=deaths,
                                          counts=counts, refused=refused, disk=after and {key: after[key] for key in ("writes", "reads", "wrong")}, checks=checks)))
     print(f"{len(survived)} deaths at {sum(bool(one['deaths']) for one in table.values())} places in {took} s; "

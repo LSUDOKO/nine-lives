@@ -1,0 +1,368 @@
+From 47e4008bfafd2a170f36ba4a7645544db24b1610 Mon Sep 17 00:00:00 2001
+From: ARPIT SINGH <adoranto737@gmail.com>
+Date: Sat, 2 Jan 2027 12:11:44 +0000
+Subject: [PATCH] Detect stalled owners and device work from the keeper using
+ pidfds
+
+---
+ worker/vmm/src/lives/book.rs           |  21 ++++
+ worker/vmm/src/lives/keeper.rs         |  12 ++-
+ worker/vmm/src/lives/mod.rs            |   1 +
+ worker/vmm/src/lives/points.rs         |   3 +
+ worker/vmm/src/lives/sys.rs            |  10 ++
+ worker/vmm/src/lives/watchdog.rs       | 139 +++++++++++++++++++++++++
+ worker/vmm/src/orders.rs               |   3 +
+ worker/vmm/src/vm/virtio/vhost_user.rs |   5 +
+ 8 files changed, 193 insertions(+), 1 deletion(-)
+ create mode 100644 worker/vmm/src/lives/watchdog.rs
+
+diff --git a/worker/vmm/src/lives/book.rs b/worker/vmm/src/lives/book.rs
+index 8c9b34f..b4332a5 100644
+--- a/worker/vmm/src/lives/book.rs
++++ b/worker/vmm/src/lives/book.rs
+@@ -41,6 +41,7 @@ struct Page {
+ 
+ pub struct Part {
+     /// The page in use: 0 is none, as long as nothing was written.
++    progress: AtomicU64,
+     current: AtomicU8,
+     pages: [UnsafeCell<Page>; 2],
+ }
+@@ -55,6 +56,7 @@ impl Part {
+             bytes: Vec::new(),
+         };
+         Self {
++            progress: AtomicU64::new(0),
+             current: AtomicU8::new(0),
+             pages: [UnsafeCell::new(EMPTY), UnsafeCell::new(EMPTY)],
+         }
+@@ -66,6 +68,10 @@ impl Part {
+     /// # Safety
+     /// The caller holds the lock of what the part is about: no two write it at once.
+     pub unsafe fn write(&self, message: Option<&impl Message>) {
++        let watch = super::watchdog::enabled();
++        if watch {
++            self.progress.fetch_add(1, Ordering::Release);
++        }
+         let next = if self.current.load(Ordering::Relaxed) == 1 {
+             2
+         } else {
+@@ -94,6 +100,14 @@ impl Part {
+         super::point("part.written");
+         self.current.store(next, Ordering::Release);
+         super::point("part.in-use");
++        if watch {
++            self.progress.fetch_add(1, Ordering::Release);
++        }
++    }
++
++    pub fn pending(&self) -> u64 {
++        let serial = self.progress.load(Ordering::Acquire);
++        if serial & 1 == 1 { serial } else { 0 }
+     }
+ 
+     /// What was last journaled, and for which exits; nothing where there is
+@@ -180,6 +194,13 @@ pub struct Processor {
+     answer: AtomicU64,
+ }
+ 
++impl Processor {
++    pub fn pending(&self) -> u64 {
++        let begun = self.begun.load(Ordering::Acquire);
++        if begun != self.served.load(Ordering::Acquire) { begun } else { 0 }
++    }
++}
++
+ pub static PROCESSORS: [Processor; 256] = [const {
+     Processor {
+         vcpu: AtomicPtr::new(null_mut()),
+diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
+index 219457d..87e6ff5 100644
+--- a/worker/vmm/src/lives/keeper.rs
++++ b/worker/vmm/src/lives/keeper.rs
+@@ -117,6 +117,7 @@ pub fn enable() -> anyhow::Result<()> {
+     let _ = PROGRAM.set(program);
+     #[cfg(feature = "points")]
+     super::points::enable();
++    super::watchdog::enable()?;
+     ON.store(true, Ordering::Release);
+     Ok(())
+ }
+@@ -254,6 +255,9 @@ pub fn keep_what_is_left() -> ! {
+     // are, milliseconds after its processors stopped. The thread that made this
+     // keeper stops with them, so the standstill is counted from its end.
+     let lender = LENDER.load(Ordering::Acquire);
++    let monitor = MONITOR.load(Ordering::Acquire);
++    super::watchdog::wait(if lender >= 0 { lender } else { monitor }, monitor);
++    // Even after a watchdog signal, prove death before reading the journal.
+     if lender >= 0 {
+         sys::gone(lender);
+     }
+@@ -576,7 +580,13 @@ fn start_monitors(estate: &mut Estate) -> anyhow::Result<()> {
+         let file = match at_its_path {
+             true => match std::fs::File::open(&program.path) {
+                 Ok(file) => file.into_raw_fd(),
+-                Err(_) => continue,
++                Err(error) => {
++                    sys::say(&format!("virtax-keeper: opening replacement failed: {error}\n"));
++                    if let Some(death) = heirloom.deaths.last_mut() {
++                        death.failed += 1;
++                    }
++                    continue;
++                }
+             },
+             false => program.own,
+         };
+diff --git a/worker/vmm/src/lives/mod.rs b/worker/vmm/src/lives/mod.rs
+index 8abacb2..f38cba0 100644
+--- a/worker/vmm/src/lives/mod.rs
++++ b/worker/vmm/src/lives/mod.rs
+@@ -40,6 +40,7 @@ mod snapshot {
+     }
+ }
+ mod sys;
++pub(crate) mod watchdog;
+ 
+ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering};
+ use std::sync::{Arc, Mutex};
+diff --git a/worker/vmm/src/lives/points.rs b/worker/vmm/src/lives/points.rs
+index 95b1b42..8871af9 100644
+--- a/worker/vmm/src/lives/points.rs
++++ b/worker/vmm/src/lives/points.rs
+@@ -129,6 +129,9 @@ pub fn reached(name: &str) {
+         // SAFETY: it is to fault.
+         1 => unsafe { std::ptr::with_exposed_provenance_mut::<u8>(0x9).write_volatile(9) },
+         2 => std::process::abort(),
++        // SAFETY: test-only process stop. Mode 5 parks only the caller below.
++        4 => unsafe { libc::raise(libc::SIGSTOP); },
++        5 => {},
+         _ => panic!("the monitor is to panic at {name}"),
+     }
+     // A death by a signal is not at once.
+diff --git a/worker/vmm/src/lives/sys.rs b/worker/vmm/src/lives/sys.rs
+index 3e33edf..af57893 100644
+--- a/worker/vmm/src/lives/sys.rs
++++ b/worker/vmm/src/lives/sys.rs
+@@ -192,6 +192,16 @@ pub fn this_thread() -> i32 {
+     i32::try_from(made).unwrap_or(-1)
+ }
+ 
++/// A bounded wait. Interrupted calls count as a chance to sample again.
++pub fn poll_for_end(fd: i32) -> bool {
++    let mut polled = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
++    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 100_000_000 };
++    call(
++        libc::SYS_ppoll,
++        [(&raw mut polled).addr(), 1, (&raw mut time).addr(), 0, 0, 0],
++    ) > 0
++}
++
+ /// Waits until what the pidfd is of is gone: a thread, or a process with every
+ /// thread of it.
+ pub fn gone(pidfd: i32) {
+diff --git a/worker/vmm/src/lives/watchdog.rs b/worker/vmm/src/lives/watchdog.rs
+new file mode 100644
+index 0000000..795bb7e
+--- /dev/null
++++ b/worker/vmm/src/lives/watchdog.rs
+@@ -0,0 +1,139 @@
++//! Optional supervision of the running owner. The keeper shares memory with a
++//! potentially wedged allocator. Use only atomics and raw syscalls on its side.
++use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
++
++use super::{MACHINE, OVER, RENEWING, book, heir, sys};
++
++static ENABLED: AtomicBool = AtomicBool::new(false);
++static BEAT: AtomicU64 = AtomicU64::new(1);
++static PAUSED: AtomicBool = AtomicBool::new(false);
++static STORAGE: AtomicUsize = AtomicUsize::new(0);
++static EPOCH: AtomicU64 = AtomicU64::new(0);
++const LIMIT: u64 = 1_500_000_000;
++
++pub fn enable() -> std::io::Result<()> {
++    if std::path::Path::new("/run/virtax/nine-lives.watch").is_file() {
++        std::thread::Builder::new()
++            .name("virtax-pulse".into())
++            .spawn(|| loop {
++                BEAT.fetch_add(1, Ordering::Release);
++                std::thread::sleep(std::time::Duration::from_millis(100));
++            })?;
++        ENABLED.store(true, Ordering::Release);
++    }
++    Ok(())
++}
++
++pub fn enabled() -> bool {
++    ENABLED.load(Ordering::Acquire)
++}
++
++pub fn paused(value: bool) {
++    if PAUSED.swap(value, Ordering::SeqCst) != value {
++        EPOCH.fetch_add(1, Ordering::SeqCst);
++    }
++}
++
++pub struct Storage;
++
++pub fn storage() -> Storage {
++    STORAGE.fetch_add(1, Ordering::SeqCst);
++    Storage
++}
++
++impl Drop for Storage {
++    fn drop(&mut self) {
++        EPOCH.fetch_add(1, Ordering::SeqCst);
++        STORAGE.fetch_sub(1, Ordering::SeqCst);
++    }
++}
++
++#[derive(Clone, Copy, Default)]
++struct Sample {
++    token: u64,
++    since: u64,
++}
++
++impl Sample {
++    fn stale(&mut self, token: u64, now: u64, reset: bool) -> bool {
++        if reset || token == 0 || token != self.token {
++            *self = Self { token, since: now };
++            return false;
++        }
++        now.saturating_sub(self.since) >= LIMIT
++    }
++}
++
++fn owner() -> bool {
++    !OVER.load(Ordering::SeqCst)
++        && !RENEWING.load(Ordering::SeqCst)
++        && !MACHINE.load(Ordering::Acquire).is_null()
++        && heir::is_ours()
++        && !PAUSED.load(Ordering::SeqCst)
++}
++
++pub fn wait(fd: i32, monitor: i32) {
++    if !enabled() {
++        return;
++    }
++    let mut beat = Sample::default();
++    let mut exits = [Sample::default(); 256];
++    let mut parts = [Sample::default(); book::PARTS];
++    let mut previous = 0;
++    let mut epoch = 0;
++    while !sys::poll_for_end(fd) {
++        let now = sys::now();
++        let next = EPOCH.load(Ordering::SeqCst);
++        // A starved keeper must collect fresh samples after it runs again.
++        let reset = now.saturating_sub(previous) > 500_000_000 || !owner();
++        previous = now;
++        let pulse = BEAT.load(Ordering::Acquire);
++        let frozen = beat.stale(pulse, now, reset);
++        // An outstanding storage RPC may block a whole chain of devices.
++        // It cannot block the independent pulse thread.
++        let exempt = reset || next != epoch || STORAGE.load(Ordering::SeqCst) != 0;
++        epoch = next;
++        let mut stalled = false;
++        for (sample, cpu) in exits.iter_mut().zip(&book::PROCESSORS) {
++            let token = cpu.pending();
++            stalled |= sample.stale(token, now, exempt) && cpu.pending() == token;
++        }
++        for (sample, part) in parts.iter_mut().zip(&book::BOOK) {
++            let token = part.pending();
++            stalled |= sample.stale(token, now, exempt) && part.pending() == token;
++        }
++        let lost = frozen && BEAT.load(Ordering::Acquire) == pulse;
++        if (lost || (stalled && STORAGE.load(Ordering::SeqCst) == 0))
++            && owner()
++            && EPOCH.load(Ordering::SeqCst) == epoch
++            && sys::kill_by(monitor)
++        {
++            sys::say(if lost {
++                "virtax-keeper: watchdog lost monitor pulse\n"
++            } else {
++                "virtax-keeper: watchdog stalled device work\n"
++            });
++            return;
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn only_continuously_pending_work_times_out() {
++        let mut sample = Sample::default();
++        for now in [1, LIMIT, LIMIT * 4] {
++            assert!(!sample.stale(0, now, false));
++        }
++        assert!(!sample.stale(7, 1, false));
++        assert!(!sample.stale(7, LIMIT, false));
++        assert!(!sample.stale(8, LIMIT + 1, false));
++        assert!(!sample.stale(8, LIMIT * 3, true));
++        assert!(!sample.stale(8, LIMIT * 4 - 1, false));
++        assert!(sample.stale(8, LIMIT * 4, false));
++        assert!(!sample.stale(0, LIMIT * 5, false));
++    }
++}
+diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
+index d8fb4e7..c542f2e 100644
+--- a/worker/vmm/src/orders.rs
++++ b/worker/vmm/src/orders.rs
+@@ -961,6 +961,9 @@ impl Shared {
+ 
+     fn publish(&self, holding: &Holding) {
+         if crate::lives::on() {
++            crate::lives::watchdog::paused(matches!(
++                holding, Holding::Busy(held) if held.phase == Phase::Paused
++            ));
+             crate::lives::holding(envelope(holding).as_ref());
+         }
+         let current = answer(holding);
+diff --git a/worker/vmm/src/vm/virtio/vhost_user.rs b/worker/vmm/src/vm/virtio/vhost_user.rs
+index 95141be..4469883 100644
+--- a/worker/vmm/src/vm/virtio/vhost_user.rs
++++ b/worker/vmm/src/vm/virtio/vhost_user.rs
+@@ -746,6 +746,7 @@ impl VhostUserBlock {
+     /// A lease of a storage server of the build before is numbered 0, and a
+     /// detach of the earlier one would let it go: it is not taken.
+     fn connect(&mut self) -> anyhow::Result<()> {
++        let _storage = crate::lives::watchdog::storage();
+         self.started.clear();
+         let joining = self.joining.clone();
+         let mut joining = joining.lock().unwrap_or_else(PoisonError::into_inner);
+@@ -804,6 +805,7 @@ impl VhostUserBlock {
+ 
+     /// Starts the queues of `activation` on the block's link.
+     fn start(&mut self, activation: &Activation) -> anyhow::Result<()> {
++        let _storage = crate::lives::watchdog::storage();
+         self.stop()?;
+         let volume = self.volume.clone();
+         let link = self
+@@ -882,6 +884,7 @@ impl VhostUserBlock {
+     /// nothing it took can be answered into the machine, and the stop fails
+     /// with [`InFlight`].
+     fn stop(&mut self) -> anyhow::Result<Positions> {
++        let _storage = crate::lives::watchdog::storage();
+         let Some(asking) = self.asking()? else {
+             return Ok(Vec::new());
+         };
+@@ -1039,6 +1042,7 @@ struct Stopping {
+ 
+ impl Stopping {
+     fn wait(self) -> Result<Positions, Waited> {
++        let _storage = crate::lives::watchdog::storage();
+         let Self {
+             volume,
+             queues,
+@@ -1317,6 +1321,7 @@ impl Backend for VhostUserBlock {
+     /// new region. The storage server is asked to stop, and what it still
+     /// had is waited for, once the PCI root's lock is let go.
+     fn reset(&mut self) -> super::Ending {
++        let _storage = crate::lives::watchdog::storage();
+         self.taken_up();
+         let mut ending = super::Ending::default();
+         match self.asking() {
+-- 
+2.56.1
+

@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Disposable KVM only. Exercise the normal binary, including a real storage stall."""
+import json
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+from lab import all_of, lives, made, pair, vx
+import storage_trial
+
+mode = sys.argv[1]
+if mode not in ("off", "guarded") or os.environ.get("GITHUB_ACTIONS") != "true":
+    raise SystemExit("requires a disposable Actions runner")
+name = f"control-{os.getpid()}"
+machine, pid, asks, address, _ = pair(name)
+initial = lives(machine)
+before = all_of(asks, address)
+report = {"initial": initial, "before": before, "mode": mode, "checks": {}}
+
+
+def check(label, ok):
+    print(label, ok, flush=True)
+    report["checks"][label] = ok
+    Path("control.json").write_text(json.dumps(report))
+    if not ok:
+        raise RuntimeError(label)
+
+
+def same():
+    current = lives(machine)
+    return current["monitor"] == pid and current["life"] == initial["life"] == 1
+
+
+def stop(fd, seconds):
+    signal.pidfd_send_signal(fd, signal.SIGSTOP)
+    try:
+        time.sleep(seconds)
+    finally:
+        signal.pidfd_send_signal(fd, signal.SIGCONT)
+
+
+check("fresh owner", same())
+pulse = any(p.read_text().strip() == "virtax-pulse" for p in Path(f"/proc/{pid}/task").glob("*/comm"))
+check("pulse matches opt-in", pulse == (mode == "guarded"))
+if mode == "off":
+    fd = os.pidfd_open(pid)
+    try:
+        # Fail on connection refusal or EOF. Only a receive timeout counts.
+        code = """import socket, sys
+s = socket.create_connection((sys.argv[1],7000), 3)
+s.settimeout(3)
+s.sendall(b'all\\n')
+try:
+    s.recv(1)
+except socket.timeout:
+    print('timeout')
+"""
+        # Establish the socket before the freeze in a separate client process.
+        import subprocess
+        code = code.replace("s.settimeout", "print('ready',flush=True)\ntime.sleep(1)\ns.settimeout")
+        with subprocess.Popen(["vx","machine","exec",asks,"--","python3","-c","import time\n"+code,address],
+                              stdout=subprocess.PIPE, text=True) as client:
+            check("client connected", client.stdout.readline().strip() == "ready")
+            signal.pidfd_send_signal(fd, signal.SIGSTOP)
+            check("three-second receive timeout", client.communicate(timeout=15)[0].strip() == "timeout"
+                  and client.returncode == 0)
+    finally:
+        signal.pidfd_send_signal(fd, signal.SIGCONT)
+        os.close(fd)
+    check("no intervention when disabled", same())
+else:
+    time.sleep(30)
+    busy = all_of(asks, address)
+    report["writes_30s"] = busy["writes"] - before["writes"]
+    check("direct IO with fdatasync", same() and report["writes_30s"] > 100)
+    with storage_trial.pinned() as (_, fd):
+        stop(fd, 4)
+    check("slow storage", same())
+    vx("machine", "pause", machine, "--wait")
+    fd = os.pidfd_open(pid)
+    try:
+        stop(fd, 5)
+    finally:
+        os.close(fd)
+    check("paused owner exempt even without pulse", same())
+    vx("machine", "resume", machine, "--wait")
+    time.sleep(3)
+    check("capture", bool(made("machine", "capture", machine, "--name", name+"-point")) and same())
+    vx("machine", "hibernate", machine, "--wait")
+    time.sleep(4)
+    check("hibernate", lives(machine) is None)
+    vx("machine", "wake", machine, "--wait")
+    check("wake without crash recovery", lives(machine)["life"] == 1)
+time.sleep(3)
+after = all_of(asks, address)
+report["after"] = after
+check("progress on original boot", before["boot"] == after["boot"] and after["reads"] > before["reads"]
+      and not after["errors"] and after["wrong"] == 0)
