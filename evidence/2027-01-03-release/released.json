@@ -1,0 +1,771 @@
+{
+ "turns": [
+  {
+   "kind": "reset",
+   "covered_after_s": 2.65,
+   "on": {
+    "accounts": "a",
+    "postgres": "a"
+   },
+   "lost": "a",
+   "boot": "317d75fa-f1f1-4123-aec6-5069c01e5772",
+   "asked": 261,
+   "rows": [
+    72,
+    35,
+    20,
+    42,
+    36,
+    27,
+    22,
+    13,
+    25,
+    34,
+    24,
+    35,
+    81,
+    20,
+    62,
+    53
+   ],
+   "at": "2027-01-02T19:07:28Z",
+   "taken_after_s": 0.01,
+   "now": {
+    "accounts": "b",
+    "postgres": "d"
+   },
+   "resumed": [
+    419,
+    [
+     95,
+     62,
+     40,
+     62,
+     60,
+     51,
+     47,
+     38,
+     49,
+     60,
+     44,
+     61,
+     106,
+     34,
+     87,
+     77
+    ]
+   ],
+   "back_after_s": 0.86,
+   "same_boot": false
+  },
+  {
+   "kind": "panic",
+   "covered_after_s": 0.77,
+   "on": {
+    "accounts": "b",
+    "postgres": "d"
+   },
+   "lost": "b",
+   "boot": "93436594-9609-407e-be03-f1491fdd0ac3",
+   "asked": 720,
+   "rows": [
+    164,
+    141,
+    113,
+    136,
+    133,
+    126,
+    125,
+    119,
+    121,
+    126,
+    118,
+    130,
+    188,
+    112,
+    165,
+    153
+   ],
+   "at": "2027-01-02T19:07:45Z",
+   "taken_after_s": 0.0,
+   "now": {
+    "accounts": "d",
+    "postgres": "d"
+   },
+   "resumed": [
+    1395,
+    [
+     428,
+     397,
+     374,
+     401,
+     390,
+     389,
+     388,
+     386,
+     386,
+     389,
+     391,
+     396,
+     432,
+     374,
+     430,
+     421
+    ]
+   ],
+   "back_after_s": 1.25,
+   "same_boot": false
+  },
+  {
+   "kind": "cut",
+   "covered_after_s": 11.57,
+   "on": {
+    "accounts": "d",
+    "postgres": "d"
+   },
+   "lost": "d",
+   "boot": "1ff84fcc-2014-48a7-b60d-43445f48a7ae",
+   "asked": 7141,
+   "rows": [
+    520,
+    483,
+    471,
+    489,
+    476,
+    480,
+    479,
+    475,
+    481,
+    481,
+    478,
+    492,
+    532,
+    468,
+    519,
+    512
+   ],
+   "at": "2027-01-02T19:08:14Z",
+   "taken_after_s": 3.3,
+   "now": {
+    "accounts": "a",
+    "postgres": "a"
+   },
+   "resumed": [
+    7345,
+    [
+     588,
+     550,
+     541,
+     557,
+     545,
+     552,
+     483,
+     547,
+     553,
+     486,
+     559,
+     497,
+     537,
+     541,
+     592,
+     584
+    ]
+   ],
+   "back_after_s": 2.5,
+   "same_boot": true
+  },
+  {
+   "kind": "reset",
+   "covered_after_s": 0.88,
+   "on": {
+    "accounts": "a",
+    "postgres": "a"
+   },
+   "lost": "a",
+   "boot": "da14d0ff-ee7a-41e0-af6d-602f8bbb0dd5",
+   "asked": 9597,
+   "rows": [
+    735,
+    692,
+    686,
+    696,
+    690,
+    693,
+    617,
+    700,
+    694,
+    616,
+    720,
+    634,
+    673,
+    694,
+    738,
+    735
+   ],
+   "at": "2027-01-02T19:08:54Z",
+   "taken_after_s": 0.01,
+   "now": {
+    "accounts": "b",
+    "postgres": "b"
+   },
+   "resumed": [
+    9621,
+    [
+     1053,
+     722,
+     700,
+     1009,
+     1003,
+     715,
+     949,
+     1006,
+     1011,
+     935,
+     1035,
+     950,
+     693,
+     1019,
+     1062,
+     759
+    ]
+   ],
+   "back_after_s": 1.48,
+   "same_boot": false
+  },
+  {
+   "kind": "panic",
+   "covered_after_s": 3.65,
+   "on": {
+    "accounts": "b",
+    "postgres": "b"
+   },
+   "lost": "b",
+   "boot": "060056cb-74e2-42f0-bbbe-2db8b6216994",
+   "asked": 10044,
+   "rows": [
+    2932,
+    2611,
+    2568,
+    2901,
+    2873,
+    2577,
+    2826,
+    2879,
+    2891,
+    2807,
+    2896,
+    2834,
+    2592,
+    2875,
+    2961,
+    2637
+   ],
+   "at": "2027-01-02T19:09:14Z",
+   "taken_after_s": 0.01,
+   "now": {
+    "accounts": "d",
+    "postgres": "d"
+   },
+   "resumed": [
+    10152,
+    [
+     3197,
+     2885,
+     2838,
+     3184,
+     2979,
+     2836,
+     3082,
+     3144,
+     3152,
+     3071,
+     3155,
+     3100,
+     2861,
+     3138,
+     3216,
+     2898
+    ]
+   ],
+   "back_after_s": 0.42,
+   "same_boot": false
+  },
+  {
+   "kind": "cut",
+   "covered_after_s": 1.77,
+   "on": {
+    "accounts": "d",
+    "postgres": "d"
+   },
+   "lost": "d",
+   "boot": "1ff84fcc-2014-48a7-b60d-43445f48a7ae",
+   "asked": 10467,
+   "rows": [
+    4614,
+    4303,
+    4259,
+    4603,
+    4396,
+    4255,
+    4503,
+    4557,
+    4556,
+    4475,
+    4568,
+    4509,
+    4263,
+    4529,
+    4618,
+    4318
+   ],
+   "at": "2027-01-02T19:09:31Z",
+   "taken_after_s": 3.29,
+   "now": {
+    "accounts": "a",
+    "postgres": "a"
+   },
+   "resumed": [
+    10825,
+    [
+     4622,
+     4306,
+     4265,
+     4613,
+     4408,
+     4264,
+     4511,
+     4561,
+     4566,
+     4484,
+     4575,
+     4520,
+     4273,
+     4538,
+     4628,
+     4327
+    ]
+   ],
+   "back_after_s": 0.34,
+   "same_boot": true
+  },
+  {
+   "kind": "off",
+   "covered_after_s": 1.17,
+   "on": {
+    "accounts": "a",
+    "postgres": "a"
+   },
+   "lost": "a",
+   "boot": "a9d935c7-6f64-4956-85b7-9746f4124a6a",
+   "asked": 17796,
+   "rows": [
+    4731,
+    4421,
+    4377,
+    4725,
+    4530,
+    4370,
+    4621,
+    4667,
+    4677,
+    4603,
+    4683,
+    4629,
+    4381,
+    4642,
+    4739,
+    4436
+   ],
+   "at": "2027-01-02T19:10:08Z",
+   "taken_after_s": 0.0,
+   "now": {
+    "accounts": "b",
+    "postgres": "b"
+   },
+   "resumed": [
+    17822,
+    [
+     4831,
+     4524,
+     4475,
+     4829,
+     4632,
+     4381,
+     4713,
+     4776,
+     4781,
+     4705,
+     4781,
+     4733,
+     4476,
+     4741,
+     4849,
+     4538
+    ]
+   ]
+  },
+  {
+   "kind": "off",
+   "covered_after_s": 18.02,
+   "on": {
+    "accounts": "b",
+    "postgres": "b"
+   },
+   "lost": "b",
+   "boot": "9d337b2b-bd1d-4386-981a-9d2f27535c1c",
+   "asked": 23975,
+   "rows": [
+    4907,
+    4601,
+    4551,
+    4906,
+    4708,
+    4451,
+    4794,
+    4850,
+    4858,
+    4789,
+    4863,
+    4813,
+    4552,
+    4826,
+    4924,
+    4615
+   ],
+   "at": "2027-01-02T19:10:36Z",
+   "taken_after_s": 3.29,
+   "now": {
+    "accounts": "d",
+    "postgres": "d"
+   },
+   "resumed": [
+    24744,
+    [
+     5334,
+     5021,
+     4965,
+     5334,
+     5131,
+     4873,
+     5042,
+     5266,
+     5274,
+     5019,
+     5123,
+     5238,
+     4970,
+     5241,
+     5160,
+     4845
+    ]
+   ]
+  }
+ ],
+ "checks": {
+  "every server lost had both machines or one, and another had them after": true,
+  "every loss was a loss": true,
+  "accounts: one TCP connection, every answer the next number": true,
+  "accounts: every line on the disk, by the chain of hashes": true,
+  "accounts: 1.5 GiB of its memory as it was written": true,
+  "the same boots": true,
+  "postgres: 16 sessions held, each commit that a client saw is there, and nothing else": true
+ },
+ "answers": 28285,
+ "slowest_s": 4.08,
+ "commits": 109274,
+ "gaps": [
+  {
+   "at": 1798916848.529339,
+   "seconds": 4.004
+  },
+  {
+   "at": 1798916866.0317628,
+   "seconds": 3.937
+  },
+  {
+   "at": 1798916894.5456367,
+   "seconds": 3.166
+  },
+  {
+   "at": 1798916934.2852542,
+   "seconds": 4.08
+  },
+  {
+   "at": 1798916954.2647138,
+   "seconds": 3.961
+  },
+  {
+   "at": 1798916972.156811,
+   "seconds": 3.184
+  },
+  {
+   "at": 1798917008.7921312,
+   "seconds": 3.988
+  },
+  {
+   "at": 1798917036.3887038,
+   "seconds": 3.95
+  }
+ ],
+ "disk": {
+  "lines": 28369,
+  "bad": 0,
+  "first_bad": null,
+  "sqlite": "ok",
+  "rows": 2836
+ },
+ "receipts": [
+  [
+   1,
+   7057,
+   23,
+   34250,
+   "c4d7262ad71912241dd528bf2519019f"
+  ],
+  [
+   2,
+   6749,
+   30,
+   34300,
+   "d8f22c9f99ac25d2f053c761a0b55f1b"
+  ],
+  [
+   3,
+   6665,
+   32,
+   34314,
+   "4cc593daa253bd71398ca474f82494b1"
+  ],
+  [
+   4,
+   7085,
+   26,
+   34272,
+   "b4c42a074ed07a1704f66e83c081b157"
+  ],
+  [
+   5,
+   6833,
+   28,
+   34292,
+   "9bcdd9fcc128abe5576be45f34bab00c"
+  ],
+  [
+   6,
+   6581,
+   27,
+   34276,
+   "a8901f84be7f9c182ad69da0e4bdf0e4"
+  ],
+  [
+   7,
+   6749,
+   37,
+   34340,
+   "28e62adbf6fe0a15fcd571e016e50fb8"
+  ],
+  [
+   8,
+   6973,
+   35,
+   34328,
+   "e870e395e37195c26a84aeff46fddc84"
+  ],
+  [
+   9,
+   7001,
+   36,
+   34336,
+   "fdbf7a45ca9e595fe81cbed85e51fff8"
+  ],
+  [
+   10,
+   6721,
+   29,
+   34296,
+   "4af14bcbff288d8481cd360f18872f41"
+  ],
+  [
+   11,
+   6861,
+   33,
+   34318,
+   "bd5c37b6ad8a26088ecb7188aa153341"
+  ],
+  [
+   12,
+   6945,
+   31,
+   34308,
+   "ef074c502ecf738434ef626825486b77"
+  ],
+  [
+   13,
+   6695,
+   22,
+   34240,
+   "12372bdc99f3434f540c0757f9097551"
+  ],
+  [
+   14,
+   6945,
+   34,
+   34324,
+   "8b3603d9bdd825429f51ce87ac18fb3e"
+  ],
+  [
+   15,
+   6861,
+   24,
+   34258,
+   "17d5010b1324c2b3473354c4b6736367"
+  ],
+  [
+   16,
+   6553,
+   25,
+   34268,
+   "d75019986b5f10166580f241a1772e56"
+  ]
+ ],
+ "ledger": [
+  [
+   1,
+   7057,
+   23,
+   34250,
+   "c4d7262ad71912241dd528bf2519019f"
+  ],
+  [
+   2,
+   6749,
+   30,
+   34300,
+   "d8f22c9f99ac25d2f053c761a0b55f1b"
+  ],
+  [
+   3,
+   6665,
+   32,
+   34314,
+   "4cc593daa253bd71398ca474f82494b1"
+  ],
+  [
+   4,
+   7085,
+   26,
+   34272,
+   "b4c42a074ed07a1704f66e83c081b157"
+  ],
+  [
+   5,
+   6833,
+   28,
+   34292,
+   "9bcdd9fcc128abe5576be45f34bab00c"
+  ],
+  [
+   6,
+   6581,
+   27,
+   34276,
+   "a8901f84be7f9c182ad69da0e4bdf0e4"
+  ],
+  [
+   7,
+   6749,
+   37,
+   34340,
+   "28e62adbf6fe0a15fcd571e016e50fb8"
+  ],
+  [
+   8,
+   6973,
+   35,
+   34328,
+   "e870e395e37195c26a84aeff46fddc84"
+  ],
+  [
+   9,
+   7001,
+   36,
+   34336,
+   "fdbf7a45ca9e595fe81cbed85e51fff8"
+  ],
+  [
+   10,
+   6721,
+   29,
+   34296,
+   "4af14bcbff288d8481cd360f18872f41"
+  ],
+  [
+   11,
+   6861,
+   33,
+   34318,
+   "bd5c37b6ad8a26088ecb7188aa153341"
+  ],
+  [
+   12,
+   6945,
+   31,
+   34308,
+   "ef074c502ecf738434ef626825486b77"
+  ],
+  [
+   13,
+   6695,
+   22,
+   34240,
+   "12372bdc99f3434f540c0757f9097551"
+  ],
+  [
+   14,
+   6945,
+   34,
+   34324,
+   "8b3603d9bdd825429f51ce87ac18fb3e"
+  ],
+  [
+   15,
+   6861,
+   24,
+   34258,
+   "17d5010b1324c2b3473354c4b6736367"
+  ],
+  [
+   16,
+   6553,
+   25,
+   34268,
+   "d75019986b5f10166580f241a1772e56"
+  ]
+ ],
+ "guard": [
+  "mch_6bcbcb90becf5c0d4637 runs on a: b is asked to stand by",
+  "mch_85969a012820e178d163 runs on a: d is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on b: d is asked to stand by",
+  "mch_85969a012820e178d163 runs on d: b is asked to stand by",
+  "mch_85969a012820e178d163 runs on d: a is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on d: b is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on d: a is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on a: b is asked to stand by",
+  "mch_85969a012820e178d163 runs on a: b is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on b: d is asked to stand by",
+  "mch_85969a012820e178d163 runs on b: a is asked to stand by",
+  "mch_85969a012820e178d163 runs on b: d is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on d: a is asked to stand by",
+  "mch_85969a012820e178d163 runs on d: b is asked to stand by",
+  "mch_85969a012820e178d163 runs on d: a is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on a and NOBODY stands by: {\"failure\":\"conflict\",\"phase\":\"running\",\"reason\":\"the machine cannot do this in the phase it is in\",\"toward\":\"running\"}",
+  "mch_85969a012820e178d163 runs on a: b is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on a: d is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on a: b is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on b: a is asked to stand by",
+  "mch_85969a012820e178d163 runs on b: d is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on b: d is asked to stand by",
+  "mch_6bcbcb90becf5c0d4637 runs on d: b is asked to stand by",
+  "mch_85969a012820e178d163 runs on d: b is asked to stand by"
+ ]
+}

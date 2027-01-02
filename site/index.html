@@ -92,9 +92,9 @@
           <li>
             <img src="/src/art/proof-two.avif" width="1080" height="720" alt="Two servers joined by a cable. The left one is dark and unplugged, and the right one is running." loading="lazy" />
             <h3>A whole server, lost</h3>
-            <p class="figure">17 of 17</p>
-            <p>On AWS, with a second server standing by, 127,677 answers came in order. A machine asks for it by label, and then each answer takes about 41 ms.</p>
-            <a href="%REPO%/blob/main/docs/lost-server.md">Method, failures and price</a>
+            <p class="figure">8 of 8</p>
+            <p>Servers lost in a row on AWS, under two machines at once. None of 28,285 answers and none of PostgreSQL's 109,274 commits was lost. A machine asks for it by label, and an answer then takes about 8.5 ms.</p>
+            <a href="%REPO%/blob/main/docs/lost-server.md">Method, data and price</a>
           </li>
         </ul>
         <div class="actions">
@@ -143,13 +143,13 @@
               </tbody>
             </table>
           </div>
-          <p class="lead quiet">Failover here means a mirrored machine, as in <a href="https://www.usenix.org/conference/nsdi-08/remus-high-availability-asynchronous-virtual-machine-replication">Remus</a>. The two answer different faults. Since v0.5.0 Nine Lives does both, the second for machines that ask for it: on AWS a machine outlived the loss of its server 11 times of 11, and then its server's termination. The price is a wait of 41 ms for each answer.</p>
+          <p class="lead quiet">Failover here means a mirrored machine, as in <a href="https://www.usenix.org/conference/nsdi-08/remus-high-availability-asynchronous-virtual-machine-replication">Remus</a>. The two answer different faults. Since v0.5.0 Nine Lives does both, the second for machines that ask for it: on AWS two machines at once outlived 8 servers lost in a row. The price is a wait of about 8.5 ms for an answer.</p>
         </section>
 
         <section class="limits wrap band" aria-labelledby="limits-title">
           <div class="limits-head">
-            <h2 id="limits-title">What still kills it</h2>
-            <img src="/src/art/dead.avif" width="960" height="720" alt="The cards of the open server, all dark. Smoke rises from one of them." loading="lazy" />
+            <h2 id="limits-title">What it needs</h2>
+            <img src="/src/art/rig-on-960.avif" width="960" height="475" alt="The open server with its cards, running." loading="lazy" />
           </div>
           <div class="limits-list"><!-- md limits --></div>
         </section>

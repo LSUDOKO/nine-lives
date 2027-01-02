@@ -2,7 +2,7 @@
 
 `ninelives install` keeps a machine on its server. This page is about the next step: a virtax machine that goes on, with its memory, its processes, its disk and its open TCP connections, **after the server it ran on is gone**. It was proved by taking servers away, and it is in the release since v0.5.0, for machines that ask for it.
 
-- The code: patches [0014 to 0019](../patches), which are [the branch `nine-lives-twin` of the fork](https://github.com/LSUDOKO/virtax/compare/nine-lives...nine-lives-twin), and 0021 and 0022, which came after.
+- The code: patches [0014 to 0022](../patches), which are [the branch `nine-lives-twin` of the fork](https://github.com/LSUDOKO/virtax/compare/nine-lives...nine-lives-twin).
 - The proof: [`experiments/lost_server/`](../experiments/lost_server).
 - What it showed: [`evidence/2027-01-02-lost-server/`](../evidence/2027-01-02-lost-server).
 
@@ -19,7 +19,7 @@ One machine went through 17 turns in a row, and **17 of 17 were survived**: its 
 | The same, and started again at once | **2 of 2** | the server it was on | 1.1 s |
 | The server that stands by reset | **2 of 2** | the server it was on | 2.1 s |
 
-All of it ran on one build of [the branch](https://github.com/LSUDOKO/virtax/tree/nine-lives-twin), before the release, with nobody touching anything in between. v0.5.0 has the same six commits, and two more that came after these turns: [0021](../patches/0021-storage-what-a-lost-worker-wrote-late-is-no-part-of-.patch) mends [a fault](#faults-it-met), and [0022](../patches/0022-worker-a-machine-that-has-nothing-to-send-is-held-le.patch) holds a silent machine less often. Its own `virtax-worker` was proven on one server: [`prove/standby`](../prove/standby) puts it under a running machine and takes it away again. The losses in [`experiments/pg_chain`](../experiments/pg_chain) ran on a build of the same commits with two more patches for the test, one so that five workers can share a kernel and one that can compress what goes between them. Of the answers, 2,157 came while a server stood by. The others came after the loss, from a machine that had nobody standing by until the next turn. The [earlier series](../evidence/2027-01-02-lost-server) are there too, with the turns that failed and [what was mended](#faults-it-met) for them.
+All of it ran on one build of [the branch](https://github.com/LSUDOKO/virtax/tree/nine-lives-twin), before the release, with nobody touching anything in between. v0.5.0 has the same six commits, and two more that came after these turns: [0021](../patches/0021-storage-what-a-lost-worker-wrote-late-is-no-part-of-.patch) mends [a fault](#faults-it-met), and [0022](../patches/0022-worker-a-machine-that-has-nothing-to-send-is-held-le.patch) holds a silent machine less often. [`prove/standby`](../prove/standby) puts the released `virtax-worker` under a running machine and takes it away again, and the next part is what it did on AWS. The losses in [`experiments/pg_chain`](../experiments/pg_chain) ran on a build of the same commits with two more patches for the test, one so that five workers can share a kernel and one that can compress what goes between them. Of the answers, 2,157 came while a server stood by. The others came after the loss, from a machine that had nobody standing by until the next turn. The [earlier series](../evidence/2027-01-02-lost-server) are there too, with the turns that failed and [what was mended](#faults-it-met) for them.
 
 Three AWS servers: two that run machines, and one with virtax's control node, its ingress, its object storage and the client. In the machine a program answers questions over one TCP connection that is never opened again. Each answer is the next number of a count that only its memory has, with a hash over every question before it. Before it answers, it writes the question to a file, synced, and every tenth to an SQLite database.
 
@@ -29,6 +29,8 @@ A turn counts only if all of this holds:
 - It is the same process in the same boot of the machine.
 - The file and the database hold every answer that was given. They are read from the disk anew, with the page cache dropped, **after the lost server is back** and has done whatever it does on its return.
 - `PRAGMA integrity_check` says `ok`.
+
+**The release itself.** The files of v0.5.1 went through 8 losses in a row on AWS, under two machines at once: 28,285 answers and 109,274 commits of PostgreSQL 17, none lost, on their first connections. [What ran](../README.md#the-release-on-aws-8-servers-lost-in-a-row-two-machines-at-once), and [its data](../evidence/2027-01-03-release).
 
 **And one that never came back.** At last the server under the machine was terminated through the EC2 API, with its operating system given no time to shut down, 92 s into a client's run through virtax's ingress. The client waited 4.0 s, and went on over the same connection: 51,000 answers in order, none wrong. All 80,059 lines since the machine's start were right on the disk, as the other server reads it. [What the client saw](../evidence/2027-01-02-lost-server/terminated.json).
 
@@ -43,7 +45,7 @@ These are resets, panics, cuts and terminations of EC2 servers. Nobody pulled th
 It is a live move that never ends.
 
 1. A machine with the label `standby=true` is moved with virtax's own `vx machine move`. Where the move would switch, it goes on instead: the machine keeps running on **A**, and **B** stands by.
-2. Every 40 ms A holds the machine still, and takes its state and the pages it wrote. While the machine has nothing to send, nobody waits for that, and it is held every 240 ms. Its monitor says so at once when it has given a net something to send. The next round begins then, once the machine ran for as long as it was last held still. It asks the storage server for a **mark** in the log of each disk: the place up to which the disk belongs to this round. All of it goes to B.
+2. Again and again A holds the machine still, and takes its state and the pages it wrote. While the machine has nothing to send, nobody waits for that, and it is held every 240 ms. Its monitor says so at once when it has given a net something to send. The next round begins then, once the machine ran for three times as long as it was last held still. It asks the storage server for a **mark** in the log of each disk: the place up to which the disk belongs to this round. All of it goes to B.
 3. B lays the memory, follows the disks exactly to the marks, and answers.
 4. What the machine gave its net to send during the round is **held back until B has answered**. So nobody outside has ever seen an answer that B does not know of.
 5. If B hears nothing for 3 s, it asks virtax's cluster log for the machine. If A is not answered for 2 s, it holds the machine still and asks the same log to call the move off. The log puts one first and refuses the other. No clock decides, so two servers never both run the machine.
@@ -71,15 +73,17 @@ vx machine create ... --label standby=true
 
 ## What it costs
 
-| For a machine of one processor and 256 MiB | Nobody stands by | A server stands by |
-| --- | ---: | ---: |
-| One question and its answer, half within | 0.8 to 0.9 ms | 41 ms |
-| The same, 99 of 100 within | 2.7 to 3.5 ms | 43 to 46 ms |
-| Computing | 100% | 45% |
-| Synced writes of 4 KiB, a second | 12,263 | 3,036 |
-| Writing over 64 MiB of memory, times a second | 1,107 | about 1 |
+| Two samples on AWS, one processor and 256 MiB | Nobody stands by | By a clock, every 40 ms, as in the first version | **As released** |
+| --- | ---: | ---: | ---: |
+| One question and its answer, asked without a pause, half within | 0.4 ms | 41.1 ms | 19.0 to 20.4 ms |
+| The same, 99 of 100 within | 0.4 to 0.6 ms | 44.1 to 44.6 ms | 30.2 to 31.8 ms |
+| The same, asked now and then, half within | 0.9 ms | 14.0 to 14.1 ms | 8.5 ms |
+| Computing, while nobody asks | 100% | 83% | 93 to 95% |
+| Synced writes of 4 KiB | 100% | 34 to 36% | 41 to 44% |
+| Computing, while it is asked without a pause | 100% | 83 to 87% | 60% |
+| Answers in those eight seconds | 19,979 to 20,754 | 195 | 383 to 401 |
 
-An answer waits for its round, so a conversation that asks one thing at a time gets some 24 answers a second instead of hundreds. Many at once do not wait for each other. The machine is held still for 10 to 11 ms in half of the rounds, and for more where it writes much memory: up to 122 ms in this test. **The last row is the worst case**: each page written goes over the network before the round ends. This is for a small service that must not go away, not for a busy database. [The numbers](../evidence/2027-01-02-lost-server/cost.txt).
+An answer waits for its round, so a conversation that asks one thing at a time waits each time. Many at once do not wait for each other. The machine is held still for 5 to 11 ms in half of the rounds, and for more where it writes much memory: up to 122 ms in [the first measurement](../evidence/2027-01-02-lost-server/cost.txt). **Much written memory is the worst case**: each page goes over the network before the round ends. A machine that writes over 64 MiB all the time did so about once a second there, and not 1,107 times. [The numbers](../evidence/2027-01-03-release/cost.json).
 
 It is asked for with a label. A machine without the label takes none of this path.
 

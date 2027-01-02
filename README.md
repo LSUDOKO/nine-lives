@@ -30,13 +30,12 @@ On stock virtax a running machine is gone when its monitor (`virtax-vmm`) dies, 
 | Its monitor hangs and does not die | **100 of 100** found, ended and replaced. Noticed after 1.48 s in half of them | [data](evidence/2027-01-02-watchdog) |
 | The monitor is replaced by a new build, a broken build, and back | 3 PostgreSQL sessions with transactions open: all 15 committed, longest pause 16.5 ms | [data](evidence/2027-01-01-bank) |
 | **Its server is reset, panics or is cut off**, with a second one standing by | **17 of 17** turns on AWS, 127,677 answers in order, none wrong, every one on the disk | [data](evidence/2027-01-02-lost-server) |
+| **8 servers are lost in a row** under two machines at once, one of them with PostgreSQL 17, and the last two for good | **8 of 8** on AWS, with the released files. 28,285 answers and 109,274 commits, none lost | [data](evidence/2027-01-03-release) |
 | Its server is terminated for good, in the middle of a connection | The client waited 4.0 s and went on over the same connection | [data](evidence/2027-01-02-lost-server/terminated.json) |
 | Three workers are lost one after the other under PostgreSQL, each a server of its own in all but kernel and disk pool ¹ | 10 trials: 480 of 480 open transactions committed on their first connections, 394,680 write receipts matched | [data](evidence/2027-01-02-encoding) |
 | The same while one bit is flipped in one of 200 packets between them ¹ | 10 trials: 480 of 480 transactions again, and 274,196 of 274,196 rows | [data](evidence/2027-01-02-damaged-links) |
 
 ¹ Network namespaces on one GitHub runner, each with a worker, a storage server and monitors of its own. Each loss kills all of them and takes the network away.
-
-<!--BUILDS-->
 
 ## This happens in production
 
@@ -133,7 +132,7 @@ At each of these the obvious way fails. Under the table each has its answer, its
 
 <p align="center">
   <a href="https://youtu.be/1k90NsDtLxY"><img src="docs/media/film.jpg" alt="The film of Nine Lives on YouTube. A module with a dead, smoking lamp stands beside a smaller one that still glows. Killed. Still running. Same machine, same connection." width="100%"></a>
-  <br><sub><b><a href="https://youtu.be/1k90NsDtLxY">The film, 2 min 59 s.</a></b> Its maker tells what it is for, and the kill in it is a real recording: 22.2 ms, over one connection. It gives 41 ms for an answer while a second server stands by, which was so before v0.5.0. It is less now.</sub>
+  <br><sub><b><a href="https://youtu.be/1k90NsDtLxY">The film, 2 min 59 s.</a></b> Its maker tells what it is for, and the kill in it is a real recording: 22.2 ms, over one connection. It gives 41 ms for an answer while a second server stands by, which was so by the clock. It is 8.5 ms now, or 19 to 20 ms where one question follows the other.</sub>
 </p>
 
 | If you have | |
@@ -502,7 +501,7 @@ vx machine create ... --label standby=true
 ./ninelives guard                            # wherever vx runs: a new standby after each loss
 ```
 
-It has a price, and only machines that ask for it pay: an answer takes 41 ms instead of 1 ms, and a busy processor gets 45% of its work done ([all of it](#what-it-costs)). It is for a small service that must not go away.
+It has a price, and only machines that ask for it pay. On AWS a question now and then is answered after 8.5 ms, not 0.9 ms, and questions without a pause each after 19 to 20 ms, not 0.4 ms. A machine that computes gets 93 to 95% of its work done while nobody asks, and 60% while it is asked without a pause ([all of it](#what-it-costs)). It is for a service that must not go away.
 
 ### The protocol
 
@@ -525,7 +524,7 @@ It is a live move that never ends. The machine runs on server A, and B stands by
 
 ### When two servers are lost
 
-**One after the other, the machine goes on.** After each loss `ninelives guard` has the next server stand by, after 2.6 s in the median of its ten trials. Three losses in a row were survived in [30 of 30 trials](#three-losses-in-a-row), each next loss once another server stood by. These servers were workers in network namespaces of their own on one GitHub runner. The machine is then on its fourth one, with its first TCP connection. So a cluster needs one server more than the losses it is to outlive.
+**One after the other, the machine goes on, on real servers too.** On AWS 8 servers were lost in a row under two machines at once, 2 reset, 2 panicked, 2 cut from the network and 2 powered off for good, and [both machines went on with their first connections](#the-release-on-aws-8-servers-lost-in-a-row-two-machines-at-once). After each loss `ninelives guard` has the next server stand by, after 2.6 s in the median of its ten trials. In CI, three losses in a row were survived in [30 of 30 trials](#three-losses-in-a-row), each next loss once another server stood by. These servers were workers in network namespaces of their own on one GitHub runner. The machine is then on its fourth one, with its first TCP connection. So a cluster needs one server more than the losses it is to outlive.
 
 **Both in the same instant** is another matter, for then every copy of the memory is gone at once. The machine starts again from its disk once one of its servers is back, as on any virtax. Two things decide how likely that is, and both are in the operator's hands:
 
@@ -554,13 +553,33 @@ In all 127,677 answers in order, none wrong. After each turn, with the lost serv
 
 **And one that never came back.** At last the server under the machine was terminated through the EC2 API, with no time to shut down. The client waited 4.0 s and went on over the same connection: 51,000 answers in order, and 80,059 of 80,059 lines right on the disk, as the other server reads it. [Data](evidence/2027-01-02-lost-server).
 
-<!--AWS2-->
+These turns ran on commits 0014 to 0019, before they were released. The release went through its own, which come next.
 
-The AWS turns ran on commits 0014 to 0019 before they were released, and so before patches 0021 and 0022. The released worker itself is proven on one server only: [put under a running machine, and taken away again](prove/standby).
+### The release on AWS: 8 servers lost in a row, two machines at once
+
+The files of [v0.5.1](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.5.1) as anybody downloads them, on three EC2 servers that run machines and a fourth with the control node and the clients. Nobody touched anything in between: [`ninelives guard`](#use-it) had the next server stand by after each loss.
+
+- **Accounts** has 4 processors and 4 GiB, 1.5 GiB of it filled. It answers over one TCP connection, and writes each answer to its disk first.
+- **PostgreSQL 17** has 16 sessions, each of which commits one row after the other.
+
+| | What happened | To server | The machines were | And then |
+| ---: | --- | --- | --- | --- |
+| 1 | Linux reset at once | A | both on A | B and D |
+| 2 | Kernel panic | B | B and D | both on D |
+| 3 | Cut from the network for 20 s | D | both on D | both on A |
+| 4 | Linux reset at once | A | both on A | both on B |
+| 5 | Kernel panic | B | both on B | both on D |
+| 6 | Cut from the network for 20 s | D | both on D | both on A |
+| 7 | **Powered off for good** | A | both on A | both on B |
+| 8 | **Powered off for good** | B | both on B | both on D |
+
+**8 of 8 losses survived, by both machines, on their first connections.** 28,285 answers came in order and none was wrong. PostgreSQL has 109,274 commits, which are exactly those that its clients were told of, and its 16 sessions never ended. The client of the accounts waited 4.1 s at most. At the end the filled memory had the same SHA-256, and each of 28,369 lines was on the disk, with its page cache dropped. The last two servers never came back. [Data, and each commit's receipt](evidence/2027-01-03-release).
+
+Two runs came before it, six losses each: [with v0.5.0](evidence/2027-01-03-release/v0.5.0), and [with CI's build of these patches](evidence/2027-01-03-release/tested-build). All twelve were survived, so it is **20 of 20** in all.
 
 ### Three losses in a row
 
-These trials ask what happens after the first loss. They ran on GitHub's runners, each worker in a network namespace of its own ¹. The worker had commits 0014 to 0019 and two patches for the test only, so that five workers can share a kernel and so that the stream between them can be compressed. All of them ran before patches 0021 and 0022.
+These trials ask what happens after the first loss. They ran on GitHub's runners, each worker in a network namespace of its own ¹. The worker had commits 0014 to 0019 and two patches for the test only, so that five workers can share a kernel and so that the stream between them can be compressed. They ran before patches 0021 and 0022, and on [the build of the release](https://github.com/LSUDOKO/nine-lives/actions/workflows/pg-chain.yml) they run with each change.
 
 | | Nobody asks for the next server: [the guard](evidence/2027-01-02-guarded) does | [Under PostgreSQL](evidence/2027-01-02-encoding) | [PostgreSQL over links that damage packets](evidence/2027-01-02-damaged-links) |
 | --- | ---: | ---: | ---: |
@@ -585,18 +604,20 @@ Losing servers again and again found four faults that no test of one loss would 
 | A machine that hears and never speaks | The hold of the net was lifted, and no net was told of it | [0018](patches/0018-vmm-a-resume-that-ends-the-hold-of-what-the-nets-sen.patch) |
 | The next reader refused a disk: `two segments are its Log segment 169` | A worker that was only cut off could still be granted a place, and write a segment of a layer that the other was closing. Now the sealed segment is the layer's | [0021](patches/0021-storage-what-a-lost-worker-wrote-late-is-no-part-of-.patch) |
 
-**And one that made it fast.** The first rounds went by a clock, so an answer waited up to 40 ms for the next one. Since [0022](patches/0022-worker-a-machine-that-has-nothing-to-send-is-held-le.patch) the monitor says at once when the machine has something to send, and the next round begins then, once the machine ran for as long as it was last held. A machine with nothing to send is held every 240 ms.
+**And one that made it fast.** The first rounds went by a clock, so an answer waited up to 40 ms for the next one. Since [0022](patches/0022-worker-a-machine-that-has-nothing-to-send-is-held-le.patch) the monitor says at once when the machine has something to send, and the next round begins then, once the machine ran for three times as long as it was last held. Where a round takes long, it is held no more often than every 40 ms. A machine with nothing to send is held every 240 ms.
 
-| Six trials on GitHub's runners, one processor | Nobody stands by | By a clock, every 40 ms, as before | **As released** |
+| Six trials on GitHub's runners, one processor | Nobody stands by | By a clock, every 40 ms, as in the first version | **As released** |
 | --- | ---: | ---: | ---: |
-| One question and its answer, asked without a pause, half within | 0.1 to 0.2 ms | 41.0 to 41.2 ms | 9.2 to 11.8 ms |
-| The same, asked now and then | 0.5 to 0.6 ms | 14.0 to 14.3 ms | 6.9 to 8.3 ms |
-| Computing, while nobody asks | 100% | 82 to 86% | 93 to 99% |
-| Synced writes | 100% | 35 to 60% | 57 to 84% |
-| Computing, while it is asked without a pause | 100% | 168 to 197% | 56 to 67% |
-| Answers in those eight seconds | 34,136 to 84,270 | 195 | 626 to 796 |
+| One question and its answer, asked without a pause, half within | 0.1 ms | 41.0 to 41.2 ms | 17.1 to 19.7 ms |
+| The same, 99 of 100 within | 0.1 to 0.2 ms | 42.4 to 45.7 ms | 22.8 to 33.1 ms |
+| The same, asked now and then, half within | 0.4 to 0.6 ms | 14.0 to 14.2 ms | 6.8 to 7.5 ms |
+| Computing, while nobody asks | 100% | 84 to 89% | 93 to 99% |
+| Synced writes of 4 KiB | 100% | 46 to 60% | 63 to 79% |
+| Computing, while it is asked without a pause | 100% | 164 to 210% | 123 to 155% |
+| Answers in those eight seconds | 55,526 to 87,918 | 195 | 389 to 437 |
 
-Answers come four times as fast. By the clock a client gets so few of them that the processor is left to compute, which is why that column has more in the row before the last. Who wants that instead sets `VIRTAX_STANDBY_QUIET_MS=0` on the worker. [Data](evidence/2027-01-02-rounds).
+Answers come about twice as fast as by a clock, and the machine has more of its processor while nobody asks. By the clock a client gets so few answers that the processor is left to compute. Who wants that instead sets `VIRTAX_STANDBY_QUIET_MS=0` on the worker. v0.5.0 held a machine as long as it ran. Its answers were faster, and it computed much less while it was asked: [both are measured](evidence/2027-01-02-rounds). [Data](evidence/2027-01-03-release/ci).
+
 [The page on the lost server](docs/lost-server.md) has the protocol and the tests in full.
 
 ## What it costs
@@ -616,19 +637,17 @@ The first four have zero within their interval, and single runs are noisy, so a 
 
 **With a second server standing by, much.** One processor and 256 MiB, on AWS:
 
-<!--COST-->
+| Two samples on AWS, one processor and 256 MiB | Nobody stands by | By a clock, every 40 ms, as in the first version | **As released** |
+| --- | ---: | ---: | ---: |
+| One question and its answer, asked without a pause, half within | 0.4 ms | 41.1 ms | 19.0 to 20.4 ms |
+| The same, 99 of 100 within | 0.4 to 0.6 ms | 44.1 to 44.6 ms | 30.2 to 31.8 ms |
+| The same, asked now and then, half within | 0.9 ms | 14.0 to 14.1 ms | 8.5 ms |
+| Computing, while nobody asks | 100% | 83% | 93 to 95% |
+| Synced writes of 4 KiB | 100% | 34 to 36% | 41 to 44% |
+| Computing, while it is asked without a pause | 100% | 83 to 87% | 60% |
+| Answers in those eight seconds | 19,979 to 20,754 | 195 | 383 to 401 |
 
-| | Nobody stands by | A server stands by |
-| --- | ---: | ---: |
-| One question and its answer, half within | 0.8 to 0.9 ms | 41 ms |
-| The same, 99 of 100 within | 2.7 to 3.5 ms | 43 to 46 ms |
-| Computing | 100% | 45% |
-| Synced writes of 4 KiB, a second | 12,263 | 3,036 |
-| Writing over 64 MiB of memory, times a second | 1,107 | about 1 |
-
-<!--/COST-->
-
-An answer waits for its round of 40 ms, so a client that asks one thing at a time gets some 24 answers a second. Many at once do not wait for each other. The machine is held still for 10 to 11 ms in half of the rounds, and for up to 122 ms where it writes much memory. The last row is the worst case. [The numbers](evidence/2027-01-02-lost-server/cost.txt). A machine without the label takes none of this path.
+A client that asks one thing at a time waits for the other server each time. Many at once do not wait for each other. These two samples ran on CI's build of the same patches, before the release. Each page that the machine writes goes over the network before its answer does. A machine that writes over 64 MiB of memory all the time is the worst case: [it got about 1 round of it done a second, and not 1,107](evidence/2027-01-02-lost-server/cost.txt). [The numbers](evidence/2027-01-03-release/cost.json). A machine without the label takes none of this path.
 
 ## How it was built and tested
 
@@ -775,7 +794,8 @@ virtax did the larger part of the work: its storage server is a process of its o
 
 | Release | For virtax | What it brought |
 | --- | --- | --- |
-| [**v0.5.0**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.5.0) | 0.1.30 | A machine outlives its server: `standby` and `guard`. The watchdog |
+| [**v0.5.1**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.5.1) | 0.1.30 | A busy machine that is stood by for has much more of its processor, and a round leaves no line in the log |
+| [v0.5.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.5.0) | 0.1.30 | A machine outlives its server: `standby` and `guard`. The watchdog |
 | [v0.4.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.4.0) | 0.1.30 | The kernel module: a machine outlives a kill of everything that virtax runs |
 | [v0.3.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.3.0) | 0.1.25 | Two patches gone, as virtax fixed what they mended |
 | [v0.2.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.2.0) | 0.1.23 | Crashes, disks that follow their machine, the 26 places, `tools/exec` |

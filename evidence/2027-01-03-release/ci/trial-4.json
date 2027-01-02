@@ -1,0 +1,66 @@
+{
+ "trial": 4,
+ "at": "2027-01-02T18:48:21Z",
+ "arms": {
+  "every 40 ms": {
+   "hashes a second": 2127000,
+   "synced writes a second": 3326,
+   "now_and_then": {
+    "asked": 60,
+    "p50_ms": 14.02,
+    "p99_ms": 15.56
+   },
+   "without_a_pause": {
+    "asked": 195,
+    "p50_ms": 41.09,
+    "p99_ms": 42.42
+   },
+   "both at once": {
+    "hashes a second": 1986750,
+    "asked": 195,
+    "p50_ms": 41.07,
+    "p99_ms": 43.41
+   }
+  },
+  "as released": {
+   "hashes a second": 2394375,
+   "synced writes a second": 4202,
+   "now_and_then": {
+    "asked": 60,
+    "p50_ms": 6.85,
+    "p99_ms": 8.56
+   },
+   "without_a_pause": {
+    "asked": 454,
+    "p50_ms": 17.34,
+    "p99_ms": 23.07
+   },
+   "both at once": {
+    "hashes a second": 1480875,
+    "asked": 425,
+    "p50_ms": 18.35,
+    "p99_ms": 31.99
+   }
+  },
+  "alone": {
+   "hashes a second": 2468125,
+   "synced writes a second": 6297,
+   "now_and_then": {
+    "asked": 60,
+    "p50_ms": 0.58,
+    "p99_ms": 1.42
+   },
+   "without_a_pause": {
+    "asked": 90276,
+    "p50_ms": 0.08,
+    "p99_ms": 0.15
+   },
+   "both at once": {
+    "hashes a second": 997750,
+    "asked": 82514,
+    "p50_ms": 0.09,
+    "p99_ms": 0.14
+   }
+  }
+ }
+}

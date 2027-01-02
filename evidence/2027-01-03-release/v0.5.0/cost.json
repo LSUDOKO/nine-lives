@@ -1,0 +1,134 @@
+[
+ {
+  "arm": "nobody stands by",
+  "on": "a",
+  "hashes a second": 1878500,
+  "synced writes a second": 7362,
+  "now_and_then": {
+   "asked": 60,
+   "p50_ms": 0.92,
+   "p99_ms": 1.16
+  },
+  "without_a_pause": {
+   "asked": 20975,
+   "p50_ms": 0.38,
+   "p99_ms": 0.44
+  },
+  "both at once": {
+   "hashes a second": 1652625,
+   "asked": 20164,
+   "p50_ms": 0.37,
+   "p99_ms": 0.63
+  }
+ },
+ {
+  "arm": "by the clock, every 40 ms",
+  "on": "b",
+  "hashes a second": 1569875,
+  "synced writes a second": 2563,
+  "now_and_then": {
+   "asked": 60,
+   "p50_ms": 13.96,
+   "p99_ms": 16.15
+  },
+  "without_a_pause": {
+   "asked": 195,
+   "p50_ms": 41.07,
+   "p99_ms": 44.21
+  },
+  "both at once": {
+   "hashes a second": 1397125,
+   "asked": 195,
+   "p50_ms": 41.09,
+   "p99_ms": 42.2
+  }
+ },
+ {
+  "arm": "as released",
+  "on": "a",
+  "hashes a second": 1784750,
+  "synced writes a second": 3168,
+  "now_and_then": {
+   "asked": 60,
+   "p50_ms": 8.45,
+   "p99_ms": 10.18
+  },
+  "without_a_pause": {
+   "asked": 850,
+   "p50_ms": 9.23,
+   "p99_ms": 15.32
+  },
+  "both at once": {
+   "hashes a second": 227000,
+   "asked": 822,
+   "p50_ms": 9.42,
+   "p99_ms": 13.89
+  }
+ },
+ {
+  "arm": "as released",
+  "on": "a",
+  "hashes a second": 1727875,
+  "synced writes a second": 3041,
+  "now_and_then": {
+   "asked": 60,
+   "p50_ms": 8.38,
+   "p99_ms": 11.49
+  },
+  "without_a_pause": {
+   "asked": 839,
+   "p50_ms": 9.32,
+   "p99_ms": 15.28
+  },
+  "both at once": {
+   "hashes a second": 172250,
+   "asked": 778,
+   "p50_ms": 9.81,
+   "p99_ms": 15.57
+  }
+ },
+ {
+  "arm": "by the clock, every 40 ms",
+  "on": "b",
+  "hashes a second": 1539000,
+  "synced writes a second": 2475,
+  "now_and_then": {
+   "asked": 60,
+   "p50_ms": 14.08,
+   "p99_ms": 15.52
+  },
+  "without_a_pause": {
+   "asked": 195,
+   "p50_ms": 41.08,
+   "p99_ms": 45.35
+  },
+  "both at once": {
+   "hashes a second": 1427625,
+   "asked": 195,
+   "p50_ms": 41.16,
+   "p99_ms": 42.16
+  }
+ },
+ {
+  "arm": "nobody stands by",
+  "on": "a",
+  "hashes a second": 1892625,
+  "synced writes a second": 7331,
+  "now_and_then": {
+   "asked": 60,
+   "p50_ms": 0.96,
+   "p99_ms": 1.25
+  },
+  "without_a_pause": {
+   "asked": 20628,
+   "p50_ms": 0.38,
+   "p99_ms": 0.57
+  },
+  "both at once": {
+   "hashes a second": 1530750,
+   "asked": 21157,
+   "p50_ms": 0.36,
+   "p99_ms": 0.57
+  }
+ }
+]
