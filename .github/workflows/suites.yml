@@ -1,0 +1,40 @@
+# virtax's own tests of the four crates that the patches touch, on untouched virtax and with every patch,
+# side by side on the same kind of runner. A test that fails on both is the runner's or virtax's own.
+name: virtax's own suites
+on:
+  workflow_dispatch:
+  push: { branches: [suites] }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  suite:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [untouched, patched]
+        crate: [virtax-vmm, virtax-worker, virtax-cluster, virtax-storage]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with: { go-version: stable, cache: false }
+      - run: |
+          if [ ${{ matrix.arm }} = untouched ]; then rm patches/*.patch; sed -i '/ am -q /d' tools/build; fi
+          sudo apt-get update -qq && sudo apt-get install -qqy erofs-utils libelf-dev libssl-dev libclang-dev protobuf-compiler "linux-headers-$(uname -r)" > /dev/null
+          sudo chmod 666 /dev/kvm
+          tools/build source
+          . tools/release; mkdir -p .build/bpf
+          curl -fsSL --retry 3 "https://github.com/aya-rs/bpf-linker/releases/download/v$BPF_LINKER/bpf-linker-x86_64-unknown-linux-musl.tar.zst" -o bpf.tar.zst
+          echo "$BPF_LINKER_SHA256  bpf.tar.zst" | sha256sum --check --quiet && tar --zstd -xf bpf.tar.zst -C .build/bpf bpf-linker
+          cd .build/virtax; git log --oneline -1; (cd worker/images && go mod download)
+      - run: |
+          . tools/release; export VIRTAX_RELEASE VIRTAX_COMMIT
+          export PATH=$PWD/.build/zig:$PWD/.build/bpf:$PATH CARGO_TARGET_DIR=$PWD/.build/target CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          cd .build/virtax
+          cargo test --release --locked --no-fail-fast --package ${{ matrix.crate }} > /tmp/out 2>&1 || true
+          grep -E "^test result|FAILED|panicked|^error" /tmp/out | tee /tmp/short || tail -40 /tmp/out
+          awk '/^test result/ {p+=$4; f+=$6; i+=$8} END {print "${{ matrix.crate }} ${{ matrix.arm }}: " p " passed, " f " failed, " i " left out"; exit !p}' /tmp/out | tee -a "$GITHUB_STEP_SUMMARY" /tmp/short
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: "${{ matrix.crate }}-${{ matrix.arm }}", path: /tmp/short }
