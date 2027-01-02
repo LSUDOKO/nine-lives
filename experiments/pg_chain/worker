@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+bin=$1 root=$2 state=$3
+# Fresh BPF pin tree and runtime sockets per worker. Both daemons and
+# all of their descendants stay in one disposable systemd cgroup.
+mount --make-rprivate /
+mount -t bpf bpf /sys/fs/bpf
+. /usr/share/virtax/guest/manifest
+"$bin/virtax-worker" storage --config "$root/storage.toml" &
+for attempt in {1..100}; do
+    test ! -S /run/virtax/storage/link.sock || break
+    sleep 0.1
+done
+export NINE_LAB_WORKER="${root##*/}"
+exec "$bin/virtax-worker" --config "$root/worker.toml" --pools "$root/storage.toml" \
+    --vmm "$bin/virtax-vmm" --held "$state/worker/held.json" \
+    --kernel /usr/share/virtax/guest/bzImage --firmware /usr/share/virtax/guest/firmware.fd \
+    --assets /usr/share/virtax/guest/assets --library "$VIRTAX_GUEST_LIBRARY" \
+    --taps virtax-x --network --outside eth0

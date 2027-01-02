@@ -1,0 +1,263 @@
+"""Real twin worker/VM failure, keeping one psql process per connection."""
+
+import json
+import os
+import re
+import secrets
+import shlex
+import subprocess
+import time
+from pathlib import Path
+
+from experiments.continuity import DATA, guest, postgres, require
+from prove.lab import address, holders, made, vx
+
+CLIENTS, LOSSES = 16, 3
+REPORT = Path("chain.json")
+SCHEMA = """
+CREATE TABLE wallets(id int PRIMARY KEY, balance int NOT NULL CHECK(balance>=0));
+INSERT INTO wallets SELECT n,10000 FROM generate_series(-16,16) n WHERE n<>0;
+CREATE TABLE payments(w int,n int,amount int,xid bigint, PRIMARY KEY(w,n));
+"""
+
+
+def script(command):
+    # A complete psql script, not a loop that reconnects. The TEMP row has
+    # no persistent copy. Connection replacement would lose it.
+    lines = [
+        "CREATE TEMP TABLE sentinel AS SELECT md5(random()::text) AS token;",
+        "SELECT 'start',:w,pg_backend_pid(),inet_client_port(),token FROM sentinel;",
+    ]
+    for n in range(1, LOSSES + 1):
+        lines += [
+            f"INSERT INTO payments VALUES(:w,{-n},0,txid_current());",
+            f"SELECT 'ack',:w,{-n},pg_backend_pid(),inet_client_port(),token FROM sentinel;",
+            "BEGIN;",
+            f"UPDATE wallets SET balance=balance-(:w+{n}) WHERE id=:w;",
+            f"UPDATE wallets SET balance=balance+(:w+{n}) WHERE id=-:w;",
+            f"INSERT INTO payments VALUES(:w,{n},:w+{n},txid_current());",
+            f"SELECT 'open',:w,{n},pg_backend_pid(),inet_client_port(),token,txid_current() FROM sentinel;",
+            f"\\! touch /tmp/open{n}-$w; while [ ! -f /tmp/release{n} ]; do sleep .05; done",
+            f"SELECT 'live',:w,{n},pg_backend_pid(),inet_client_port(),token,txid_current() FROM sentinel;",
+            "COMMIT;",
+            f"SELECT 'ack',:w,{n},pg_backend_pid(),inet_client_port(),token FROM sentinel;",
+            f"\\! touch /tmp/done{n}-$w",
+        ]
+    return f"""set -e
+for w in $(seq 1 {CLIENTS}); do
+  export w
+  {command} -v w="$w" > /tmp/evidence-$w <<'SQL' &
+{chr(10).join(lines)}
+SQL
+done
+wait"""
+
+
+def wait_for(condition, label, seconds=60):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if condition():
+            return
+        time.sleep(0.3)
+    raise TimeoutError(label)
+
+
+def group(node):
+    require(node in [f"pg{i}" for i in range(1, LOSSES + 2)], "outside lab")
+    return Path("/sys/fs/cgroup/system.slice") / f"pg-lab-{node}.service"
+
+
+def members(node):
+    try:
+        return set(map(int, (group(node) / "cgroup.procs").read_text().split()))
+    except FileNotFoundError:
+        return set()
+
+
+def lost(node):
+    return not members(node) and not Path("/run/netns", node).exists()
+
+
+def cut(node):
+    require(
+        os.environ.get("GITHUB_ACTIONS") == "true"
+        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
+        "disposable only",
+    )
+    pids = members(node)
+    vms = pids & holders()
+    names = sorted(Path(f"/proc/{pid}/comm").read_text().strip() for pid in pids)
+    require(len(vms) == 1 and names.count("virtax-worker") >= 2, "wrong worker")
+    require(
+        all(
+            os.stat(f"/proc/{pid}/ns/net").st_ino
+            == os.stat(f"/run/netns/{node}").st_ino
+            for pid in pids
+        ),
+        "shared namespace",
+    )
+    (group(node) / "cgroup.kill").write_text("1")
+    wait_for(lambda: not members(node), "source exit", 8)
+    subprocess.run(["ip", "netns", "delete", node], check=True)
+    require(lost(node), "source still present")
+    return {"vmm": vms.pop(), "processes": names, "removed": True}
+
+
+def observed(machine):
+    status = vx("machine", "get", machine)
+    return re.search(r"Worker: (\S+)", status)[1], re.search(r"Phase: (\S+)", status)[
+        1
+    ].lower()
+
+
+def provision(r):
+    net = made("network", "create", "--name", "chain")
+    disk = Path("/run/pg-chain/disk").read_text().strip()
+    peer = made("disk", "copy", disk, "--name", "observer")
+    vx("disk", "wait", peer)
+
+    def boot(disk, node, *args):
+        return made(
+            "machine",
+            "create",
+            disk,
+            "--name",
+            node,
+            "--on",
+            node,
+            "--cpus",
+            "1",
+            "--memory",
+            "512M",
+            "--net",
+            f"eth0={net}",
+            *args,
+            "--wait",
+            "--",
+            "sleep",
+            "infinity",
+        )
+
+    machine = boot(disk, "pg1", "--label", "standby=true")
+    observer = boot(peer, "pg5")
+    ip = address(machine)
+    password = secrets.token_hex(24)
+    print(f"::add-mask::{password}", flush=True)
+    r.update(
+        machine=machine,
+        observer=observer,
+        address=ip,
+        boot=guest(machine, "cat /proc/sys/kernel/random/boot_id"),
+    )
+    guest(machine, "mkdir -p /run/postgresql; chown postgres /run/postgresql")
+    postgres(
+        machine,
+        f"""umask 077
+echo {password} >/tmp/pw
+initdb -D {DATA} --data-checksums --auth-local=trust --auth-host=scram-sha-256 --pwfile=/tmp/pw >/dev/null
+echo 'host all all {address(observer)}/32 scram-sha-256' >>{DATA}/pg_hba.conf
+pg_ctl -D {DATA} -l /tmp/log -o "-c listen_addresses=* -c shared_buffers=32MB" start -w
+psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
+{SCHEMA}
+SQL""",
+    )
+    cmd = f"PGPASSWORD={password} psql -XAtq -v ON_ERROR_STOP=1 -U postgres -h {ip} -d postgres"
+    return machine, observer, cmd
+
+
+def run(r):
+    machine, observer, cmd = provision(r)
+
+    def query(statement):
+        return guest(observer, cmd + " -c " + shlex.quote(statement))
+
+    def barrier(marker):
+        wait_for(
+            lambda: (
+                guest(observer, f"ls /tmp/{marker}-* 2>/dev/null|wc -l") == str(CLIENTS)
+            ),
+            marker,
+        )
+
+    def notes():
+        return [
+            line.split("|")
+            for line in guest(observer, "cat /tmp/evidence-*").splitlines()
+        ]
+
+    print("client probe", query("select version()"), flush=True)
+    proc = subprocess.Popen(
+        ["vx", "machine", "exec", observer, "--", "sh", "-ec", script(cmd)]
+    )
+    try:
+        for n in range(1, LOSSES + 1):
+            old, new = f"pg{n}", f"pg{n + 1}"
+            barrier(f"open{n}")
+            r["client"] = notes()
+            require(observed(machine) == (old, "running"), "wrong active owner")
+            event = {"old": old, "new": new}
+            r["turns"].append(event)
+            print("standing by", event, flush=True)
+            vx("machine", "move", machine, "--to", new)
+
+            def ready(old=old, new=new):
+                log = subprocess.check_output(
+                    ["journalctl", "-u", f"pg-lab-{old}", "--no-pager", "-o", "cat"],
+                    text=True,
+                )
+                return f"{new} has the machine as it was at its last hold" in log
+
+            wait_for(ready, "no confirmed standby", 90)
+            event["sessions"] = json.loads(
+                query(
+                    "SELECT json_agg(pid ORDER BY pid) FROM pg_stat_activity WHERE state='idle in transaction'"
+                )
+            )
+            require(len(event["sessions"]) == CLIENTS, "missing open work")
+            time.sleep(0.2 + secrets.randbelow(800) / 1000)
+            began = time.monotonic()
+            event.update(cut(old))
+            guest(observer, f"touch /tmp/release{n}")
+            barrier(f"done{n}")
+            event["elapsed_ms"] = round((time.monotonic() - began) * 1000, 2)
+            r["client"] = notes()
+            wait_for(
+                lambda new=new: observed(machine) == (new, "running"), "no takeover"
+            )
+            event["boot"] = guest(machine, "cat /proc/sys/kernel/random/boot_id")
+            event["address"] = address(machine)
+            event["active"] = sorted(members(new) & holders())
+            print("survived", event, flush=True)
+        require(proc.wait(timeout=30) == 0, "clients failed")
+        r["removed"] = [lost(t["old"]) for t in r["turns"]]
+        postgres(
+            machine,
+            f"pg_amcheck --install-missing --all --heapallindexed; pg_ctl -D {DATA} -m fast -w stop; pg_checksums --check -D {DATA}; pg_ctl -D {DATA} -l /tmp/log -o '-c listen_addresses=* -c shared_buffers=32MB' start -w",
+        )
+        r["clean"] = True
+        r["payments"] = json.loads(
+            query(
+                "SELECT json_agg(json_build_array(w,n,amount,xid) ORDER BY w,n) FROM payments"
+            )
+        )
+        r["wallets"] = json.loads(
+            query(
+                "SELECT json_agg(json_build_array(id,balance) ORDER BY id) FROM wallets"
+            )
+        )
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+if __name__ == "__main__":
+    from experiments.pg_chain.verify import audit
+
+    result = {"turns": [], "passed": False}
+    try:
+        run(result)
+        audit(result)
+        result["passed"] = True
+    finally:
+        REPORT.write_text(json.dumps(result, indent=2))

@@ -1,0 +1,14 @@
+diff --git a/worker/bin/src/work.rs b/worker/bin/src/work.rs
+index f866ad6..a67a7f4 100644
+--- a/worker/bin/src/work.rs
++++ b/worker/bin/src/work.rs
+@@ -4053,6 +4053,9 @@ fn device_index(name: &str) -> Option<u32> {
+ }
+ 
+ pub fn memory_name(id: &MachineId) -> String {
++    if let Ok(worker) = std::env::var("NINE_LAB_WORKER") {
++        return format!("virtax-{worker}-{id}");
++    }
+     format!("virtax-{id}")
+ }
+ 
