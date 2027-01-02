@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/SHLo--h-PN4">Film, 2:45</a> ·
+  <a href="https://youtu.be/1k90NsDtLxY">Film, 2:59</a> ·
   <a href="https://nine-lives.adoranto737.workers.dev">Website</a> ·
   <a href="#try-it">Try it</a> ·
   <a href="docs/design.md">Design</a> ·
@@ -132,8 +132,8 @@ At each of these the obvious way fails. Under the table each has its answer, its
 *In words:* the client has 6,052 answers in order when the last of virtax's control groups is killed. Its slowest answer in those two seconds takes 99.5 ms, and it goes on to 6,885 over the same connection. `ninelives history` says: life 6, ended by a death, stood still for 28.8 ms, now in life 7. `uptime` in the machine still says 2 minutes: it never booted again.
 
 <p align="center">
-  <a href="https://youtu.be/SHLo--h-PN4"><img src="docs/media/film.jpg" alt="The film of Nine Lives on YouTube. A module with a dead, smoking lamp stands beside a smaller one that still glows. Killed. Still running. Same machine, same connection." width="100%"></a>
-  <br><sub><b><a href="https://youtu.be/SHLo--h-PN4">The film, 2 min 45 s.</a></b> The kill in it is a real recording: 22.2 ms, over one connection. It was made for v0.4.0, when the part for two servers was still a branch of its own.</sub>
+  <a href="https://youtu.be/1k90NsDtLxY"><img src="docs/media/film.jpg" alt="The film of Nine Lives on YouTube. A module with a dead, smoking lamp stands beside a smaller one that still glows. Killed. Still running. Same machine, same connection." width="100%"></a>
+  <br><sub><b><a href="https://youtu.be/1k90NsDtLxY">The film, 2 min 59 s.</a></b> Its maker tells what it is for, and the kill in it is a real recording: 22.2 ms, over one connection. It gives 41 ms for an answer while a second server stands by, which was so before v0.5.0. It is less now.</sub>
 </p>
 
 | If you have | |
