@@ -40,7 +40,26 @@ def audit(r):
         and len(set(xids.values())) == 48,
         "repeated identity",
     )
+    external = r.get("environment") == "ec2"
+    if external:
+        require(
+            set(r["instances"]) == {f"pg{i}" for i in range(1, 6)}
+            and len(set(r["instances"].values())) == 5,
+            "invalid EC2 hosts",
+        )
     for n, t in enumerate(r["turns"], 1):
+        if external:
+            require(
+                t["instance"] == r["instances"][t["old"]]
+                and t["observed_state"] in ("shutting-down", "terminated"),
+                "wrong EC2 loss",
+            )
+        else:
+            require(
+                t["processes"].count("virtax-worker") >= 2
+                and t["active"][0] != t["vmm"],
+                "worker survived",
+            )
         require(
             t["old"] == f"pg{n}"
             and t["new"] == f"pg{n + 1}"
@@ -50,8 +69,8 @@ def audit(r):
             and t["address"] == r["address"]
             and t["elapsed_ms"] > 0
             and len(t["active"]) == 1
-            and t["active"][0] != t["vmm"]
-            and t["processes"].count("virtax-worker") >= 2,
+            and t["vmm"] > 0
+            and t["active"][0] > 0,
             "missing takeover",
         )
         if n > 1:
