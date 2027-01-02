@@ -26,6 +26,9 @@ export PATH=$PWD/.build/zig:$PATH CARGO_TARGET_DIR=$PWD/.build/target CARGO_INCR
 export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 export VIRTAX_RELEASE VIRTAX_COMMIT=$rev
 cd twin
+# Distinct physical hosts have separate virtax_host memory name registries.
+# On the shared test kernel each worker needs its own name for the same VM.
+git apply ../experiments/pg_chain/netns.patch
 (cd worker/images && go mod download)
 cargo build --release --locked -p virtax-worker -p virtax-vmm
 for bin in virtax-worker virtax-vmm; do
