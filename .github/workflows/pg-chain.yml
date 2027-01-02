@@ -15,7 +15,7 @@ jobs:
         id: twin
         with:
           path: out
-          key: twin-${{ hashFiles('experiments/pg_chain/build', 'tools/release') }}
+          key: twin-${{ hashFiles('experiments/pg_chain/build', 'experiments/pg_chain/netns.patch', 'tools/release') }}
       - if: steps.twin.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
