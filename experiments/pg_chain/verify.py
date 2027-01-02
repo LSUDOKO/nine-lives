@@ -41,8 +41,20 @@ def audit(r):
         and len(set(xids.values())) == 48,
         "repeated identity",
     )
+    require(
+        r.get("environment", "namespaces") in ("namespaces", "ec2"),
+        "unknown environment",
+    )
     external = r.get("environment") == "ec2"
     if external:
+        require(
+            set(r["host_boot_ids"]) == set(r["instances"])
+            and len(set(r["host_boot_ids"].values())) == 5
+            and all(r["host_boot_ids"].values())
+            and r["final_states"]
+            == {f"pg{i}": "terminated" if i <= 3 else "running" for i in range(1, 6)},
+            "incomplete host evidence",
+        )
         require(
             set(r["instances"]) == {f"pg{i}" for i in range(1, 6)}
             and len(set(r["instances"].values())) == 5,
@@ -98,3 +110,36 @@ def audit(r):
     if "load_writers" in r or "receipts" in r or any("armed" in t for t in r["turns"]):
         require(r["load_writers"] == traffic.WRITERS, "wrong load")
         traffic.check(r)
+        for _, _, pid, port, token in r["receipts"]:
+            require(
+                pid not in sessions and port not in ports and token not in tokens,
+                "writer overlaps held session",
+            )
+
+
+def verify_loaded(record, receipts, environment):
+    require(
+        record.get("environment") == environment and record.get("passed") is True,
+        "incomplete run or wrong failure environment",
+    )
+    require(record.get("load_writers") == traffic.WRITERS, "missing load")
+    audit(record)
+    traffic.replay(record, receipts)
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(
+        description="Reconcile every SQL receipt against a loaded chain."
+    )
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--environment", choices=["ec2", "namespaces"], required=True)
+    args = parser.parse_args()
+    record = json.loads((args.directory / "chain.json").read_text())
+    verify_loaded(record, args.directory / "receipts.tsv.gz", args.environment)
+    print(
+        f"{args.environment} / 3 losses / 48 held transfers / {record['total']} traffic receipts"
+    )

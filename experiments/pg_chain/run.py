@@ -170,6 +170,7 @@ def run(r, cloud=None, loaded=False):
     disk = None
     if cloud:
         r["instances"] = cloud.inventory()
+        r["host_boot_ids"] = cloud.boot_ids()
         disk = made(
             "disk",
             "from-image",
@@ -264,10 +265,11 @@ def run(r, cloud=None, loaded=False):
             else:
                 event["active"] = sorted(members(new) & holders())
             if loaded:
+                event["resumed"] = traffic.counts(observer)
 
                 def moving(event=event):
                     event["after"] = traffic.counts(observer)
-                    return all(b > a for a, b in zip(event["armed"], event["after"]))
+                    return all(b > a for a, b in zip(event["resumed"], event["after"]))
 
                 wait_for(moving, "traffic stalled")
             print("survived", event, flush=True)
@@ -278,6 +280,11 @@ def run(r, cloud=None, loaded=False):
             cloud.terminated(t["old"], r["instances"]) if cloud else lost(t["old"])
             for t in r["turns"]
         ]
+        if cloud:
+            final = cloud.describe(r["instances"].values())
+            r["final_states"] = {
+                node: final[instance][0] for node, instance in r["instances"].items()
+            }
         postgres(
             machine,
             f"pg_amcheck --install-missing --all --heapallindexed; pg_ctl -D {DATA} -m fast -w stop; pg_checksums --check -D {DATA}; pg_ctl -D {DATA} -l /tmp/log -o '-c listen_addresses=* -c shared_buffers=32MB' start -w",

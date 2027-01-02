@@ -1,5 +1,6 @@
 """Unthrottled SQL clients in the observer guest, separate from held transfers."""
 
+import gzip
 import subprocess
 import time
 
@@ -74,8 +75,14 @@ def finish(observer, proc, report):
     guest(observer, "touch /tmp/load-stop")
     require(proc.wait(timeout=120) == 0, "traffic client error")
     report["receipts"] = []
+    with gzip.open("receipts.tsv.gz", "wt") as archive:
+        collect(observer, report, archive)
+
+
+def collect(observer, report, archive):
     for w in range(1, WRITERS + 1):
         lines = guest(observer, f"cat /tmp/stream-{w}").splitlines()
+        archive.writelines(f"{w}\t{line}\n" for line in lines)
         require(bool(lines), "no traffic")
         _, pid, port, token = lines[0].split("|")
         require(
@@ -106,15 +113,29 @@ def check(r):
         )
     prior = [0] * WRITERS
     for t in r["turns"]:
-        a, b, c = t["before"], t["armed"], t["after"]
+        a, b, d, c = t["before"], t["armed"], t["resumed"], t["after"]
         require(
-            len(a) == len(b) == len(c) == WRITERS and t["sample_s"] >= 5, "short sample"
+            len(a) == len(b) == len(d) == len(c) == WRITERS and t["sample_s"] >= 5,
+            "short sample",
         )
         require(
             all(
-                low <= x < y < z <= row[1]
-                for low, x, y, z, row in zip(prior, a, b, c, rows)
+                low <= x < y <= resumed < z <= row[1]
+                for low, x, y, resumed, z, row in zip(prior, a, b, d, c, rows)
             ),
             "traffic stalled or went backwards",
         )
         prior = c
+
+
+def replay(report, path):
+    """Compare the whole client stream to the reconciled ledger in order."""
+    check(report)
+    with gzip.open(path, "rt") as receipts:
+        for w, count, pid, port, token in report["ledger"]:
+            for n in range(1, count + 1):
+                require(
+                    receipts.readline() == f"{w}\t{n}|{pid}|{port}|{token}\n",
+                    "missing or altered receipt",
+                )
+        require(not receipts.readline(), "extra receipt")

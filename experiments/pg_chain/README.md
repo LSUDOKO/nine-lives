@@ -59,3 +59,44 @@ python3 -c 'import json; from experiments.pg_chain.verify import audit; audit(js
 
 The local observer unit tests use mocked EC2 state only. They provide no
 evidence of permanent instance loss. The hosted workflow never uses AWS.
+
+## Continuous traffic and evidence replay
+
+The hosted chain now uses `--loaded`. Alongside the 16 connections with
+transactions held open, 16 more psql connections issue unthrottled,
+single-statement inserts with a 1 KiB value, one commit per row. Each runs
+one process with a session-local token. No driver retry or reconnect loop
+is provided. This is a write workload with distinct keys per writer.
+It does not establish a maximum sustainable throughput.
+
+Before every cut, measure five seconds of progress on every stream.
+After the new owner is active, take another baseline and require every
+stream to advance again. The clients send throughout the cut. The test
+allows a stall during recovery. After input stops and queues drain, record
+each returned sequence number, PostgreSQL PID, TCP port and token. Require
+an exact match with every group of rows after PostgreSQL restarts, including
+the expected payloads, contiguous keys and total count. A dropped, extra
+or out-of-order acknowledgement fails the replay. The control on stock
+Virtax allows a second to drain packets, then requires zero additional
+receipts over 15 seconds and no completion of the held transactions.
+
+Extract the workflow's chain artifact into a directory and run
+
+```sh
+python3 -m experiments.pg_chain.verify ./chain --environment namespaces
+```
+
+On the independent lab described above, run
+
+```sh
+python3 -m experiments.pg_chain.run --observe-ec2 --loaded
+python3 -m experiments.pg_chain.verify . --environment ec2
+```
+
+EC2 verification additionally requires five distinct worker kernel boot IDs
+and five distinct instances. At the end DescribeInstances must show the
+first three terminated and both remaining instances running. This checks
+instance loss. It cannot establish physical chassis placement or distinguish
+a graceful shutdown from an abrupt power cut. Preserve separate provider
+fault records showing how termination was initiated. The observer only reads
+state. Keep the lab isolated and remove its disposable resources afterwards.
