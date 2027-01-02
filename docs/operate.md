@@ -1,6 +1,6 @@
 # Operating it with care
 
-The commands are in the [README](../README.md#use-it). This page is for a server with machines that matter: try an update on
+The commands are in the [README](../REFERENCE.md#use-it). This page is for a server with machines that matter: try an update on
 one machine first, have the application say whether it is well, and stop at the first that is not.
 
 ## Rehearse a live update

@@ -58,4 +58,4 @@ The extended report must return 901. The archived six-transfer report returns 32
 
 ## Limits
 
-These are controlled pauses around a transaction. No signal is timed inside SQLite's commit syscall. The deliberate synchronization makes this unsuitable for measuring typical latency. This does not establish durability after a power cut, a host failure, an application crash or concurrent retries. The [randomized stress runs](../README.md#results) measure latency separately.
+These are controlled pauses around a transaction. No signal is timed inside SQLite's commit syscall. The deliberate synchronization makes this unsuitable for measuring typical latency. This does not establish durability after a power cut, a host failure, an application crash or concurrent retries. The [randomized stress runs](../REFERENCE.md#results) measure latency separately.
