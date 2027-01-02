@@ -1,5 +1,7 @@
 # Worker-loss test log
 
+> Historical session test. PostgreSQL used /tmp/db, which may be memory-backed. See the [dedicated Virtax disk rerun](../2027-01-02-encoding) for disk-backed evidence.
+
 One disposable GitHub runner per job. The cluster uses Virtax 0.1.30 and
 [the pinned twin patch series](https://github.com/LSUDOKO/virtax/tree/3de47e47a4077ec9dd2bf2e3e92934cf77fc174f).
 [Method and acceptance criteria](../../experiments/pg_chain/README.md).

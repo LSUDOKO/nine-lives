@@ -1,5 +1,7 @@
 # PostgreSQL with continuous writes during worker loss
 
+> Historical session test. PostgreSQL used /tmp/db, which may be memory-backed. See the [dedicated Virtax disk rerun](../2027-01-02-encoding) for disk-backed evidence.
+
 One database VM. A separate client VM holds 16 transactions open after both
 wallet updates. Another 16 sessions write continuously without a rate limit.
 Each connection runs one psql process. No SQL connection is recreated.
