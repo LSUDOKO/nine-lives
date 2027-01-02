@@ -1,6 +1,6 @@
 """Three servers lost under one running machine, one after the other, and nobody asks for the next one to stand by.
 
-    sudo -E python3 -m experiments.pg_chain.guarded      on a hosted runner, after experiments/pg_chain/nodes
+    sudo -E python3 -m experiments.pg_chain.guarded      on a hosted runner, after IMAGE=python:3.13-alpine experiments/pg_chain/nodes
 
 `ninelives guard` runs beside it and is told of nothing. The workers are isolated nodes of one runner:
 processes, network, storage directory and monitor of each are their own, the kernel and the pool are shared.
@@ -31,8 +31,7 @@ def stands_by(node, since):
 
 def main():
     net = made("network", "create", "--name", "guarded")
-    disk = made("disk", "from-image", "docker.io/library/python:3.13-alpine", "--name", "guarded")
-    vx("disk", "wait", disk)
+    disk = Path("/run/pg-chain/disk").read_text().strip()  # Made before the nodes joined: they have no name server.
     other = made("disk", "copy", disk, "--name", "guarded-asks")
     vx("disk", "wait", other)
     works = machine("guarded", disk, net, "pg1", "--label", "standby=true", "--wait", "--", "python3", "-c", (here / "guest/server.py").read_text())

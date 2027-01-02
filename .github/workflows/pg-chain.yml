@@ -106,7 +106,7 @@ jobs:
           bash experiments/pg_chain/setup
       - run: |
           . ~/virtax/env
-          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" experiments/pg_chain/nodes
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" IMAGE=python:3.13-alpine experiments/pg_chain/nodes
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" timeout 10m python3 -u -m experiments.pg_chain.guarded
       - if: always()
         run: |

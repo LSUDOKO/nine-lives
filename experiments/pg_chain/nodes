@@ -9,7 +9,7 @@ umask 077
 base=/run/pg-chain
 mkdir "$base"
 # Import on the initial worker, before isolated nodes can be selected.
-vx disk from-image docker.io/library/postgres:17-alpine --name chain --json |
+vx disk from-image "docker.io/library/${IMAGE:-postgres:17-alpine}" --name chain --json |
     jq -er .id > "$base/disk"
 vx disk wait "$(cat "$base/disk")"
 mkdir /var/lib/pg-chain

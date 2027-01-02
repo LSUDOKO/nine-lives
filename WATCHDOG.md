@@ -21,6 +21,8 @@ criteria and external observer follow As You Were. These are Nine Lives tests.
 
 ## Operator notes
 
+The watchdog is in the released monitor since v0.5.0 and off unless a server asks for it.
+
 Use a disposable KVM machine. Build with `tools/build test`. Create
 `/run/virtax/nine-lives.watch` as root **before** installing the new monitor
 with `sudo ./ninelives install out/virtax-vmm`. Confirm a `virtax-pulse`

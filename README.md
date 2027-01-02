@@ -117,7 +117,7 @@ Each claim has a control on untouched virtax, a harness that anyone can run, and
 
 - **Deaths at the worst moment.** A build that dies at each of 26 named places between two stores, in four ways. Kills of the keeper at its work, of each new monitor within 3 ms, by `cgroup.kill` and by the out-of-memory killer.
 - **A client that cannot be fooled.** One TCP connection, every answer numbered, a hash over all that the machine's memory ever had, and every disk block read back with the cache dropped.
-- **Tests.** The patched monitor passes 331 of its tests in CI, and 185 more cover the tool, the harnesses and the archived evidence. The storage part runs in virtax's power-loss simulator.
+- **Tests.** The patched monitor passes 332 of its tests in CI, and 185 more cover the tool, the harnesses and the archived evidence. The storage part runs in virtax's power-loss simulator.
 - **Failures are kept.** [Every run that failed](REFERENCE.md#runs-that-failed-and-what-they-mended) is there with its data and what it mended, four lost machines of earlier builds among them.
 
 ## Try it

@@ -12,7 +12,7 @@
   <br>
   <a href="evidence/2027-01-01-thousand-0.1.30"><img alt="9,100 of 9,100 deaths survived" src="https://img.shields.io/badge/deaths%20survived-9%2C100%20of%209%2C100-ff5a36?style=for-the-badge&labelColor=000000"></a>
   <a href="#on-a-real-server"><img alt="Proved on a real server: 15,915 deaths" src="https://img.shields.io/badge/real%20server-15%2C915%20deaths%20survived-ff5a36?style=for-the-badge&labelColor=000000"></a>
-  <a href="#unit-tests"><img alt="331 monitor tests pass" src="https://img.shields.io/badge/monitor%20tests-331%20pass-ffb454?style=for-the-badge&labelColor=000000"></a>
+  <a href="#unit-tests"><img alt="332 monitor tests pass" src="https://img.shields.io/badge/monitor%20tests-332%20pass-ffb454?style=for-the-badge&labelColor=000000"></a>
   <a href="https://github.com/boxd-sh/virtax/releases/tag/v0.1.30"><img alt="Source for virtax 0.1.30" src="https://img.shields.io/badge/virtax-0.1.30-bfad9f?style=for-the-badge&labelColor=000000"></a>
   <a href="https://virtax.dev/hackathon"><img alt="virtax holiday hackathon" src="https://img.shields.io/badge/virtax-holiday%20hackathon-4a150c?style=for-the-badge&labelColor=000000"></a>
   <a href="#licence"><img alt="Licence: PolyForm Noncommercial and Apache-2.0" src="https://img.shields.io/badge/licence-PolyForm%20NC%20%2B%20Apache--2.0-8a766b?style=for-the-badge&labelColor=000000"></a>
@@ -37,7 +37,7 @@
 
 That was done with 501 machines on [a real server](#on-a-real-server), three times: all 501 ran again within 1.2 s each time. In CI, where it is two machines, they ran again after 16.9 to 37.1 ms in each of ten rounds, with 96,489 answers in order, none lost, and 18,363 disk writes read back right.
 
-**With a second server that stands by, it goes on after its whole server is lost.** On AWS 17 of 17 turns in a row were survived: its server reset, panicked or cut from the network 11 times, the server that stood by reset twice, and virtax's own processes killed 4 times. All 127,677 answers came in order, none wrong, and every one of them was on the disk. At last its server was terminated for good: the client waited 4.0 s and went on over the same connection. This is [a branch of its own](#when-the-whole-server-is-lost), asked for machine by machine, with a price, and not in the release.
+**With a second server that stands by, it goes on after its whole server is lost.** On AWS 17 of 17 turns in a row were survived: its server reset, panicked or cut from the network 11 times, the server that stood by reset twice, and virtax's own processes killed 4 times. All 127,677 answers came in order, none wrong, and every one of them was on the disk. At last its server was terminated for good: the client waited 4.0 s and went on over the same connection. This is [in the release since v0.5.0](#when-the-whole-server-is-lost), asked for machine by machine, and has a price.
 
 Nine Lives is a change to virtax's own monitor, the process that a virtual machine lives in: twelve patches for virtax 0.1.30 ([read them in a fork of virtax](https://github.com/LSUDOKO/virtax/compare/v0.1.30...nine-lives)) and a small kernel module. On stock virtax a machine dies with its monitor. Here somebody always keeps what KVM needs to go on, and a new monitor takes the machine up where it stood, on the same server, tens of milliseconds later.
 
@@ -261,7 +261,7 @@ Two thirds of the standstill here are Linux itself, in one call of its network t
 
 ## When the whole server is lost
 
-v0.4.0 keeps a machine on its server. [A second change to virtax](https://github.com/LSUDOKO/virtax/compare/nine-lives...nine-lives-twin) keeps it when that server is gone: **the same machine, with its memory, its processes, its disk and its open TCP connections, goes on at another server.** It is a live move that never ends. Every 40 ms the machine's state, the pages it wrote and a mark in the log of each disk go to the server that stands by, and what the machine sends is held back until that server has them. So nobody outside has seen an answer that the other server does not know of. When one of the two is lost, virtax's own cluster log says which has the machine, never a clock.
+`ninelives install` keeps a machine on its server. `ninelives standby`, new in v0.5.0, puts a [changed worker and storage server](https://github.com/LSUDOKO/virtax/compare/nine-lives...nine-lives-twin) in place as well, and they keep it when that server is gone: **the same machine, with its memory, its processes, its disk and its open TCP connections, goes on at another server.** It is a live move that never ends. Every 40 ms the machine's state, the pages it wrote and a mark in the log of each disk go to the server that stands by, and what the machine sends is held back until that server has them. So nobody outside has seen an answer that the other server does not know of. When one of the two is lost, virtax's own cluster log says which has the machine, never a clock.
 
 | What happened | Survived | The client waited, at most |
 | --- | ---: | ---: |
@@ -274,7 +274,7 @@ v0.4.0 keeps a machine on its server. [A second change to virtax](https://github
 
 After each turn the disk was read anew, with the page cache dropped and the lost server back, and SQLite checked. That is how the proof found two ways to lose data in this change, both [mended, with a test each](docs/lost-server.md#faults-it-met).
 
-**The price is high, so it is asked for with a label.** While a server stands by, a question and its answer take 41 ms, not 1 ms. The machine computes at 45% of its speed, makes a quarter of its synced writes, and slows to a crawl if it writes over much memory all the time. After a loss it has to be moved again to have a server stand by. It was tried with one processor and 256 MiB, on nested KVM. These were resets and terminations of cloud servers: nobody pulled a plug. [How it works, all of the numbers, and what it does not do](docs/lost-server.md) · [The data](evidence/2027-01-02-lost-server) · [Run it](experiments/lost_server)
+**The price is high, so it is asked for with a label.** While a server stands by, a question and its answer take 41 ms, not 1 ms. The machine computes at 45% of its speed, makes a quarter of its synced writes, and slows to a crawl if it writes over much memory all the time. After a loss `ninelives guard` has the next server stand by. It was tried with one processor and 256 MiB, on nested KVM. These were resets and terminations of cloud servers: nobody pulled a plug. [How it works, all of the numbers, and what it does not do](docs/lost-server.md) · [The data](evidence/2027-01-02-lost-server) · [Run it](experiments/lost_server)
 
 <p align="center">
   <img src="docs/media/boundary.png" alt="Table in three parts. Nine Lives, installed: a dead monitor, monitor and keeper together, every process of virtax, the storage server as well, and a broken new build. With a second server that stands by: the server's Linux reset or panicked, the server cut from the network, and the server that stands by lost. In both the same machine goes on. Experiments: a second copy answers in its place. Not solved: the loss of both servers, or of the third one that has virtax's control node and object storage." width="100%">
@@ -282,7 +282,7 @@ After each turn the disk was read anew, with the page cache dropped and the lost
 
 ## Beyond one server: experiments
 
-These came before the branch above, and ask the same question in other ways. In each, a second copy answers in the place of the first, and something has to stay up for that. **None of them shows the same virtax machine going on after its server is gone.** [The section above](#when-the-whole-server-is-lost) does.
+These came before the change above, and ask the same question in other ways. In each, a second copy answers in the place of the first, and something has to stay up for that. **None of them shows the same virtax machine going on after its server is gone.** [The section above](#when-the-whole-server-is-lost) does.
 
 | Question | What ran | What came of it | What has to stay up |
 | --- | --- | --- | --- |
@@ -318,13 +318,13 @@ A [SQLite writer](prove/receipts.py) commits numbered receipts with WAL and full
 
 ### Which build should I use?
 
-The one for the virtax that the server runs: the installer refuses any other. v0.4.0 is for virtax 0.1.30, and [v0.3.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.3.0) is for 0.1.25. On an empty server `./try` takes the latest release and installs the virtax that it is for. `tools/build` makes the same monitor from source, and `./try` uses what it finds in `out/`.
+The one for the virtax that the server runs: the installer refuses any other. v0.5.0 and v0.4.0 are for virtax 0.1.30, and [v0.3.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.3.0) is for 0.1.25. On an empty server `./try` takes the latest release and installs the virtax that it is for. `tools/build` makes the same monitor from source, and `./try` uses what it finds in `out/`.
 
 ### On a server that runs virtax 0.1.30 already
 
 ```sh
 git clone https://github.com/LSUDOKO/nine-lives && cd nine-lives
-curl -fsSLO https://github.com/LSUDOKO/nine-lives/releases/download/v0.4.0/virtax-vmm
+curl -fsSLO https://github.com/LSUDOKO/nine-lives/releases/download/v0.5.0/virtax-vmm
 sudo ./ninelives install virtax-vmm   # The kernel module and the monitor. Machines that run now are left alone.
 sudo ./ninelives undo                 # Puts virtax's own monitor back.
 ```
@@ -342,7 +342,9 @@ sudo ./ninelives undo                 # Puts virtax's own monitor back.
 | `ninelives install FILE` | Loads [the kernel module](#when-nobody-is-left), unless you say `--no-module`, and puts a patched `virtax-vmm` in the place of the one that is there. It refuses one that is for another release of virtax than the server runs, unless you say `--anyway` |
 | `ninelives renew [MACHINE...]` | Has machines go on under the build that is installed now, one after the other |
 | `ninelives hold` | The module alone, after an update of the kernel or where `install` went on without it. Machines that start or are renewed from then on also outlive one kill of monitor and keeper |
-| `ninelives undo` | Puts virtax's own `virtax-vmm` back, and takes the module away |
+| `ninelives standby FILE` | Puts the patched `virtax-worker`, which is the worker and the storage server, in the place of virtax's and starts both services again. Running machines go on. It can then have a second server [stand by](docs/lost-server.md#use-it) |
+| `ninelives guard` | Runs until it is stopped. Has a server stand by for each machine with the label `standby=true`, and the next one after a loss. Wherever `vx` runs |
+| `ninelives undo` | Puts virtax's own programs back, and takes the module away |
 
 `MACHINE` is an id or the beginning of one. `status` and `history` print JSON with `--json`.
 
@@ -470,7 +472,7 @@ The third is for a machine that has found a write which crashes its monitor. It 
 | [`prove/cost`](prove/cost) | Measures a machine that nobody kills, on both monitors in turns | [No steady cost in speed, 0.2 MiB of memory](#what-it-costs) |
 | [`prove/probes`](prove/probes) | Asks the kernel alone, with no virtax: does a KVM machine outlive a kill of any of its holders? | Passes |
 | [`./try`](try) | The whole way on an empty server | Passes on the released build |
-| [Unit tests](#unit-tests) | The monitor, the tool, the website | 331, 159 and 37 pass |
+| [Unit tests](#unit-tests) | The monitor, the tool, the website | 332, 185 and 37 pass |
 
 ### Death at each of 26 places
 
@@ -573,10 +575,10 @@ Intel hosts under Hyper-V showed a fault that others did not, so 900 more kills 
 
 | What | Tests | Run by |
 | --- | --- | --- |
-| The patched monitor | 331 pass in CI. 112 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 29: 27 run in CI, and two, for an interrupt masked as its monitor died and for a disk that is still to come, are run by hand | `tools/build test` |
+| The patched monitor | 332 pass in CI. 112 more need `/dev/kvm` and are left out there, as virtax marks them. The patches add 30: 28 run in CI, and two, for an interrupt masked as its monitor died and for a disk that is still to come, are run by hand | `tools/build test` |
 | `ninelives`, the tool | 34 pass | `python3 tests/test_ninelives.py` |
 | All the Python: those 34, the proofs' own code, and the records of the experiments | 162 pass | `python3 -m unittest discover -s tests` |
-| [The branch for two servers](docs/lost-server.md#tests), in virtax's own suites | 3,087 pass, and one fails that fails on untouched virtax 0.1.30 too | `cargo test` |
+| [The part for two servers](docs/lost-server.md#tests), in virtax's own suites | 3,087 pass, and one fails that fails on untouched virtax 0.1.30 too | `cargo test` |
 | The website and its data | 37 pass | `cd site && bun run check` |
 
 <details>
@@ -819,7 +821,7 @@ The committed runs hold more than 45,000 kills of the patched monitor and its ke
 What ends a machine still:
 
 - **Monitor and keeper killed in the same instant, without [the kernel module](#when-nobody-is-left).** So also the kernel's out-of-memory killer, which kills all that share a memory.
-- **The host's kernel, and its hardware.** A server that crashes takes its machines with it, as v0.4.0 is released. [The branch for two servers](#when-the-whole-server-is-lost) changes that for a machine that asks for it, [with limits of its own](docs/lost-server.md#what-it-does-not-do).
+- **The host's kernel, and its hardware.** A server that crashes takes its machines with it, unless [another one stands by](#when-the-whole-server-is-lost) for a machine that asks for it, [with limits of its own](docs/lost-server.md#what-it-does-not-do).
 - **Nine monitors in a row that live less than 250 ms each.** Then the machine itself is what kills them.
 - **A death while the machine is being made or restarts itself.** It does not run at that moment.
 
@@ -840,7 +842,7 @@ What was read for this, and how each differs. Every title was checked at the lin
 | Le and Tamir, [ReHype: Enabling VM Survival Across Hypervisor Failures](https://web.cs.ucla.edu/~tamir/papers/vee11.pdf), VEE 2011 | Boots a failed Xen again under its running machines | It recovers the hypervisor in the kernel's place. Here the kernel and KVM are well, and a process is replaced |
 | Zhou and Tamir, [Fast Hypervisor Recovery Without Reboot](http://web.cs.ucla.edu/~tamir/papers/dsn18.pdf), DSN 2018 | Sets Xen back to a quiet state without booting it | The same layer as ReHype |
 | Depoutovitch and Stumm, [Otherworld: Giving Applications a Chance to Survive OS Kernel Crashes](https://www.eecg.toronto.edu/~stumm/Papers/Depoutovitch-EuroSys10.pdf), EuroSys 2010 | Boots a second kernel after a crash and gives the processes back to it | The same thought one layer down: a helper that outlives the failure reads the state out and hands it on |
-| Cully et al., [Remus: High Availability via Asynchronous Virtual Machine Replication](https://www.usenix.org/conference/nsdi-08/remus-high-availability-asynchronous-virtual-machine-replication), NSDI 2008 | Keeps a copy of the machine on a second host | It survives the loss of a host, at the price of a second host. The release of Nine Lives does not, and needs none. Its [branch for two servers](#when-the-whole-server-is-lost) holds the output back as Remus does, and is virtax's own live move, layered disks and cluster log for the rest |
+| Cully et al., [Remus: High Availability via Asynchronous Virtual Machine Replication](https://www.usenix.org/conference/nsdi-08/remus-high-availability-asynchronous-virtual-machine-replication), NSDI 2008 | Keeps a copy of the machine on a second host | It survives the loss of a host, at the price of a second host. On one server Nine Lives needs none. Its [part for two servers](#when-the-whole-server-is-lost) holds the output back as Remus does, and is virtax's own live move, layered disks and cluster log for the rest |
 
 **A new build under running machines**
 
@@ -920,7 +922,7 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 | Path | What is there |
 | --- | --- |
-| [`patches/`](patches) | The change to virtax, as twelve commits. The same twelve are on the branch `nine-lives` of [a fork](https://github.com/LSUDOKO/virtax), and the change for two servers is on `nine-lives-twin` |
+| [`patches/`](patches) | The change to virtax, as twenty commits. The first twelve, for one server, are on the branch `nine-lives` of [a fork](https://github.com/LSUDOKO/virtax). 0013 is the watchdog. 0014 to 0019, for two servers, are on `nine-lives-twin` |
 | [`kernel/`](kernel) | The kernel module, under GPL-2.0 |
 | [`ninelives`](ninelives) | The operator's tool |
 | [`try`](try) | The whole thing on an empty server |
@@ -956,7 +958,8 @@ sudo -E env "PATH=$PATH" python3 prove/cost out/virtax-vmm
 
 | Release | What is in it |
 | --- | --- |
-| [**v0.4.0**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.4.0), the latest | For virtax 0.1.30. With [the kernel module](#when-nobody-is-left) a machine outlives a kill of everything that virtax runs. No two new monitors at once, and a keeper that waits for no log. Its own `ninelives` loads the module with `hold`; that of `main` does it with `install` |
+| [**v0.5.0**](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.5.0), the latest | For virtax 0.1.30. With a second server that stands by, a machine [outlives its server](#when-the-whole-server-is-lost): `virtax-worker`, `ninelives standby` and `ninelives guard`. A monitor that hangs is found and replaced where [the watchdog](WATCHDOG.md) is turned on |
+| [v0.4.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.4.0) | For virtax 0.1.30. With [the kernel module](#when-nobody-is-left) a machine outlives a kill of everything that virtax runs. No two new monitors at once, and a keeper that waits for no log. Its own `ninelives` loads the module with `hold`; that of `main` does it with `install` |
 | [v0.3.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.3.0) | For virtax 0.1.25. Two patches are gone, as virtax fixed what they mended, and a machine that is paused as its monitor dies does not count the pause. `ninelives install` refuses a build for another release |
 | [v0.2.0](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.2.0) | For virtax 0.1.23. Crashes, writes that crash a monitor, disks that follow their machine, the 26 places, and `tools/exec` |
 | [v0.1.1](https://github.com/LSUDOKO/nine-lives/releases/tag/v0.1.1) | For virtax 0.1.22. The list of deaths is safe from a kill right after the takeover, and the standstill is counted from the kill |
