@@ -45,6 +45,15 @@ class Chain(unittest.TestCase):
                     ):
                         audit(bad)
 
+    def test_repeat(self):
+        record = json.loads((ROOT / "repeat.json").read_text())
+        self.assertIs(record["passed"], True)
+        self.assertEqual(record["environment"], "namespaces")
+        self.assertNotEqual(
+            record["boot"], json.loads((ROOT / "chain.json").read_text())["boot"]
+        )
+        audit(record)
+
     def test_no_standby(self):
         record = json.loads((ROOT / "unprotected.json").read_text())
         self.assertIs(record["removed"], True)

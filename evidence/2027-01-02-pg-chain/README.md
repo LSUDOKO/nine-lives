@@ -33,6 +33,15 @@ with `python3 -m unittest discover -s tests -p test_pg_chain.py`. It changes
 the saved identities, transaction IDs and ledger in memory to check that a
 false success is rejected.
 
+### Repeat on a fresh KVM runner
+
+[Run at e728b33](https://github.com/LSUDOKO/nine-lives/actions/runs/53302709699/job/165075930858)
+produced [repeat.json](repeat.json). The KVM holders changed from 8295 to
+8471 to 8644 to 8815. All three rounds kept the 16 original connections,
+with times of 4077.35, 4100.61 and 4081.26 ms. This used the namespace
+mode. The external EC2 observer has mocked tests only. Neither transcript
+establishes session continuity through independent server terminations.
+
 ### Control
 
 [No standby](https://github.com/LSUDOKO/nine-lives/actions/runs/53302061485)
@@ -46,4 +55,5 @@ were unchanged 15 seconds after removal. [Control transcript](unprotected.json).
 * [Image import](https://github.com/LSUDOKO/nine-lives/actions/runs/53300930966) failed on an isolated worker that could not use the runner's loopback DNS resolver. Import now precedes worker creation.
 * [Provisioning](https://github.com/LSUDOKO/nine-lives/actions/runs/53301175184) timed out. The default pool had one 64 GiB allocation unit, already handed to the original worker. Each worker can now acquire its own allocation in the common sparse file.
 * [Worker join](https://github.com/LSUDOKO/nine-lives/actions/runs/53301626609) saw a transient supported rule range of 1–1 while the cluster required 16. Retry the join after the service starts. The cluster still enforces compatibility.
+* [A parallel run of the earlier build](https://github.com/LSUDOKO/nine-lives/actions/runs/53302350440) also failed at round zero before any primary was removed.
 * [First memory copy](https://github.com/LSUDOKO/nine-lives/actions/runs/53302050342) stopped before the first fault with EINVAL. On one kernel, source and standby used the same VM memory name, and overlapping mappings are refused. The [lab-only change](../../experiments/pg_chain/netns.patch) gives each worker its own name. No fault injection before a confirmed standby counts as a takeover.
