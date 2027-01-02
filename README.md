@@ -67,7 +67,39 @@ It is not a tool beside virtax. It is twenty patches inside virtax 0.1.30, and a
 
 It works with what virtax does to a machine: pause, resize, disks and nets that come and go, points, hibernation, restart. A monitor was killed in the middle of [fifteen such moments](REFERENCE.md#fifteen-shapes-of-a-machine), and all fifteen came out right.
 
-**And for virtax.** Proving this found faults in virtax itself: [63 reported, each with a failing test](REFERENCE.md#every-report), and virtax has closed 56 as completed. One of them lost any interrupt that came while its vector was masked ([#2419](https://github.com/boxd-sh/virtax/issues/2419)).
+**And for virtax.** Proving this found 63 faults in virtax itself. [Its maintainer confirmed or fixed every one](#what-it-gave-back-to-virtax-63-faults-found-56-fixed), and 56 are fixed in virtax 0.1.24 to 0.1.30.
+
+## What it gave back to virtax: 63 faults found, 56 fixed
+
+Killing virtax many thousands of times, and reading its code to see why it broke, found **63 faults in virtax itself**. Each was reported with the lines it is in, a test that fails and a mend. Virtax's maintainer confirmed or fixed **every one of them**: 56 are fixed in six releases, and the 7 newest are confirmed and open.
+
+| Virtax release | Faults from these reports fixed in it |
+| --- | ---: |
+| [0.1.24](https://github.com/boxd-sh/virtax/releases/tag/v0.1.24) | 4 |
+| [0.1.26](https://github.com/boxd-sh/virtax/releases/tag/v0.1.26) | 21 |
+| [0.1.27](https://github.com/boxd-sh/virtax/releases/tag/v0.1.27) | 8 |
+| [0.1.28](https://github.com/boxd-sh/virtax/releases/tag/v0.1.28) | 12 |
+| [0.1.29](https://github.com/boxd-sh/virtax/releases/tag/v0.1.29) | 3 |
+| [0.1.30](https://github.com/boxd-sh/virtax/releases/tag/v0.1.30) | 8 |
+| Confirmed, still open | 7 |
+| **All** | **63** |
+
+Some that matter most to somebody who runs virtax:
+
+| What went wrong | Where | Report | Fixed in |
+| --- | --- | --- | --- |
+| An interrupt that comes while its vector is masked is lost, and a disk or a net can stay silent | Monitor | [#2419](https://github.com/boxd-sh/virtax/issues/2419) | 0.1.24 |
+| A processor saved in the middle of an NMI cannot be restored | Monitor, KVM | [#2422](https://github.com/boxd-sh/virtax/issues/2422) | 0.1.24 |
+| A storage server killed at the wrong moment leaves a volume that is never served again | Storage server | [#2448](https://github.com/boxd-sh/virtax/issues/2448) | 0.1.24 |
+| A dead monitor's session deletes the socket of the next one | Storage server | [#2421](https://github.com/boxd-sh/virtax/issues/2421) | 0.1.24 |
+| A command or a tunnel stands still for good when much data goes both ways | `vx` | [#2817](https://github.com/boxd-sh/virtax/issues/2817) | 0.1.26 |
+| `ethtool -L` in the machine never returns, and holds the kernel's network lock | Monitor, net | [#2820](https://github.com/boxd-sh/virtax/issues/2820) | 0.1.26 |
+| At a short pool, one refused header makes the reserve drain | Storage server | [#2844](https://github.com/boxd-sh/virtax/issues/2844) | 0.1.26 |
+| A folder that an image's layer removed comes back with its old files | Images | [#3023](https://github.com/boxd-sh/virtax/issues/3023), [#3221](https://github.com/boxd-sh/virtax/issues/3221) | 0.1.27, 0.1.30 |
+| Python 3.13 refuses every certificate of the cluster's own CA | Certificates | [#3154](https://github.com/boxd-sh/virtax/issues/3154) | 0.1.29 |
+| Two pools that are one NVMe namespace are taken, and the same bytes are handed out twice | Installer, pools | [#3133](https://github.com/boxd-sh/virtax/issues/3133) | 0.1.28, in part |
+
+The first four were met by the proofs: a machine was lost, or a device fell silent. The other 59 came from reading the code. [All 63 with their state](REFERENCE.md#every-report) · [how each was found](docs/found.md) · [the tests and mends](upstream) · [on virtax's tracker](https://github.com/boxd-sh/virtax/issues?q=author%3ALSUDOKO)
 
 ## What was hard, and how it is solved
 

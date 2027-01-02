@@ -631,7 +631,7 @@ These are all nine CI runs that finished with the patches of v0.2.0, each with f
 
 ### Every report
 
-As of 1 January 2027: 63 reports. virtax has closed 56 of them as completed, and 7 are open. [`docs/found.md`](docs/found.md) and [`upstream/`](upstream) have the lines, the tests and the mends.
+As of 2 January 2027: 63 reports. virtax's maintainer confirmed or fixed every one: 56 are fixed in virtax 0.1.24 to 0.1.30, and 7 are confirmed and open. [`docs/found.md`](docs/found.md) and [`upstream/`](upstream) have the lines, the tests and the mends.
 
 <details>
 <summary><b>All 63</b></summary>
