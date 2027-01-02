@@ -1,0 +1,500 @@
+diff --git a/worker/storage/src/blocks.rs b/worker/storage/src/blocks.rs
+index 8c4c97f6..46e89bbf 100644
+--- a/worker/storage/src/blocks.rs
++++ b/worker/storage/src/blocks.rs
+@@ -163,14 +163,44 @@ pub mod removal_held {
+ 
+     static HELD: Mutex<Vec<(String, Arc<Held>)>> = Mutex::new(Vec::new());
+ 
++    /// The test's side of a hold: dropped, as a test that fails half way
++    /// drops it, it lets the session go on, and holds no later one.
++    pub struct Hold {
++        held: Arc<Held>,
++    }
++
++    impl Hold {
++        /// The hold itself, to wait on from another thread.
++        pub fn held(&self) -> Arc<Held> {
++            Arc::clone(&self.held)
++        }
++    }
++
++    impl std::ops::Deref for Hold {
++        type Target = Held;
++
++        fn deref(&self) -> &Held {
++            &self.held
++        }
++    }
++
++    impl Drop for Hold {
++        fn drop(&mut self) {
++            HELD.lock()
++                .unwrap_or_else(PoisonError::into_inner)
++                .retain(|(_, held)| !Arc::ptr_eq(held, &self.held));
++            self.held.go();
++        }
++    }
++
+     /// The next session of `volume` to end waits before it removes its
+-    /// socket.
+-    pub fn before_removal(volume: &str) -> Arc<Held> {
++    /// socket, until the hold answered lets it go on or is dropped.
++    pub fn before_removal(volume: &str) -> Hold {
+         let held = Arc::new(Held::default());
+         HELD.lock()
+             .unwrap_or_else(PoisonError::into_inner)
+             .push((volume.to_owned(), Arc::clone(&held)));
+-        held
++        Hold { held }
+     }
+ 
+     /// Waits, for a session of `volume` held here, until the test lets it
+diff --git a/worker/storage/src/durable.rs b/worker/storage/src/durable.rs
+index 1a79d329..3e12418d 100644
+--- a/worker/storage/src/durable.rs
++++ b/worker/storage/src/durable.rs
+@@ -73,7 +73,7 @@ pub fn wrote(_path: &std::path::Path, _at: u64, _len: u64) {}
+ pub use model::{
+     PowerLoss, copy_syncs, copy_waits, dir_removed, dir_synced, fail_records, fail_syncs, reclaims,
+     record_fails, removed, slow_copies, slow_starts, slow_syncs, start_waits, sync_begins,
+-    sync_fails, sync_waits, synced, watch, wrote,
++    sync_fails, sync_waits, synced, syncs_failed, watch, wrote,
+ };
+ 
+ #[cfg(feature = "testing")]
+@@ -88,6 +88,8 @@ mod model {
+         safe: HashMap<PathBuf, Vec<u8>>,
+         /// Where syncs fail, for now.
+         failing: Vec<PathBuf>,
++        /// Each file a sync failed of, once for each failure, so far.
++        failures: Vec<PathBuf>,
+         /// Where the pages a failed sync lost are reclaimed at once: read
+         /// back from then on as they were last made safe, as the kernel
+         /// hands them back once it has dropped them from its cache.
+@@ -161,6 +163,18 @@ mod model {
+             .push(root.to_path_buf());
+     }
+ 
++    /// How many syncs of files under `under` have failed, as syncs were
++    /// made to fail.
++    pub fn syncs_failed(under: &Path) -> usize {
++        watched().as_ref().map_or(0, |watched| {
++            watched
++                .failures
++                .iter()
++                .filter(|path| path.starts_with(under))
++                .count()
++        })
++    }
++
+     /// Syncs of files under `root` fail from now on, or no more.
+     pub fn fail_syncs(root: &Path, failing: bool) {
+         let mut watched = watched();
+@@ -279,6 +293,7 @@ mod model {
+         if !watched.failing.iter().any(|root| path.starts_with(root)) {
+             return false;
+         }
++        watched.failures.push(path.to_path_buf());
+         let key = (path.to_path_buf(), std::thread::current().id());
+         match watched.pages.get_mut(path) {
+             // The pages the sync was to write out are lost, as the kernel
+diff --git a/worker/storage/src/engine/engine.rs b/worker/storage/src/engine/engine.rs
+index 89b0a28c..27035bd7 100644
+--- a/worker/storage/src/engine/engine.rs
++++ b/worker/storage/src/engine/engine.rs
+@@ -2078,6 +2078,12 @@ impl Engine {
+             .unwrap_or_default()
+     }
+ 
++    /// For a test: whether a stop of this engine has begun.
++    #[cfg(feature = "testing")]
++    pub fn stop_begun(&self) -> bool {
++        self.shared.is_stopped()
++    }
++
+     /// Holds, for a test, the looks at the worker's room that tell live
+     /// layers the pool is short; or lets them go on. Held, every live layer
+     /// may begin what it begins, as one whose look is late: the share a look
+diff --git a/worker/storage/tests/engine.rs b/worker/storage/tests/engine.rs
+index 84345da7..67d1a548 100644
+--- a/worker/storage/tests/engine.rs
++++ b/worker/storage/tests/engine.rs
+@@ -6870,8 +6870,8 @@ fn until_seen(engine: &Engine, tight: bool) {
+     let started = std::time::Instant::now();
+     while engine.is_tight() != tight {
+         assert!(
+-            started.elapsed() < Duration::from_secs(3),
+-            "the watcher's look did not come"
++            started.elapsed() < PATIENCE,
++            "the watcher's look did not come within {PATIENCE:?}"
+         );
+         std::thread::sleep(Duration::from_millis(1));
+     }
+@@ -6931,7 +6931,7 @@ fn with_nothing_to_let_go_of_the_room_keeper_backs_off_and_says_so_once() {
+     assert_eq!(kept.short_said, 1, "it said once that the disk is short");
+     assert_eq!(kept.back_said, 0);
+     watched.set(PLENTY);
+-    until_kept(&engine, Duration::from_secs(3), |kept| kept.back_said == 1);
++    until_kept_for(&engine, "back_said == 1", |kept| kept.back_said == 1);
+     std::thread::sleep(Duration::from_millis(2000));
+     let kept = engine.room_kept();
+     assert_eq!(kept.back_said, 1, "and once that its writes go on");
+@@ -6965,7 +6965,7 @@ fn a_room_keeper_wants_what_the_disk_lacks_when_its_turn_comes() {
+     let place = Place::small();
+     let engine = place.worker("worker-0");
+     let watched = Watched::new(&engine, 0);
+-    until_kept(&engine, Duration::from_secs(3), |kept| kept.turns == 1);
++    until_kept_for(&engine, "turns == 1", |kept| kept.turns == 1);
+     std::thread::sleep(Duration::from_millis(250));
+     watched.set(PLENTY);
+     std::thread::sleep(Duration::from_secs(3));
+@@ -6985,10 +6985,14 @@ fn a_room_keeper_says_the_disk_is_short_only_when_its_writes_wait() {
+     let place = Place::small();
+     let engine = place.worker("worker-0");
+     let watched = Watched::new(&engine, WATCHED_RESERVE + WATCHED_TOTAL / 128);
+-    std::thread::sleep(Duration::from_secs(3));
++    until_kept_for(&engine, "a turn that makes room", |kept| kept.turns >= 1);
++    // A while past it, as long as a wait would take to be said and more.
++    std::thread::sleep(Duration::from_secs(2));
+     let kept = engine.room_kept();
+-    assert!(kept.turns >= 1, "it made room: {kept:?}");
+-    assert_eq!(kept.short_said, 0, "and said nothing of writes waiting");
++    assert_eq!(
++        kept.short_said, 0,
++        "and said nothing of writes waiting: {kept:?}"
++    );
+     drop(watched);
+     let _ = engine.stop();
+ }
+@@ -7183,10 +7187,10 @@ fn writes_waiting_are_said_half_a_second_after_a_turn() {
+     let place = Place::small();
+     let engine = place.worker("worker-0");
+     let watched = Watched::new(&engine, 0);
+-    until_kept(&engine, Duration::from_secs(3), |kept| kept.turns == 1);
++    until_kept_for(&engine, "turns == 1", |kept| kept.turns == 1);
+     std::thread::sleep(Duration::from_millis(250));
+     assert_eq!(engine.room_kept().short_said, 0, "not said yet");
+-    until_kept(&engine, Duration::from_secs(2), |kept| kept.short_said == 1);
++    until_kept_for(&engine, "short_said == 1", |kept| kept.short_said == 1);
+     drop(watched);
+     let _ = engine.stop();
+ }
+@@ -7202,7 +7206,9 @@ fn what_becomes_droppable_is_let_go_of_without_waiting_out_the_back_off() {
+     let engine = place.worker("worker-0");
+     let disk = engine.warm(&VolumeName::from("v")).expect("warm");
+     let watched = Watched::new(&engine, 0);
+-    let before = until_kept(&engine, Duration::from_secs(6), |kept| kept.turns >= 3);
++    // Four turns that freed nothing: the back-off is 8 s from the fourth, so
++    // that a loaded host's writes and push end well inside it.
++    let before = until_kept_for(&engine, "four turns", |kept| kept.turns >= 4);
+     let backing_off = std::time::Instant::now();
+     // Whole-disk writes, few and large: the log fills whole segments soon,
+     // whatever else the host runs, so the push ends well inside the keeper's
+@@ -7214,16 +7220,16 @@ fn what_becomes_droppable_is_let_go_of_without_waiting_out_the_back_off() {
+     settle(&engine);
+     let droppable = std::time::Instant::now();
+     assert!(
+-        backing_off.elapsed() < Duration::from_secs(3),
+-        "the writes and their push took {:?} of a back-off of 4 s: too slow to tell",
++        backing_off.elapsed() < Duration::from_secs(7),
++        "the writes and their push took {:?} of a back-off of 8 s: too slow to tell",
+         backing_off.elapsed()
+     );
+-    until_kept(&engine, Duration::from_secs(10), |kept| {
++    until_kept_for(&engine, "what was kept let go of", |kept| {
+         kept.freed > before.freed
+     });
+     assert!(
+         droppable.elapsed() < Duration::from_secs(1),
+-        "what was pushed was let go of {:?} after its push, into a back-off of 4 s",
++        "what was pushed was let go of {:?} after its push, into a back-off of 8 s",
+         droppable.elapsed()
+     );
+     drop(watched);
+@@ -7505,9 +7511,9 @@ fn a_wait_is_said_half_a_second_in_however_often_turns_let_go_of_something() {
+         let _stops = Stops(writing);
+         thread::sleep(Duration::from_millis(600));
+         let watched = Watched::new(&engine, 0);
+-        let first = until_kept(&engine, Duration::from_secs(3), |kept| kept.turns >= 1);
++        let first = until_kept_for(&engine, "turns >= 1", |kept| kept.turns >= 1);
+         let chance = std::time::Instant::now();
+-        let said = until_kept(&engine, Duration::from_secs(3), |kept| kept.short_said == 1);
++        let said = until_kept_for(&engine, "short_said == 1", |kept| kept.short_said == 1);
+         assert!(
+             chance.elapsed() < Duration::from_millis(1000),
+             "said {:?} after the keeper's first chance: {said:?}",
+@@ -7573,8 +7579,8 @@ fn a_new_wait_after_a_turn_that_let_go_of_something_ends_the_back_off() {
+                 break kept;
+             }
+             assert!(
+-                since.elapsed() < Duration::from_secs(3),
+-                "the room keeper did not get there: {kept:?}"
++                since.elapsed() < PATIENCE,
++                "the first turn: not within {PATIENCE:?}: {kept:?}"
+             );
+             std::thread::sleep(Duration::from_millis(1));
+         };
+@@ -7585,7 +7591,7 @@ fn a_new_wait_after_a_turn_that_let_go_of_something_ends_the_back_off() {
+         watched.set(0);
+         until_seen(&engine, true);
+         let setup = turned.elapsed();
+-        until_kept(&engine, Duration::from_secs(3), |kept| kept.turns == 2);
++        until_kept_for(&engine, "turns == 2", |kept| kept.turns == 2);
+         let next = turned.elapsed();
+         // Anything said droppable from before the first turn on.
+         let moved = engine.droppable_said() != said;
+@@ -7619,7 +7625,7 @@ fn a_copy_made_droppable_by_another_during_a_turn_ends_the_back_off() {
+     let place = Place::small();
+     let engine = place.worker("worker-0");
+     let watched = Watched::new(&engine, 0);
+-    let first = until_kept(&engine, Duration::from_secs(3), |kept| kept.turns == 1);
++    let first = until_kept_for(&engine, "turns == 1", |kept| kept.turns == 1);
+     assert_eq!(first.freed, 0, "nothing here to let go of: {first:?}");
+     // The second turn lets go of nothing too (its back-off a second, then
+     // two); another says, during it, that a copy may be droppable.
+@@ -7630,9 +7636,9 @@ fn a_copy_made_droppable_by_another_during_a_turn_ends_the_back_off() {
+         saying.say_droppable();
+         *at.lock().expect("said") = Some(std::time::Instant::now());
+     });
+-    let second = until_kept(&engine, Duration::from_secs(3), |kept| kept.turns >= 2);
++    let second = until_kept_for(&engine, "turns >= 2", |kept| kept.turns >= 2);
+     assert_eq!(second.freed, 0, "{second:?}");
+-    until_kept(&engine, Duration::from_secs(5), |kept| kept.turns >= 3);
++    until_kept_for(&engine, "turns >= 3", |kept| kept.turns >= 3);
+     let next = said
+         .lock()
+         .expect("said")
+@@ -7654,12 +7660,12 @@ fn a_wait_that_ends_and_begins_again_between_two_looks_is_two_waits() {
+     let place = Place::small();
+     let engine = place.worker("worker-0");
+     let watched = Watched::new(&engine, 0);
+-    until_kept(&engine, Duration::from_secs(3), |kept| kept.short_said == 1);
++    until_kept_for(&engine, "short_said == 1", |kept| kept.short_said == 1);
+     // Two looks at once, while the keeper rests in its back-off.
+     engine.room_seen(PLENTY, WATCHED_RESERVE, WATCHED_TOTAL);
+     engine.room_seen(0, WATCHED_RESERVE, WATCHED_TOTAL);
+-    until_kept(&engine, Duration::from_secs(1), |kept| kept.back_said == 1);
+-    let kept = until_kept(&engine, Duration::from_secs(2), |kept| kept.short_said == 2);
++    until_kept_for(&engine, "back_said == 1", |kept| kept.back_said == 1);
++    let kept = until_kept_for(&engine, "short_said == 2", |kept| kept.short_said == 2);
+     assert_eq!(kept.back_said, 1, "{kept:?}");
+     drop(watched);
+     let _ = engine.stop();
+@@ -8039,8 +8045,8 @@ fn a_push_settles_at_what_was_written_when_it_was_told_whatever_comes_after() {
+             break;
+         }
+         assert!(
+-            since.elapsed() < Duration::from_secs(20),
+-            "a write of the machine's lies past the pool's within 20 s: {now:?}"
++            since.elapsed() < PATIENCE,
++            "a write of the machine's lies past the pool's within {PATIENCE:?}: {now:?}"
+         );
+         gated.let_go();
+         thread::sleep(Duration::from_millis(20));
+@@ -11796,7 +11802,14 @@ fn a_second_stop_at_once_says_no_thread_ended_while_the_first_waits_for_one() {
+         let engine = Arc::clone(&engine);
+         thread::spawn(move || engine.stop_within(Duration::from_millis(500)))
+     };
+-    thread::sleep(Duration::from_millis(100));
++    let since = Instant::now();
++    while !engine.stop_begun() {
++        assert!(
++            since.elapsed() < PATIENCE,
++            "the first stop begins, within {PATIENCE:?}"
++        );
++        thread::sleep(Duration::from_millis(1));
++    }
+     let second = engine.stop_within(Duration::ZERO);
+     assert!(
+         !first.join().expect("the first stop"),
+diff --git a/worker/storage/tests/engine/power_loss.rs b/worker/storage/tests/engine/power_loss.rs
+index 6c86d664..4aedf66c 100644
+--- a/worker/storage/tests/engine/power_loss.rs
++++ b/worker/storage/tests/engine/power_loss.rs
+@@ -5,7 +5,7 @@
+ use super::*;
+ use virtax_storage::durable::{
+     PowerLoss, copy_syncs, fail_records, fail_syncs, reclaims, slow_copies, slow_starts,
+-    slow_syncs, watch,
++    slow_syncs, syncs_failed, watch,
+ };
+ 
+ const SIZE: u64 = 32 * MIB;
+@@ -854,7 +854,7 @@ fn a_part_whose_sync_failed_is_never_spoken_for_by_a_slot() {
+     }
+     let _ = disk.flush();
+     settle(&engine);
+-    thread::sleep(Duration::from_millis(300));
++    until_a_sync_failed(&root);
+     fail_syncs(&root, false);
+     // A checkpoint: its own sync of the same parts answers well.
+     assert!(engine.checkpoint_turn(&volume));
+@@ -1435,7 +1435,7 @@ fn a_copy_whose_sync_fails_after_whole_is_never_recorded_safe() {
+     let (place, copy, engine, model, _) = frozen_with_a_slow_copy(Duration::from_millis(500));
+     fail_syncs(&copy, true);
+     until_whole(&place, "v-0");
+-    thread::sleep(Duration::from_secs(2));
++    until_a_sync_failed(&copy);
+     fail_syncs(&copy, false);
+     slow_copies(&copy, Duration::ZERO);
+     assert!(!copy.join("safe").exists(), "never recorded safe");
+@@ -2266,20 +2266,27 @@ fn a_checkpoint_begun_before_another_syncs_failure_never_speaks_for_its_part() {
+     let slow = Duration::from_secs(4);
+     slow_copies(&copy, slow);
+     fail_syncs(&root, true);
+-    let begun = Instant::now();
++    let (copies, failed) = (copy_syncs(&copy), syncs_failed(&copy));
+     thread::scope(|threads| {
+         // The write-out's sync of the tail begins first, and fails once
+         // its slow sync answers.
+         threads.spawn(|| engine.write_out());
+-        thread::sleep(Duration::from_secs(2));
+-        // The checkpoint's turn begins while it is under way.
++        until("the write-out's sync of the tail begins", || {
++            copy_syncs(&copy) > copies
++        });
++        // The checkpoint's turn begins while it is under way. Its own sync
++        // is slower, so that it answers well after the write-out's fails,
++        // however late a loaded host starts it.
++        slow_copies(&copy, 2 * slow);
+         threads.spawn(|| assert!(engine.checkpoint_turn(&volume)));
+-        // After the write-out's sync has failed (at `slow`), before the
+-        // checkpoint's own first sync answers (at two seconds and `slow`):
+-        // a second each side, as a loaded host may start a thread late.
+-        thread::sleep(
+-            (begun + slow + Duration::from_secs(1)).saturating_duration_since(Instant::now()),
+-        );
++        until("the checkpoint's sync of the tail begins", || {
++            copy_syncs(&copy) > copies + 1
++        });
++        // After the write-out's sync has failed, before the checkpoint's own
++        // answers.
++        until("the write-out's sync fails", || {
++            syncs_failed(&copy) > failed
++        });
+         fail_syncs(&root, false);
+     });
+     slow_copies(&copy, Duration::ZERO);
+@@ -2872,3 +2879,29 @@ fn a_volume_whose_frozen_layer_is_lost_is_let_go_at_its_machines_removal() {
+     assert!(dropped(&place), "the drop asked again is told");
+     let _ = engine.stop();
+ }
++
++/// Waits until a sync of a file under `root` has failed, as syncs there are
++/// made to: one behind the writes comes at the host's pace.
++fn until_a_sync_failed(root: &std::path::Path) {
++    let since = Instant::now();
++    while syncs_failed(root) == 0 {
++        assert!(
++            since.elapsed() < Duration::from_secs(60),
++            "a sync under {} fails, within a minute",
++            root.display()
++        );
++        thread::sleep(Duration::from_millis(5));
++    }
++}
++
++/// Waits until `done` says so, at the host's pace.
++fn until(what: &str, done: impl Fn() -> bool) {
++    let since = Instant::now();
++    while !done() {
++        assert!(
++            since.elapsed() < Duration::from_secs(60),
++            "{what}, within a minute"
++        );
++        thread::sleep(Duration::from_millis(5));
++    }
++}
+diff --git a/worker/storage/tests/engine/short_pool.rs b/worker/storage/tests/engine/short_pool.rs
+index 2f40e451..87da098c 100644
+--- a/worker/storage/tests/engine/short_pool.rs
++++ b/worker/storage/tests/engine/short_pool.rs
+@@ -4517,7 +4517,9 @@ fn a_write_waiting_behind_the_longest_backoff_goes_on_once_its_layer_gives_back(
+     let (next, _) = stats(&source, "v-0").room_asked;
+     let due = std::time::SystemTime::now() + next;
+     source.hold_give_back(false);
+-    let deadline = Instant::now() + Duration::from_secs(3);
++    // Waited for as long as a loaded host takes to trace them: what is
++    // timed is between the two traces, below.
++    let deadline = Instant::now() + Duration::from_secs(60);
+     let name = LayerName::from("v-0");
+     // The trace's own times. What the rule says is the ask: made right
+     // after the give-back, not at the backoff's next step. The write goes on
+@@ -5465,7 +5467,15 @@ fn a_write_waiting_for_room_whose_session_ends_is_not_written_and_others_wait_on
+                 .expect("a write of no session");
+         })
+     };
+-    thread::sleep(Duration::from_millis(300));
++    let mut moving = Moving::traced(&source, "v-0");
++    loop {
++        let now = stats(&source, "v-0");
++        if now.waiters >= 2 {
++            break;
++        }
++        moving.goes_on("the write of no session waits too", &now);
++        thread::sleep(Duration::from_millis(5));
++    }
+     assert!(
+         !ending.is_finished() && !going_on.is_finished(),
+         "both writes wait"
+@@ -5475,8 +5485,8 @@ fn a_write_waiting_for_room_whose_session_ends_is_not_written_and_others_wait_on
+     let since = Instant::now();
+     while !ending.is_finished() {
+         assert!(
+-            since.elapsed() < Duration::from_secs(1),
+-            "the write whose session ended waits no more"
++            since.elapsed() < Duration::from_secs(60),
++            "the write whose session ended waits no more, within a minute"
+         );
+         thread::sleep(Duration::from_millis(5));
+     }
+@@ -5614,7 +5624,9 @@ fn a_write_waiting_for_room_asks_at_once_when_another_layer_gives_room_back() {
+     let (next, _) = stats(&source, "v-0").room_asked;
+     let due = std::time::SystemTime::now() + next;
+     source.hold_give_back(false);
+-    let deadline = Instant::now() + Duration::from_secs(3);
++    // Waited for as long as a loaded host takes to trace them: what is
++    // timed is between the two traces, below.
++    let deadline = Instant::now() + Duration::from_secs(60);
+     let (given_back, asked) = loop {
+         let theirs = source.traced(&LayerName::from("w-0"));
+         let given = theirs
+diff --git a/worker/storage/tests/server.rs b/worker/storage/tests/server.rs
+index d38c56cc..a7bc9267 100644
+--- a/worker/storage/tests/server.rs
++++ b/worker/storage/tests/server.rs
+@@ -21,7 +21,10 @@ use virtax_storage::{
+     any_layer, asked, layer, ordered, segment, talk_answer, talk_request, told,
+ };
+ 
+-const PATIENCE: Duration = Duration::from_secs(10);
++/// How long a test waits for the server to get somewhere it only has to get
++/// to, at whatever pace the host allows: the test's own patience, never a
++/// promise of the server's.
++const PATIENCE: Duration = Duration::from_secs(60);
+ const POOL: u64 = 4 << 30;
+ 
+ struct Record {
+diff --git a/worker/storage/tests/server/attach_again.rs b/worker/storage/tests/server/attach_again.rs
+index 4e7e2cd2..1ec70991 100644
+--- a/worker/storage/tests/server/attach_again.rs
++++ b/worker/storage/tests/server/attach_again.rs
+@@ -486,7 +486,7 @@ async fn a_session_that_ends_after_the_next_attaches_leaves_the_next_ones_socket
+     first.kill().expect("the first vmm is killed");
+     let _ = first.wait();
+     let reached = tokio::task::spawn_blocking({
+-        let held = std::sync::Arc::clone(&held);
++        let held = held.held();
+         move || held.reached(PATIENCE)
+     })
+     .await
+@@ -503,7 +503,7 @@ async fn a_session_that_ends_after_the_next_attaches_leaves_the_next_ones_socket
+         .expect("the next vmm attaches");
+     held.go();
+     let done = tokio::task::spawn_blocking({
+-        let held = std::sync::Arc::clone(&held);
++        let held = held.held();
+         move || held.done(PATIENCE)
+     })
+     .await

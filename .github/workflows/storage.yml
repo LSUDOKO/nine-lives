@@ -1,24 +1,35 @@
-# virtax's own suite of its storage server on virtax with every patch. Four tests are left out: on these
-# runners they fail on untouched virtax 0.1.30 as well (evidence/2027-01-02-storage-suite).
-name: storage suite
+# One storage test, on untouched virtax 0.1.30 and with every patch, in turns on the same runner: as virtax 0.1.30 has it,
+# which waits for fixed times, and as virtax 0.1.31 rewrote it (c28626dd), which waits for what happens.
+name: one test on the same runner
 on:
-  workflow_dispatch:
-  pull_request: { paths: ['patches/**', '.github/workflows/storage.yml'] }
+  push: { branches: [same-runner] }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
 jobs:
-  suite:
+  same:
     runs-on: ubuntu-26.04
-    timeout-minutes: 55
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { runner: [1, 2, 3, 4, 5, 6] }
     steps:
       - uses: actions/checkout@v6
       - run: |
           sudo apt-get update -qq && sudo apt-get install -qqy libelf-dev libssl-dev libclang-dev protobuf-compiler > /dev/null
           tools/build source
-          cd .build/virtax
-          PATH=$PWD/../zig:$PATH CARGO_TARGET_DIR=$PWD/../target CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-            cargo test --release --locked --package virtax-storage -- \
-            --skip a_region_written_over_and_over_keeps_the_log_near_what_its_map_reaches \
-            --skip power_loss::a_freeze_after_a_failed_tail_was_ended_early_is_told_whole_after_a_stop \
-            --skip power_loss::a_whole_copy_an_older_build_left_keeps_what_a_checkpoint_made_safe \
-            --skip short_pool::a_pool_full_of_what_was_written_over_comes_free_by_itself
+          cd .build/virtax; export CARGO_TARGET_DIR=$PWD/../target CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 PATH=$PWD/../zig:$PATH
+          patched=$(git rev-parse HEAD); mkdir -p /tmp/e
+          for tree in untouched patched; do
+            for test in old new; do
+              git checkout -q --force --detach $([ $tree = patched ] && echo $patched || echo ffa62d95155b3dc170f036f0379750c07e4de904)
+              [ $test = old ] || git apply ../../.github/fixtest.diff
+              cp "$(cargo test --release --locked --package virtax-storage --test engine --no-run --message-format=json 2>/dev/null | jq -r 'select(.executable != null and .target.name == "engine").executable')" /tmp/e/$tree-$test
+            done
+          done
+          sha256sum /tmp/e/*; lscpu | grep "Model name"; nproc
+      - run: |
+          cd .build/virtax/worker/storage
+          once() { timeout 200 "/tmp/e/$1" --exact power_loss::a_checkpoint_begun_before_another_syncs_failure_never_speaks_for_its_part > "/tmp/o.$1.$2" 2>&1 && echo "$1 ok" || { echo "$1 FAILED"; grep -m1 -A2 panicked "/tmp/o.$1.$2" | tail -2 | cut -c1-160 >> /tmp/why.$1; }; }
+          export -f once
+          for i in $(seq 80); do for b in untouched-old patched-old untouched-new patched-new; do echo $b $i; done; done | xargs -P 8 -L 1 bash -c 'once "$0" "$1"' > /tmp/runs
+          sort /tmp/runs | uniq -c | tee -a "$GITHUB_STEP_SUMMARY"; for w in /tmp/why.*; do echo "== $w"; sort $w | uniq -c | sort -rn | head -4; done
