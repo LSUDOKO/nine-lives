@@ -315,3 +315,44 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: transactions, path: transactions.json }
+  watchdog:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [off, guarded, freezes, hangs]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: virtax-vmm, path: out }
+      - run: tools/one-server
+      - run: |
+          test -c /dev/kvm
+          bin=out/virtax-vmm
+          if [[ "${{ matrix.scenario }}" == hangs ]]; then bin+=.points; fi
+          chmod +x "$bin"
+          if [[ "${{ matrix.scenario }}" != off ]]; then sudo touch /run/virtax/nine-lives.watch; fi
+          sudo ./ninelives install "$bin"
+          sleep 3
+          . ~/virtax/env
+          case "${{ matrix.scenario }}" in
+            hangs) set -- prove/points --hangs ;;
+            freezes) set -- prove/kills --target freeze --kills 100 ;;
+            *) set -- prove/watch-controls "${{ matrix.scenario }}" ;;
+          esac
+          sudo --preserve-env=VIRTAX_API,VIRTAX_API_KEY,GITHUB_ACTIONS env "PATH=$PATH" python3 "$@"
+      - if: always()
+        run: |
+          sudo find /run/virtax/vmm -type f -name '*.log' -exec grep -h 'virtax-keeper:' {} + > keeper.txt || true
+          tail -10 keeper.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: watchdog-${{ matrix.scenario }}
+          path: |
+            control.json
+            kills.json*
+            points.json*
+            keeper.txt
