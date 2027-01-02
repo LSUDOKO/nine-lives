@@ -46,8 +46,12 @@ jobs:
           chmod +x out/*
           sha256sum out/*
           tools/one-server
+      - run: |
           . ~/virtax/env
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" experiments/pg_chain/nodes
+      - timeout-minutes: 8
+        run: |
+          . ~/virtax/env
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" python3 -m experiments.pg_chain.run
       - if: always()
         run: |

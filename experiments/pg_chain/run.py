@@ -100,7 +100,7 @@ def cut(node):
     wait_for(lambda: not members(node), "source exit", 8)
     subprocess.run(["ip", "netns", "delete", node], check=True)
     require(lost(node), "source still present")
-    return dict(vmm=vms.pop(), processes=names, removed=True)
+    return {"vmm": vms.pop(), "processes": names, "removed": True}
 
 
 def observed(machine):
@@ -112,10 +112,7 @@ def observed(machine):
 
 def provision(r):
     net = made("network", "create", "--name", "chain")
-    disk = made(
-        "disk", "from-image", "docker.io/library/postgres:17-alpine", "--name", "chain"
-    )
-    vx("disk", "wait", disk)
+    disk = Path("/run/pg-chain/disk").read_text().strip()
     peer = made("disk", "copy", disk, "--name", "observer")
     vx("disk", "wait", peer)
 
@@ -198,12 +195,12 @@ def run(r):
             barrier(f"open{n}")
             r["client"] = notes()
             require(observed(machine) == (old, "running"), "wrong active owner")
-            event = dict(old=old, new=new)
+            event = {"old": old, "new": new}
             r["turns"].append(event)
             print("standing by", event, flush=True)
             vx("machine", "move", machine, "--to", new)
 
-            def ready():
+            def ready(old=old, new=new):
                 log = subprocess.check_output(
                     ["journalctl", "-u", f"pg-lab-{old}", "--no-pager", "-o", "cat"],
                     text=True,
@@ -224,7 +221,9 @@ def run(r):
             barrier(f"done{n}")
             event["elapsed_ms"] = round((time.monotonic() - began) * 1000, 2)
             r["client"] = notes()
-            wait_for(lambda: observed(machine) == (new, "running"), "no takeover")
+            wait_for(
+                lambda new=new: observed(machine) == (new, "running"), "no takeover"
+            )
             event["boot"] = guest(machine, "cat /proc/sys/kernel/random/boot_id")
             event["address"] = address(machine)
             event["active"] = sorted(members(new) & holders())
