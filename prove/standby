@@ -1,0 +1,45 @@
+#!/bin/bash
+# Puts the released worker in place under a running machine and takes it away again:
+#   prove/standby      on a server where virtax runs, with out/virtax-vmm and out/virtax-worker
+# The machine's writer, its boot and its receipts have to be the same all the way through.
+# What the worker is for, the loss of another one, is proved by experiments/pg_chain.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. ~/virtax/env
+receipts=$(cat prove/receipts.py)
+running() { sudo sha256sum "/proc/$(systemctl show -P MainPID "$1")/exe" | cut -d' ' -f1; }
+own=$(sha256sum < /usr/local/bin/virtax-worker | cut -d' ' -f1)
+ours=$(sha256sum < out/virtax-worker | cut -d' ' -f1)
+[ "$own" != "$ours" ]
+
+sudo ./ninelives install out/virtax-vmm
+sleep 3
+disk=$(vx disk from-image docker.io/library/python:3.13-alpine --name "stand-$$" --json | jq -er .id)
+vx disk wait "$disk" > /dev/null
+machine=$(vx machine create "$disk" --name "stand-$$" --cpus 1 --memory 256M --label standby=true --wait --json -- \
+    python3 -c "$receipts" write /var/tmp | jq -er .id)
+
+identity='' previous=0
+verify() {
+    local said boot writer count
+    for _ in $(seq 60); do
+        said=$(vx machine exec "$machine" -- python3 -c "$receipts" inspect /var/tmp 2> /dev/null) && break
+        sleep 1
+    done
+    read -r boot writer count <<< "$said"
+    [ -z "$identity" ] || [ "$identity" = "$boot $writer" ]
+    (( count > previous ))
+    identity="$boot $writer" previous=$count
+    echo "$1: boot $boot, writer $writer, receipts 1..$count"
+}
+sleep 2
+verify "virtax's own worker"
+sudo ./ninelives standby out/virtax-worker
+verify "the worker that can stand by"
+for service in virtax-storage virtax-worker; do [ "$(running $service)" = "$ours" ]; done
+sleep 3
+sudo ./ninelives undo
+verify "virtax's own worker again"
+for service in virtax-storage virtax-worker; do [ "$(running $service)" = "$own" ]; done
+vx machine stop "$machine" --force --wait > /dev/null && vx machine remove "$machine" --disks all
+echo "OK: one boot and one writer through both changes"

@@ -1,0 +1,64 @@
+From ec8c3d5652c4ba0d9704d0de4d1ee8066b11d4f9 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 16:37:37 +0530
+Subject: [PATCH 19/20] vmm: the keeper's handlers run on the alternate stack,
+ and the worker's rule names them
+
+---
+ worker/bin/src/onstack.rs      | 19 ++++++++++++++++++-
+ worker/vmm/src/lives/keeper.rs |  2 +-
+ 2 files changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/worker/bin/src/onstack.rs b/worker/bin/src/onstack.rs
+index eae824cf..df7963ef 100644
+--- a/worker/bin/src/onstack.rs
++++ b/worker/bin/src/onstack.rs
+@@ -123,7 +123,7 @@ mod tests {
+     /// The places of the crates the worker links that install a handler,
+     /// why each may, and the very lines it may have: every other is refused.
+     /// onstack.rs, the one way in, is let have any.
+-    const MAY_INSTALL: [(&str, &str, Option<&[&str]>); 4] = [
++    const MAY_INSTALL: [(&str, &str, Option<&[&str]>); 6] = [
+         (
+             "worker/bin/src/onstack.rs",
+             "the one way in, which gives SA_ONSTACK",
+@@ -151,6 +151,23 @@ mod tests {
+             "the vmm's kick, installed only in the vmm's own process",
+             Some(&["libc::sigaction(kick_signal()"]),
+         ),
++        (
++            "worker/vmm/src/lives/keeper.rs",
++            "the signals that end the vmm on purpose, given SA_ONSTACK, only in the vmm's own process",
++            Some(&[
++                "libc::sigaction(signal, std::ptr::null(), &raw mut before)",
++                "libc::sigaction(signal, &raw const action, null_mut())",
++            ]),
++        ),
++        (
++            "worker/vmm/src/lives/crash.rs",
++            "what a crash of the vmm raises, given SA_ONSTACK, only in the vmm's own process",
++            Some(&[
++                "libc::sigaction(signal, std::ptr::null(), &raw mut action)",
++                "libc::sigaction(signal, &raw const action, std::ptr::null_mut()) < 0",
++                "libc::sigaction(signal, &raw const action, std::ptr::null_mut());",
++            ]),
++        ),
+     ];
+ 
+     /// Whether `line` installs a signal's handler, or names a way to:
+diff --git a/worker/vmm/src/lives/keeper.rs b/worker/vmm/src/lives/keeper.rs
+index 87e6ff58..c360c58c 100644
+--- a/worker/vmm/src/lives/keeper.rs
++++ b/worker/vmm/src/lives/keeper.rs
+@@ -163,7 +163,7 @@ fn ended_on_purpose() -> io::Result<()> {
+             }
+             BEFORE[signal as usize].store(before.sa_sigaction as u64, Ordering::Relaxed);
+             let mut action = before;
+-            action.sa_flags |= libc::SA_SIGINFO | libc::SA_RESTART;
++            action.sa_flags |= libc::SA_SIGINFO | libc::SA_RESTART | libc::SA_ONSTACK;
+             action.sa_sigaction = told as *const () as usize;
+             if libc::sigaction(signal, &raw const action, null_mut()) < 0 {
+                 return Err(io::Error::last_os_error());
+-- 
+2.56.1
+

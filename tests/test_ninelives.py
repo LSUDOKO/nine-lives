@@ -202,14 +202,75 @@ esac
         """This server is installed with a release of virtax, whose installer puts its own monitor in place."""
         folder = tool.RUN
         tool.MONITOR, tool.OWN, tool.RECORD = folder / "virtax-vmm", folder / "virtax-vmm.virtax", folder / "record"
+        tool.WORKER = folder / "virtax-worker"
         tool.MONITOR.write_text(f"virtax {release}")
-        tool.RECORD.write_text(f"{release}\n{tool.digest(tool.MONITOR)} {tool.MONITOR}\n")
+        tool.WORKER.write_text(f"worker {release}")
+        tool.RECORD.write_text(f"{release}\n{tool.digest(tool.MONITOR)} {tool.MONITOR}\n{tool.digest(tool.WORKER)} {tool.WORKER}\n")
 
     def build(self, release):
         path = tool.RUN / f"build-{release}"
         path.write_text(f"#!/bin/sh\necho '--orders'\necho 'Nine Lives, for virtax {release}.'\n")
         path.chmod(0o755)
         return path
+
+    def worker(self, release):
+        path = tool.RUN / f"worker-{release}"
+        path.write_text(f"#!/bin/sh\necho '--vmms'\necho 'Nine Lives, for virtax {release}.'\n")
+        path.chmod(0o755)
+        return path
+
+    def test_the_guard_asks_again_at_once_after_a_loss_and_later_and_later_after_a_refusal(self):
+        class Enough(Exception):
+            pass
+        clock, asked, cluster = [0], [], {"on": "a", "moving": None}
+        members = [dict(kind="ingress", name="i"), dict(kind="worker", name="off", placement="excluded"),
+                   *(dict(kind="worker", name=name, placement="included", health="alive") for name in ("a", "b", "c", "stock"))]
+
+        def vx(noun, what, *words):
+            if (noun, what) == ("node", "list"):
+                return json.dumps({"members": members})
+            if what == "list":
+                both = [dict(id="mch_1", phase="running", **cluster), dict(id="mch_2", phase="stopped", on="a")]
+                return json.dumps({"machines": both})
+            to = words[words.index("--to") + 1] if "--to" in words else None
+            asked.append((clock[0], words[0], cluster["on"], to))
+            return json.dumps({"moving": to or "stock"})
+
+        def sleep(seconds):
+            clock[0] += seconds
+            if clock[0] == 2:  # It is stood by for, and then its server is lost.
+                cluster.update(moving="b")
+            if clock[0] == 20:
+                cluster.update(on="b", moving=None)
+            if clock[0] == 22:
+                raise Enough
+        with patch.object(tool, "vx", vx), patch.object(tool.time, "sleep", sleep), \
+                patch.object(tool.time, "monotonic", lambda: clock[0]), patch("builtins.print"):
+            with self.assertRaises(Enough):
+                tool.guard()
+        # virtax chooses. Where its choice did not stand by another is asked, and after a loss neither that one nor the lost one.
+        self.assertEqual(asked, [(0, "mch_1", "a", None), (1, "mch_1", "a", "b"), (20, "mch_1", "b", "c"), (21, "mch_1", "b", None)])
+
+    def test_a_worker_that_stands_by_is_put_in_place_and_undone_with_the_monitor(self):
+        self.server("0.1.30")
+        with patch.object(tool, "restart") as restart, patch.object(tool, "let_go"), patch("builtins.print"):
+            tool.install(self.build("0.1.30"))
+            tool.main(["standby", str(self.worker("0.1.30"))])
+            self.assertIn("Nine Lives", tool.WORKER.read_text())
+            tool.undo()
+            self.assertEqual(restart.call_count, 2)
+        self.assertEqual(tool.WORKER.read_text(), "worker 0.1.30")
+        self.assertEqual(tool.MONITOR.read_text(), "virtax 0.1.30")
+        self.assertFalse(tool.own_worker().exists() or tool.OWN.exists())
+
+    def test_a_worker_for_another_release_or_a_monitor_is_not_taken_for_one(self):
+        self.server("0.1.30")
+        with patch.object(tool, "restart") as restart:
+            for file, why in ((self.worker("0.1.23"), "0.1.23.*0.1.30"), (self.build("0.1.30"), "not a virtax-worker")):
+                with self.assertRaisesRegex(tool.Refused, why):
+                    tool.standby(file)
+            restart.assert_not_called()
+        self.assertEqual(tool.WORKER.read_text(), "worker 0.1.30")
 
     def test_undo_puts_back_the_monitor_of_the_release_that_runs(self):
         self.server("0.1.23")

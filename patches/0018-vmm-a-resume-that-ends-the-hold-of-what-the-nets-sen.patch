@@ -1,0 +1,90 @@
+From f93d7720a8333baa6fa7d4184c1bd03c213d2874 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 16:29:18 +0530
+Subject: [PATCH 18/20] vmm: a resume that ends the hold of what the nets send
+ starts the nets again
+
+---
+ worker/vmm/src/orders.rs        |  4 +++-
+ worker/vmm/src/vm/mod.rs        | 11 +++++++++++
+ worker/vmm/src/vm/pci.rs        |  7 +++++++
+ worker/vmm/src/vm/virtio/net.rs |  4 ++--
+ 4 files changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
+index 590c2bc4..13d81ec1 100644
+--- a/worker/vmm/src/orders.rs
++++ b/worker/vmm/src/orders.rs
+@@ -1804,7 +1804,9 @@ impl vmm_server::Vmm for Orders {
+                 return Err(wrong_phase(held.phase));
+             };
+             held.given_out = false;
+-            crate::vm::virtio::net::hold_output(holds_output);
++            vm.hold_output(holds_output).map_err(|error| {
++                Status::internal(format!("the machine's nets cannot be stopped: {error:#}"))
++            })?;
+             if let Err(lost) = vm.resume() {
+                 shared.publish(&holding);
+                 return Err(blocks_lost(&lost));
+diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
+index afec0896..65121023 100644
+--- a/worker/vmm/src/vm/mod.rs
++++ b/worker/vmm/src/vm/mod.rs
+@@ -2106,6 +2106,17 @@ impl Vm {
+         self.processors.throttle(share);
+     }
+ 
++    /// Whether what the machine, paused, sends from its resume on is held. A
++    /// pause alone stops no net, and one learns of this as it starts: where it
++    /// changes, the nets are stopped here, and start again at the resume.
++    pub fn hold_output(&self, holds: bool) -> anyhow::Result<()> {
++        if holds != virtio::net::holds_output() {
++            lock(&self.root).quiesce_nets()?;
++            virtio::net::hold_output(holds);
++        }
++        Ok(())
++    }
++
+     /// Lets a paused machine's processors run again, once each block whose
+     /// link went down meanwhile is joined again; the names of those that
+     /// cannot be had back, and the machine stays paused.
+diff --git a/worker/vmm/src/vm/pci.rs b/worker/vmm/src/vm/pci.rs
+index 8df1b014..3b79ec7d 100644
+--- a/worker/vmm/src/vm/pci.rs
++++ b/worker/vmm/src/vm/pci.rs
+@@ -580,6 +580,13 @@ impl Root {
+         self.functions().try_for_each(|function| function.quiesce())
+     }
+ 
++    /// Stops the nets, which start again at the thaw.
++    pub fn quiesce_nets(&mut self) -> anyhow::Result<()> {
++        self.functions()
++            .filter(|function| function.label().kind == saved::Kind::Net)
++            .try_for_each(|function| function.quiesce())
++    }
++
+     pub fn thaw(&mut self) {
+         self.functions().for_each(|function| function.thaw());
+     }
+diff --git a/worker/vmm/src/vm/virtio/net.rs b/worker/vmm/src/vm/virtio/net.rs
+index d9ee2b16..bfa088be 100644
+--- a/worker/vmm/src/vm/virtio/net.rs
++++ b/worker/vmm/src/vm/virtio/net.rs
+@@ -91,12 +91,12 @@ pub fn mac(address: Ipv4Addr) -> Mac {
+ /// process runs one machine.
+ static HOLDS_OUTPUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ 
+-/// Takes effect at each net's next start, as at a resume.
++/// Takes effect at each net's next start: see [`crate::vm::Vm::hold_output`].
+ pub fn hold_output(holds: bool) {
+     HOLDS_OUTPUT.store(holds, std::sync::atomic::Ordering::Release);
+ }
+ 
+-fn holds_output() -> bool {
++pub fn holds_output() -> bool {
+     HOLDS_OUTPUT.load(std::sync::atomic::Ordering::Acquire)
+ }
+ 
+-- 
+2.56.1
+

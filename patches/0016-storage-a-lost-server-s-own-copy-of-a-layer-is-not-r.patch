@@ -1,0 +1,535 @@
+From d8653106d3bf849f507f49339adb1f242ebb500c Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 15:51:06 +0530
+Subject: [PATCH 16/20] storage: a lost server's own copy of a layer is not
+ read once another worker closed it
+
+---
+ worker/bin/src/link.rs                      |   7 +-
+ worker/bin/src/memory.rs                    |   2 +-
+ worker/bin/src/work/redirect.rs             |  24 +++-
+ worker/bin/src/work/stand_by.rs             |   3 +-
+ worker/bin/src/work/switch.rs               |   5 +
+ worker/bin/src/work/tests.rs                |  16 +++
+ worker/bin/src/work/tests/coming.rs         |   1 +
+ worker/bin/src/work/tests/giving_up.rs      |   1 +
+ worker/bin/src/work/tests/last/transport.rs |   4 +
+ worker/bin/src/work/tests/let_go.rs         |   2 +
+ worker/storage/src/engine/engine.rs         |  10 ++
+ worker/storage/src/engine/layer.rs          |  23 +++-
+ worker/storage/src/orders.rs                |   9 +-
+ worker/storage/tests/engine/power_loss.rs   |   6 +-
+ worker/storage/tests/engine/stood_by.rs     | 133 ++++++++++++++++++++
+ 15 files changed, 236 insertions(+), 10 deletions(-)
+
+diff --git a/worker/bin/src/link.rs b/worker/bin/src/link.rs
+index 2621d401..f45b9df0 100644
+--- a/worker/bin/src/link.rs
++++ b/worker/bin/src/link.rs
+@@ -1482,6 +1482,11 @@ impl Link {
+             Order::Keep { point, state, seen } => {
+                 tracing::info!(%point, bytes = state.0.len(), assets = ?seen.as_ref().map(|seen| &seen.assets), "ordering the storage server to keep a point's state");
+             }
++            // Many a second, for a machine another worker stands by with.
++            Order::Mark { .. }
++            | Order::Follow {
++                through: Some(_), ..
++            } => tracing::debug!(?order, "ordering the storage server"),
+             order => tracing::info!(?order, "ordering the storage server"),
+         }
+         let trace = match &order {
+@@ -2868,7 +2873,7 @@ pub async fn answer<C: Cluster>(cluster: &C, asked: wire::Asked) -> wire::Answer
+                         let layer = AnyLayer::Disk(LayerName::from(layer.layer.as_str()));
+                         with_own_grants(cluster, &mut segments, &layer);
+                     }
+-                    tracing::info!(question, volume = %name, layers = volume.chain.len(), segments = segments.len(), "answered a volume");
++                    tracing::debug!(question, volume = %name, layers = volume.chain.len(), segments = segments.len(), "answered a volume");
+                     To::Volume(wire::VolumeAnswer {
+                         volume: Some(volume),
+                         segments,
+diff --git a/worker/bin/src/memory.rs b/worker/bin/src/memory.rs
+index 98b30ed8..c985bd87 100644
+--- a/worker/bin/src/memory.rs
++++ b/worker/bin/src/memory.rs
+@@ -1034,7 +1034,7 @@ impl Memory for Module {
+         let runs = control()?
+             .written(&region_name(region)?, Bytes(size))?
+             .map_err(|_| anyhow::anyhow!("no such region {region}"))?;
+-        tracing::info!(
++        tracing::debug!(
+             %region,
+             runs = runs.len(),
+             bytes = runs.iter().map(|run| run.size.0).sum::<u64>(),
+diff --git a/worker/bin/src/work/redirect.rs b/worker/bin/src/work/redirect.rs
+index 493e8996..d96c96ab 100644
+--- a/worker/bin/src/work/redirect.rs
++++ b/worker/bin/src/work/redirect.rs
+@@ -15,6 +15,9 @@ use crate::state::Machine;
+ /// How long the worker a machine moves to may take to take its packets.
+ const REDIRECTING: Duration = Duration::from_secs(2);
+ 
++/// Said of no carry of its own: many a second.
++const WITH_A_ROUND: &str = "with a round";
++
+ /// How long the worker a machine moves to may take to carry its connections
+ /// while the machine still runs.
+ const CARRYING: Duration = Duration::from_secs(5);
+@@ -168,6 +171,22 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+         self.carry_to(id, wanted, to, "ahead of its hold").await
+     }
+ 
++    /// Carries what this worker keeps of the connections of `id`, held still
++    /// here for a round, to `to`, which stands by with it: one the machine has
++    /// answered on by the round's end is known there.
++    pub(super) async fn carry_with_a_round(&self, id: &MachineId, wanted: &Machine, to: &NodeName) {
++        let carried = self.carry_to(id, wanted, to, WITH_A_ROUND);
++        match tokio::time::timeout(Duration::from_millis(500), carried).await {
++            Ok(Ok(_)) => {}
++            Ok(Err(error)) => {
++                tracing::warn!(%id, %to, "the connections of a machine are not carried with a round: {error:#}");
++            }
++            Err(_) => {
++                tracing::warn!(%id, %to, "the connections of a machine are not carried with a round in time");
++            }
++        }
++    }
++
+     /// Carries once more, after `id` runs on `to`, what this worker keeps of
+     /// its connections: those it made after they were carried ahead reach
+     /// `to` a moment late instead of never.
+@@ -224,6 +243,9 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+         })?;
+         match answered {
+             Ok(answer) => {
++                if when == WITH_A_ROUND {
++                    return Ok(Some(flows));
++                }
+                 tracing::info!(%id, %to, flows, read_us = read.as_micros(), took_us = started.elapsed().as_micros(), carried_us = answer.into_inner().carried_us, when, "the machine's connections are carried to the worker it moves to");
+                 Ok(Some(flows))
+             }
+@@ -262,7 +284,7 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+             .context("its connections are not carried here")?;
+         self.carried(&id, carried);
+         let took = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+-        tracing::info!(%id, from = %request.from, flows = connections.public.len() + connections.outside.len(), took_us = took, "the connections of a machine moving here are carried");
++        tracing::debug!(%id, from = %request.from, flows = connections.public.len() + connections.outside.len(), took_us = took, "the connections of a machine moving here are carried");
+         Ok(took)
+     }
+ 
+diff --git a/worker/bin/src/work/stand_by.rs b/worker/bin/src/work/stand_by.rs
+index f0ccf14d..218f023f 100644
+--- a/worker/bin/src/work/stand_by.rs
++++ b/worker/bin/src/work/stand_by.rs
+@@ -305,7 +305,8 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+                 within,
+                 send_round(peer, reader.share(), &round, first, marks),
+             );
+-            match sent.await {
++            let (sent, ()) = tokio::join!(sent, self.shared.carry_with_a_round(id, wanted, to));
++            match sent {
+                 Ok(Ok(bytes)) => break bytes,
+                 // Tried again while there is time, over the same pages: `to`
+                 // lays a round it has already as if it had not.
+diff --git a/worker/bin/src/work/switch.rs b/worker/bin/src/work/switch.rs
+index a0422aee..4cd6bcf7 100644
+--- a/worker/bin/src/work/switch.rs
++++ b/worker/bin/src/work/switch.rs
+@@ -729,6 +729,11 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+                     crate::waiting::over(id, crate::waiting::Source::Moved);
+                     return Settled::Gone;
+                 }
++                // Refused, as the one it is on alone may say that it stays.
++                (Err(_), Some(Placement::On { on, .. })) if on.as_ref() == Some(to) => {
++                    crate::waiting::over(id, crate::waiting::Source::Moved);
++                    return Settled::There;
++                }
+                 (Ok(()), Some(Placement::On { on, .. })) => {
+                     crate::waiting::over(id, crate::waiting::Source::Moved);
+                     return match on.as_ref() == Some(to) {
+diff --git a/worker/bin/src/work/tests.rs b/worker/bin/src/work/tests.rs
+index 46a6cbca..bd2d6899 100644
+--- a/worker/bin/src/work/tests.rs
++++ b/worker/bin/src/work/tests.rs
+@@ -2834,6 +2834,22 @@ impl FakeStorage {
+                     ready: true,
+                 }))]
+             }
++            O::Mark(mark) => {
++                let live = self
++                    .lives
++                    .lock()
++                    .unwrap()
++                    .get(&mark.volume)
++                    .cloned()
++                    .unwrap_or_default();
++                vec![told(wire::told::Told::Marked(wire::TellMarked {
++                    volume: mark.volume,
++                    round: mark.round,
++                    live,
++                    end: 0,
++                    sequence: 0,
++                }))]
++            }
+             O::FollowTo(follow) => {
+                 let mut here = self.here.lock().unwrap();
+                 here.disks.push(("follow to", follow.volume.clone()));
+diff --git a/worker/bin/src/work/tests/coming.rs b/worker/bin/src/work/tests/coming.rs
+index d151bd67..959b653e 100644
+--- a/worker/bin/src/work/tests/coming.rs
++++ b/worker/bin/src/work/tests/coming.rs
+@@ -147,6 +147,7 @@ async fn no_unfollow_comes_between_a_coming_disks_follow_and_its_take_over() {
+                 end: 4096,
+                 sequence: 1,
+                 newest: None,
++                lost: false,
+             });
+         }
+         idle.shared
+diff --git a/worker/bin/src/work/tests/giving_up.rs b/worker/bin/src/work/tests/giving_up.rs
+index 3cf26665..9dbbbab7 100644
+--- a/worker/bin/src/work/tests/giving_up.rs
++++ b/worker/bin/src/work/tests/giving_up.rs
+@@ -330,6 +330,7 @@ async fn giving_up_a_machine_returns_once_its_layers_are_given_up() {
+             left: Vec::new(),
+             served: Default::default(),
+             let_go: Vec::new(),
++            stood_by: false,
+         },
+     );
+     memory.0.lock().unwrap().gives_up_takes = Some(Duration::from_millis(300));
+diff --git a/worker/bin/src/work/tests/last/transport.rs b/worker/bin/src/work/tests/last/transport.rs
+index d79b85b9..c86e7ada 100644
+--- a/worker/bin/src/work/tests/last/transport.rs
++++ b/worker/bin/src/work/tests/last/transport.rs
+@@ -76,10 +76,12 @@ async fn how_fast_a_moves_last_and_rounds_travel_scattered_against_in_one_piece(
+     let packed = straight::Takes {
+         runs: true,
+         parts: false,
++        stands: false,
+     };
+     let parted = straight::Takes {
+         runs: true,
+         parts: true,
++        stands: false,
+     };
+     for (shape, runs, takes, peers) in [
+         ("scattered, one run a chunk", scattered(), one, &shared),
+@@ -607,6 +609,7 @@ async fn a_last_whose_reads_wait_leaves_the_runtime_s_threads_to_other_work() {
+         straight::Takes {
+             runs: true,
+             parts: true,
++            stands: false,
+         },
+         "",
+         0,
+@@ -672,6 +675,7 @@ async fn a_last_cut_short_by_its_deadline_reads_nothing_more_once_it_answers() {
+         straight::Takes {
+             runs: true,
+             parts: true,
++            stands: false,
+         },
+         "",
+         0,
+diff --git a/worker/bin/src/work/tests/let_go.rs b/worker/bin/src/work/tests/let_go.rs
+index 6a4a2730..d966e1f8 100644
+--- a/worker/bin/src/work/tests/let_go.rs
++++ b/worker/bin/src/work/tests/let_go.rs
+@@ -462,6 +462,7 @@ async fn layers_kept_for_a_machine_placed_here_go_with_its_own_region_when_it_ha
+             left: Vec::new(),
+             served: Default::default(),
+             let_go: Vec::new(),
++            stood_by: false,
+         },
+     );
+     alone.worker.shared.sweep_left_over();
+@@ -608,6 +609,7 @@ async fn a_machine_kept_for_that_runs_here_and_stops_leaves_nothing_held() {
+             left: Vec::new(),
+             served: Default::default(),
+             let_go: Vec::new(),
++            stood_by: false,
+         },
+     );
+     alone.worker.shared.sweep_left_over();
+diff --git a/worker/storage/src/engine/engine.rs b/worker/storage/src/engine/engine.rs
+index 9e44da6b..3f91b019 100644
+--- a/worker/storage/src/engine/engine.rs
++++ b/worker/storage/src/engine/engine.rs
+@@ -1470,6 +1470,13 @@ impl Engine {
+             if state.local_from == u64::MAX || safe {
+                 return Ok(());
+             }
++            // Closed by the worker that stood by, as this one was lost: no
++            // checkpoint in the pool says what this copy has.
++            if super::layer::recorded_stood_by(&dir, name.as_str()).map_err(Unfit::Unread)? {
++                return Err(Unfit::Copy(
++                    "another worker stood by for it and closed it".to_owned(),
++                ));
++            }
+             // A copy of this build that was never recorded safe (a power
+             // loss before, or a sync that failed) is not read at all.
+             if super::layer::recorded_frozen_at(&dir, name.as_str())
+@@ -4711,6 +4718,9 @@ impl Engine {
+     /// stopped, for this to be where its memory says its disk is.
+     pub fn marked(&self, volume: &VolumeName) -> Result<Tail, EngineError> {
+         let live = self.live_layer_of(volume)?;
++        if !live.is_stood_by() {
++            super::layer::record_stood_by(&live)?;
++        }
+         let (end, seq) = live.marked();
+         Ok(Tail {
+             live: live.name.clone(),
+diff --git a/worker/storage/src/engine/layer.rs b/worker/storage/src/engine/layer.rs
+index b6f08a2a..fea675d7 100644
+--- a/worker/storage/src/engine/layer.rs
++++ b/worker/storage/src/engine/layer.rs
+@@ -5914,6 +5914,12 @@ pub const SAFE: &str = "safe";
+ /// ends, written and made safe before the freeze is told.
+ pub const FROZEN: &str = "frozen";
+ 
++/// The record a worker makes in a live layer's dir before another first
++/// stands by to take the layer over. Should this worker be lost, the other
++/// one's checkpoints speak for the pool, and never for this copy, which its
++/// own disk may have only in part.
++pub const STOOD_BY: &str = "stood-by";
++
+ pub use super::store::FOLLOWS;
+ 
+ /// How long a new live layer's push waits for its link to be made safe by
+@@ -6649,7 +6655,17 @@ pub fn not_frozen(layer: &Layer, refused: u64) {
+ /// did.
+ /// A failure to read the record but its absence is said.
+ pub fn recorded_frozen_at(dir: &Path, name: &str) -> Result<Option<u64>, EngineError> {
+-    let path = dir.join(FROZEN);
++    recorded(dir, FROZEN, name)
++}
++
++/// Whether another worker stood by to take layer `name`, whose dir here is
++/// `dir`, over from this one.
++pub fn recorded_stood_by(dir: &Path, name: &str) -> Result<bool, EngineError> {
++    Ok(recorded(dir, STOOD_BY, name)?.is_some())
++}
++
++fn recorded(dir: &Path, file: &str, name: &str) -> Result<Option<u64>, EngineError> {
++    let path = dir.join(file);
+     let record = super::store::read_unless_gone(&path).map_err(|source| EngineError::Io {
+         what: format!("reading {}", path.display()),
+         source,
+@@ -6660,6 +6676,11 @@ pub fn recorded_frozen_at(dir: &Path, name: &str) -> Result<Option<u64>, EngineE
+         .map(|marker| marker.through))
+ }
+ 
++/// Records that another worker is about to stand by for `layer`.
++pub(super) fn record_stood_by(layer: &Layer) -> Result<(), EngineError> {
++    record_safely(layer, STOOD_BY, layer.pushed_and_end().1)
++}
++
+ fn record_safely(layer: &Layer, file: &str, end: u64) -> Result<(), EngineError> {
+     record_in(layer.store.dir(), file, layer.tag, end).map_err(|source| EngineError::Io {
+         what: format!("recording {file} for layer {}", layer.name),
+diff --git a/worker/storage/src/orders.rs b/worker/storage/src/orders.rs
+index 1cc4611c..0f253c1d 100644
+--- a/worker/storage/src/orders.rs
++++ b/worker/storage/src/orders.rs
+@@ -430,7 +430,12 @@ impl Orders {
+         order: Order,
+         trace: Option<virtax_program::TraceContext>,
+     ) {
+-        tracing::info!(?order, "ordered");
++        match &order {
++            // Many a second, for a machine another worker stands by with.
++            Order::Mark { .. }
++            | Order::FollowTo { .. } => tracing::debug!(?order, "ordered"),
++            order => tracing::info!(?order, "ordered"),
++        }
+         let jobs = match order {
+             Order::Pin(layers) => {
+                 self.engine.pin(&layers);
+@@ -773,7 +778,7 @@ impl Orders {
+                 if let Some(through) = through
+                     && !held.is_empty()
+                 {
+-                    tracing::info!(
++                    tracing::debug!(
+                         %volume,
+                         through,
+                         at = followed.at,
+diff --git a/worker/storage/tests/engine/power_loss.rs b/worker/storage/tests/engine/power_loss.rs
+index c41cd1b1..6c86d664 100644
+--- a/worker/storage/tests/engine/power_loss.rs
++++ b/worker/storage/tests/engine/power_loss.rs
+@@ -12,7 +12,7 @@ const SIZE: u64 = 32 * MIB;
+ 
+ /// The worker's own disk in `place`, watched for what is made safe on it
+ /// from now on: before the worker first starts.
+-fn watched(place: &Place, node: &str) -> std::path::PathBuf {
++pub(super) fn watched(place: &Place, node: &str) -> std::path::PathBuf {
+     let root = place.dir.path().join(node);
+     std::fs::create_dir_all(&root).expect("the worker's disk");
+     watch(&root);
+@@ -21,7 +21,7 @@ fn watched(place: &Place, node: &str) -> std::path::PathBuf {
+ 
+ /// The power of the worker with `engine`, whose disk is `root`, goes now;
+ /// its program ends with it, and it comes back with what was made safe.
+-fn power_lost(root: &std::path::Path, engine: Arc<Engine>, power: &Powered) -> usize {
++pub(super) fn power_lost(root: &std::path::Path, engine: Arc<Engine>, power: &Powered) -> usize {
+     let loss = power.cut(root);
+     let _ = engine.stop();
+     drop(engine);
+@@ -72,7 +72,7 @@ fn differing(model: &Model, disk: &Disk) -> usize {
+         .count()
+ }
+ 
+-fn until_whole(place: &Place, layer: &str) {
++pub(super) fn until_whole(place: &Place, layer: &str) {
+     let since = Instant::now();
+     while !place.record.whole(&AnyLayer::Disk(LayerName::from(layer))) {
+         assert!(
+diff --git a/worker/storage/tests/engine/stood_by.rs b/worker/storage/tests/engine/stood_by.rs
+index 52553ca7..146b1cf0 100644
+--- a/worker/storage/tests/engine/stood_by.rs
++++ b/worker/storage/tests/engine/stood_by.rs
+@@ -1,4 +1,5 @@
+ use super::follow::{pushed, switched};
++use super::power_loss::{power_lost, until_whole, watched};
+ use super::*;
+ 
+ const SIZE: u64 = 32 * MIB;
+@@ -91,3 +92,135 @@ fn a_lost_workers_disk_is_taken_over_at_the_last_mark_and_never_past_it() {
+         model_there.check(&third.warm(&volume).expect("warm on a third worker"));
+     }
+ }
++
++/// A disk goes from one lost worker to the next, written over many times
++/// between the losses, so that the log's segments are given back and taken
++/// again: what was written in a round, and after each loss, is all there,
++/// read by the worker that has it and by one that never did.
++#[test]
++fn a_disk_lost_again_and_again_keeps_what_every_round_and_every_owner_wrote() {
++    let place = Place::small();
++    let volume = VolumeName::from("v");
++    place
++        .record
++        .put("v", SIZE, &[], Some("v-0"), Some("worker-0"));
++    let mut model = Model::new(SIZE);
++    let mut source = place.worker("worker-0");
++    let mut disk = source.warm(&volume).expect("warm");
++    let mut chain: Vec<String> = Vec::new();
++    for turn in 1..6u64 {
++        overwrite(&mut model, &disk, 12, 4 * MIB);
++        let (from, to) = (format!("worker-{}", (turn - 1) % 2), format!("worker-{}", turn % 2));
++        let destination = place.worker(&to);
++        destination.follow(&volume, None).expect("a follow");
++        let mut last = None;
++        for round in 0..12 {
++            scribble(&mut model, &disk, turn * 1000 + round, 30);
++            overwrite(&mut model, &disk, 2, 4 * MIB);
++            let tail = source.marked(&volume).expect("a mark");
++            assert!(
++                source
++                    .marked_in_pool(&volume, &tail, Duration::from_secs(30))
++                    .expect("live"),
++                "the round's log reached the pool"
++            );
++            destination
++                .follow(&volume, Some(tail.end))
++                .expect("a follow on");
++            source.stood_by_to(&volume, Some(tail.end)).expect("live");
++            last = Some(tail);
++        }
++        let old = format!("v-{}", turn - 1);
++        let new = format!("v-{turn}");
++        let at_mark = model.bytes.clone();
++        scribble(&mut model, &disk, turn * 3000, 60);
++        let _ = source.stop();
++        model.bytes = at_mark;
++        switched(&place, &old, &from, &to);
++        disk = destination
++            .take_over_lost(&volume, &last.expect("a round"))
++            .expect("a take over from a worker that is lost");
++        destination
++            .freeze(&volume, LayerName::from(new.as_str()))
++            .expect("the lost worker's layer is closed");
++        chain.push(old);
++        let names: Vec<&str> = chain.iter().map(String::as_str).collect();
++        place.record.put("v", SIZE, &names, Some(&new), Some(&to));
++        model.check(&disk);
++        scribble(&mut model, &disk, turn * 4000, 60);
++        overwrite(&mut model, &disk, 12, 4 * MIB);
++        model.check(&disk);
++        source = destination;
++    }
++    settle(&source);
++    model.check(&disk);
++    drop(disk);
++    let _ = source.stop();
++    let names: Vec<&str> = chain.iter().map(String::as_str).collect();
++    place
++        .record
++        .put("v", SIZE, &names, Some("v-5"), Some("worker-2"));
++    let third = place.worker("worker-2");
++    model.check(&third.warm(&volume).expect("warm on a worker that never had it"));
++}
++
++/// The server itself is lost: its copy of the layer comes back with only what
++/// was made safe on its own disk, while the worker that stood by has closed
++/// the layer with all of it in the pool. When the first worker follows the
++/// volume again, and has it again, it reads the layer as the pool has it, and
++/// never from that copy.
++#[test]
++fn a_lost_servers_own_copy_of_the_layer_is_not_read_when_it_comes_back() {
++    let place = Place::small();
++    let volume = VolumeName::from("v");
++    place
++        .record
++        .put("v", SIZE, &[], Some("v-0"), Some("worker-0"));
++    let mut model = Model::new(SIZE);
++    let root = watched(&place, "worker-0");
++    let power = Powered::new(place.base());
++    let source = place.worker_on("worker-0", Arc::clone(&power) as Arc<dyn PoolIo>);
++    let disk = source.warm(&volume).expect("warm");
++    let destination = place.worker("worker-1");
++    destination.follow(&volume, None).expect("a follow");
++    let mut last = None;
++    for round in 0..3 {
++        // Too little for a checkpoint of the first worker's own, which would
++        // make its copy safe.
++        scribble(&mut model, &disk, 100 + round, 3);
++        let tail = source.marked(&volume).expect("a mark");
++        assert!(
++            source
++                .marked_in_pool(&volume, &tail, Duration::from_secs(30))
++                .expect("live")
++        );
++        destination
++            .follow(&volume, Some(tail.end))
++            .expect("a follow on");
++        source.stood_by_to(&volume, Some(tail.end)).expect("live");
++        last = Some(tail);
++    }
++    drop(disk);
++    assert!(power_lost(&root, source, &power) > 0, "the power loss took something");
++    switched(&place, "v-0", "worker-0", "worker-1");
++    let taken = destination
++        .take_over_lost(&volume, &last.expect("a round"))
++        .expect("a take over from a server that is lost");
++    destination
++        .freeze(&volume, LayerName::from("v-1"))
++        .expect("the lost server's layer is closed");
++    place
++        .record
++        .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-1"));
++    model.check(&taken);
++    scribble(&mut model, &taken, 200, 3);
++    settle(&destination);
++    until_whole(&place, "v-0");
++    drop(taken);
++    let _ = destination.stop();
++    place
++        .record
++        .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-0"));
++    let back = place.worker("worker-0");
++    model.check(&back.warm(&volume).expect("warm on the server that was lost"));
++}
+-- 
+2.56.1
+

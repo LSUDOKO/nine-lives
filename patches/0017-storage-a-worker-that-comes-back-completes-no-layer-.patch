@@ -1,0 +1,232 @@
+From befa5e534b5c05c8b234e8bb96a94376ffaaf517 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 16:19:30 +0530
+Subject: [PATCH 17/20] storage: a worker that comes back completes no layer
+ the one that stood by has closed
+
+---
+ worker/bin/src/work/stand_by.rs         |  5 +-
+ worker/storage/src/engine/engine.rs     | 27 ++++++-
+ worker/storage/src/engine/follow.rs     |  2 +-
+ worker/storage/src/engine/layer.rs      | 15 ++++
+ worker/storage/tests/engine/stood_by.rs | 93 +++++++++++++++++++++++++
+ 5 files changed, 138 insertions(+), 4 deletions(-)
+
+diff --git a/worker/bin/src/work/stand_by.rs b/worker/bin/src/work/stand_by.rs
+index 218f023f..85dad84d 100644
+--- a/worker/bin/src/work/stand_by.rs
++++ b/worker/bin/src/work/stand_by.rs
+@@ -408,6 +408,9 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+             .collect();
+         match self.settle_refused(id, to, why).await {
+             Settled::Here => {
++                // Its resume lets everything it sent go out. Its disks are
++                // warm by then, as the order of them asks.
++                self.stay(id, wanted, to, why, None).await;
+                 for volume in &volumes {
+                     self.parts.link.order(Order::Mark {
+                         volume: volume.clone(),
+@@ -415,8 +418,6 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+                         had: None,
+                     });
+                 }
+-                // Its resume lets everything it sent go out.
+-                self.stay(id, wanted, to, why, None).await;
+                 self.keep_stood_by(id, false);
+             }
+             Settled::There | Settled::Gone => {
+diff --git a/worker/storage/src/engine/engine.rs b/worker/storage/src/engine/engine.rs
+index 3f91b019..89b0a28c 100644
+--- a/worker/storage/src/engine/engine.rs
++++ b/worker/storage/src/engine/engine.rs
+@@ -4250,6 +4250,20 @@ impl Engine {
+                 layer: live,
+             });
+         }
++        if let Some(live) = self.disk(volume).and_then(|disk| disk.chain().live.clone())
++            && stood_by_for(&live)?
++        {
++            let taken = match self.shared.cluster.volume(volume) {
++                Ok((record, _)) => record.open.as_ref() != Some(&self.shared.pools.node),
++                Err(Asking::No(_)) => true,
++                Err(Asking::Unanswered(why)) => return Err(EngineError::Unanswered(why)),
++            };
++            if taken {
++                tracing::warn!(%volume, layer = %live.name, "a volume the worker that stood by has now is dropped: its live layer is given up as it is, never frozen, as that worker closes it");
++                letting.end();
++                return self.give_up_volume(volume);
++            }
++        }
+         if self
+             .disk(volume)
+             .and_then(|disk| disk.chain().live.clone())
+@@ -4745,7 +4759,11 @@ impl Engine {
+     /// The worker that stands by has the machine as it was at the mark that
+     /// ended at `had`; with `None`, none stands by any more.
+     pub fn stood_by_to(&self, volume: &VolumeName, had: Option<u64>) -> Result<(), EngineError> {
+-        self.live_layer_of(volume)?.stood_by_to(had);
++        let live = self.live_layer_of(volume)?;
++        if had.is_none() {
++            super::layer::forget_stood_by(&live)?;
++        }
++        live.stood_by_to(had);
+         Ok(())
+     }
+ 
+@@ -5051,6 +5069,13 @@ fn pushed_through(dir: &std::path::Path, name: &LayerName) -> Option<u64> {
+         .map(|marker| marker.through)
+ }
+ 
++/// Whether another worker stood by to take `layer` over from this one, before
++/// this storage server started or since.
++pub(super) fn stood_by_for(layer: &Layer) -> Result<bool, EngineError> {
++    Ok(layer.is_stood_by()
++        || super::layer::recorded_stood_by(layer.store.dir(), layer.name.as_str())?)
++}
++
+ /// A layer given up here, the opening lock held, and its dir set aside (none
+ /// where it was removed where it is): what is left once the lock is let go.
+ type GivenUp = (Arc<Layer>, Option<std::path::PathBuf>);
+diff --git a/worker/storage/src/engine/follow.rs b/worker/storage/src/engine/follow.rs
+index 7c8ce896..19df3f0f 100644
+--- a/worker/storage/src/engine/follow.rs
++++ b/worker/storage/src/engine/follow.rs
+@@ -801,7 +801,7 @@ impl Engine {
+         // for lost, and nothing it wrote since is the disk's.
+         if let Some(live) = &chain.live
+             && !live.is_released()
+-            && !live.is_stood_by()
++            && !super::stood_by_for(live)?
+             && !chain.top_down().any(|layer| layer.lost().is_some())
+         {
+             return Err(EngineError::TakesWrites(volume.clone()));
+diff --git a/worker/storage/src/engine/layer.rs b/worker/storage/src/engine/layer.rs
+index fea675d7..158ccf7f 100644
+--- a/worker/storage/src/engine/layer.rs
++++ b/worker/storage/src/engine/layer.rs
+@@ -6681,6 +6681,21 @@ pub(super) fn record_stood_by(layer: &Layer) -> Result<(), EngineError> {
+     record_safely(layer, STOOD_BY, layer.pushed_and_end().1)
+ }
+ 
++/// None stands by for `layer` any more, and this worker has it still: its
++/// copy is read, and completed, as any other.
++pub(super) fn forget_stood_by(layer: &Layer) -> Result<(), EngineError> {
++    let dir = layer.store.dir();
++    let path = dir.join(STOOD_BY);
++    match fs::remove_file(&path) {
++        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
++        _ => super::store::sync_dir(dir),
++    }
++    .map_err(|source| EngineError::Io {
++        what: format!("removing {}", path.display()),
++        source,
++    })
++}
++
+ fn record_safely(layer: &Layer, file: &str, end: u64) -> Result<(), EngineError> {
+     record_in(layer.store.dir(), file, layer.tag, end).map_err(|source| EngineError::Io {
+         what: format!("recording {file} for layer {}", layer.name),
+diff --git a/worker/storage/tests/engine/stood_by.rs b/worker/storage/tests/engine/stood_by.rs
+index 146b1cf0..2f952c31 100644
+--- a/worker/storage/tests/engine/stood_by.rs
++++ b/worker/storage/tests/engine/stood_by.rs
+@@ -224,3 +224,96 @@ fn a_lost_servers_own_copy_of_the_layer_is_not_read_when_it_comes_back() {
+     let back = place.worker("worker-0");
+     model.check(&back.warm(&volume).expect("warm on the server that was lost"));
+ }
++
++/// A worker whose program was lost for a while, and not its server, comes back
++/// with the layer still open, as the one that stood by has closed it: it lets
++/// the volume go, as for a machine that is elsewhere, and writes nothing of a
++/// layer the other worker has made whole.
++#[test]
++fn a_worker_that_comes_back_completes_no_layer_the_other_one_closed() {
++    for restarted in [false, true] {
++        let place = Place::small();
++        let volume = VolumeName::from("v");
++        place
++            .record
++            .put("v", SIZE, &[], Some("v-0"), Some("worker-0"));
++        let mut model = Model::new(SIZE);
++        let mut source = place.worker("worker-0");
++        let disk = source.warm(&volume).expect("warm");
++        let destination = place.worker("worker-1");
++        destination.follow(&volume, None).expect("a follow");
++        scribble(&mut model, &disk, 7, 60);
++        let tail = source.marked(&volume).expect("a mark");
++        assert!(
++            source
++                .marked_in_pool(&volume, &tail, Duration::from_secs(30))
++                .expect("live")
++        );
++        destination
++            .follow(&volume, Some(tail.end))
++            .expect("a follow on");
++        source.stood_by_to(&volume, Some(tail.end)).expect("live");
++        let at_mark = model.bytes.clone();
++        scribble(&mut model, &disk, 8, 20);
++        drop(disk);
++        model.bytes = at_mark;
++        if restarted {
++            let _ = source.stop();
++            drop(source);
++            source = place.worker("worker-0");
++            source.warm(&volume).expect("warm again");
++        }
++        switched(&place, "v-0", "worker-0", "worker-1");
++        let taken = destination
++            .take_over_lost(&volume, &tail)
++            .expect("a take over");
++        destination
++            .freeze(&volume, LayerName::from("v-1"))
++            .expect("closed");
++        place
++            .record
++            .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-1"));
++        settle(&destination);
++        until_whole(&place, "v-0");
++        source.drop_volume(&volume).expect("let go");
++        model.check(&taken);
++        drop(taken);
++        let _ = source.stop();
++        let _ = destination.stop();
++        place
++            .record
++            .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-2"));
++        let third = place.worker("worker-2");
++        model.check(&third.warm(&volume).expect("warm on a third worker"));
++    }
++}
++
++/// Once none stands by any more, the worker that has the layer finishes it as
++/// ever: a freeze the record has, and this worker had not, is made here.
++#[test]
++fn a_layer_no_longer_stood_by_for_is_completed_by_its_own_worker() {
++    let place = Place::small();
++    let volume = VolumeName::from("v");
++    place
++        .record
++        .put("v", SIZE, &[], Some("v-0"), Some("worker-0"));
++    let mut model = Model::new(SIZE);
++    let source = place.worker("worker-0");
++    let disk = source.warm(&volume).expect("warm");
++    scribble(&mut model, &disk, 9, 60);
++    source.marked(&volume).expect("a mark");
++    source.stood_by_to(&volume, None).expect("live");
++    scribble(&mut model, &disk, 10, 20);
++    drop(disk);
++    place
++        .record
++        .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-0"));
++    source.drop_volume(&volume).expect("let go");
++    until_whole(&place, "v-0");
++    let _ = source.stop();
++    place
++        .record
++        .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-2"));
++    let third = place.worker("worker-2");
++    model.check(&third.warm(&volume).expect("warm on a third worker"));
++}
+-- 
+2.56.1
+

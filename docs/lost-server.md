@@ -1,8 +1,8 @@
 # When the whole server is lost
 
-`ninelives install` keeps a machine on its server. This page is about the next step: a virtax machine that goes on, with its memory, its processes, its disk and its open TCP connections, **after the server it ran on is gone**. It works, it was proved by taking servers away, and it is a second change to virtax beside the released one. It is not part of v0.4.0.
+`ninelives install` keeps a machine on its server. This page is about the next step: a virtax machine that goes on, with its memory, its processes, its disk and its open TCP connections, **after the server it ran on is gone**. It was proved by taking servers away, and it is in the release since v0.5.0, for machines that ask for it.
 
-- The code: [the branch `nine-lives-twin` of the fork](https://github.com/LSUDOKO/virtax/compare/nine-lives...nine-lives-twin), on top of the twelve commits of Nine Lives.
+- The code: patches [0014 to 0019](../patches), which are [the branch `nine-lives-twin` of the fork](https://github.com/LSUDOKO/virtax/compare/nine-lives...nine-lives-twin).
 - The proof: [`experiments/lost_server/`](../experiments/lost_server).
 - What it showed: [`evidence/2027-01-02-lost-server/`](../evidence/2027-01-02-lost-server).
 
@@ -19,7 +19,7 @@ One machine went through 17 turns in a row, and **17 of 17 were survived**: its 
 | The same, and started again at once | **2 of 2** | the server it was on | 1.1 s |
 | The server that stands by reset | **2 of 2** | the server it was on | 2.1 s |
 
-All of it ran on one build of [the branch](https://github.com/LSUDOKO/virtax/tree/nine-lives-twin), with nobody touching anything in between. Of the answers, 2,157 came while a server stood by. The others came after the loss, from a machine that had nobody standing by until the next turn. The [earlier series](../evidence/2027-01-02-lost-server) are there too, with the turns that failed and [what was mended](#faults-it-met) for them.
+All of it ran on one build of [the branch](https://github.com/LSUDOKO/virtax/tree/nine-lives-twin), before the release, with nobody touching anything in between. v0.5.0 has the same six commits, and its own proofs are [`prove/standby`](../prove/standby) and [`experiments/pg_chain`](../experiments/pg_chain), which run on GitHub's servers and not on AWS. Of the answers, 2,157 came while a server stood by. The others came after the loss, from a machine that had nobody standing by until the next turn. The [earlier series](../evidence/2027-01-02-lost-server) are there too, with the turns that failed and [what was mended](#faults-it-met) for them.
 
 Three AWS servers: two that run machines, and one with virtax's control node, its ingress, its object storage and the client. In the machine a program answers questions over one TCP connection that is never opened again. Each answer is the next number of a count that only its memory has, with a hash over every question before it. Before it answers, it writes the question to a file, synced, and every tenth to an SQLite database.
 
@@ -51,6 +51,23 @@ It is a live move that never ends.
 
 Steps 1, 5 and 6 are virtax's own move, cluster log and restore. What is new is the mark, the round without an end, the hold of the net, and both ends of giving up.
 
+## Use it
+
+On each server that is to run or hold such machines, with the files of the release:
+
+```sh
+sudo ./ninelives standby virtax-worker    # running machines go on, both services start again
+```
+
+It puts virtax's worker and storage server, which are one program, out of the way and keeps it. `sudo ./ninelives undo` puts it back. Then ask for it machine by machine, and have somebody watch:
+
+```sh
+vx machine create ... --label standby=true
+./ninelives guard                          # wherever vx runs
+```
+
+`guard` has each such machine moved with `vx machine move` when nobody stands by for it. virtax chooses the server. If that one cannot stand by, for it still has virtax's own worker, the others are asked in turn. After a loss it asks at once. Where virtax refuses, as when there is no second server, it asks again after 1, 2, 4 and at last 60 seconds, and says why. It decides nothing about who has the machine: if it is not running, or runs twice, virtax's cluster log is still the judge.
+
 ## What it costs
 
 | For a machine of one processor and 256 MiB | Nobody stands by | A server stands by |
@@ -80,7 +97,7 @@ The first two have tests in virtax's storage suite that failed before, one of th
 ## What it does not do
 
 - **It is asked for, machine by machine**, and it begins some seconds after the move is asked for.
-- **After a loss nobody stands by until the machine is moved again.** Nothing does that by itself yet.
+- **After a loss nobody stands by until the machine is moved again.** [`ninelives guard`](#use-it) does that, for as long as it runs. Until the next server has the machine, a second loss ends it.
 - Control node, ingress and object storage have to stay up. Here they were on a third server.
 - It was tried with machines of one processor and 256 MiB. A bigger one that writes more memory is held still for longer, and that is not measured.
 - A connection that goes out of the machine under its server's own address is not carried over, and `vx machine exec` is not held back, and is refused now and then, when it comes while the machine is held still.

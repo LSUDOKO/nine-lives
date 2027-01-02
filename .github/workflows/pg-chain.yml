@@ -5,10 +5,10 @@ on:
       profile:
         description: Worker ingress limit
         type: choice
-        options: [unlimited, gigabit]
+        options: [unlimited, gigabit, corrupt]
         default: unlimited
   pull_request:
-    paths: ['experiments/pg_chain/**','.github/workflows/pg-chain.yml']
+    paths: ['patches/**','experiments/pg_chain/**','ninelives','.github/workflows/pg-chain.yml']
 permissions:
   contents: read
 jobs:
@@ -21,7 +21,7 @@ jobs:
         id: twin
         with:
           path: out
-          key: twin-${{ hashFiles('experiments/pg_chain/build', 'experiments/pg_chain/*.patch', 'tools/release') }}
+          key: twin-${{ hashFiles('experiments/pg_chain/build', 'experiments/pg_chain/*.patch', 'tools/release', 'patches/**') }}
       - if: steps.twin.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
@@ -46,7 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         trial: [1, 2, 3, 4, 5]
-        profile: ${{ fromJSON(inputs.profile == 'gigabit' && '["gigabit"]' || inputs.profile == 'unlimited' && '["unlimited"]' || '["unlimited","gigabit"]') }}
+        profile: ${{ fromJSON(inputs.profile == 'gigabit' && '["gigabit"]' || inputs.profile == 'unlimited' && '["unlimited"]' || inputs.profile == 'corrupt' && '["corrupt"]' || '["unlimited","gigabit","corrupt"]') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     env:
@@ -70,6 +70,13 @@ jobs:
             sudo tc qdisc add dev "peer$n" root tbf rate 1gbit burst 256kb latency 100ms
             tc -s qdisc show dev "peer$n"
           done
+      - if: env.PROFILE == 'corrupt' # One bit is flipped in one of 200 packets, both ways, all the time.
+        run: |
+          for n in 1 2 3 4; do
+            sudo tc qdisc add dev "peer$n" root netem corrupt 0.5%
+            sudo ip netns exec "pg$n" tc qdisc add dev eth0 root netem corrupt 0.5%
+            tc -s qdisc show dev "peer$n"
+          done
       - timeout-minutes: 8
         run: |
           . ~/virtax/env
@@ -88,8 +95,41 @@ jobs:
           path: |
             chain.json
             receipts.tsv.gz
+  guarded:
+    # Nobody asks for the next server: ninelives guard does.
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3, 4, 5]
+        size: [small, big]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    env:
+      SIZE: ${{ matrix.size == 'big' && '4 4G 1536' || '1 256M 0' }} # Processors, memory, and MiB of it that are filled.
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with: {name: twin, path: out}
+      - run: |
+          chmod +x out/*
+          bash experiments/pg_chain/setup
+      - run: |
+          . ~/virtax/env
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" IMAGE=python:3.13-alpine experiments/pg_chain/nodes
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,VIRTAX_API,VIRTAX_API_KEY env "PATH=$PATH" "SIZE=$SIZE" timeout 10m python3 -u -m experiments.pg_chain.guarded
+      - if: always()
+        run: |
+          . ~/virtax/env
+          vx node list || true
+          vx machine list || true
+          for i in {1..5}; do sudo journalctl -u pg-lab-pg$i -n 24 --no-pager -o cat; done
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: {name: 'guarded-${{ matrix.size }}-${{ matrix.trial }}', path: guarded.json}
   compare:
     needs: chain
+    if: inputs.profile != 'corrupt'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6

@@ -22,7 +22,15 @@
                                   it now and at each start. With it a machine also outlives one kill of its
                                   monitor and its keeper, if it starts or is renewed after it. A new kernel
                                   needs this again
-    ninelives undo                puts virtax's own virtax-vmm back, and takes the module away
+    ninelives standby FILE        puts a patched virtax-worker in the place of virtax's own, and starts the
+                                  worker and its storage server again under the machines that run. Done on
+                                  two servers, one stands by for a machine of the other that has the label
+                                  standby=true, once it is asked to move there: vx machine move ID --to NAME
+        --anyway                 also take a build for another release of virtax
+    ninelives guard               has a server stand by for each running machine with the label standby=true,
+                                  and another one after each loss, until it is ended. It asks the cluster
+                                  through vx, so it can run wherever vx does, and virtax picks the server
+    ninelives undo                puts virtax's own programs back, and takes the module away
 
 MACHINE is an id or its beginning. --json prints JSON for status, history and renew --dry-run.
 It needs root, for the monitors are root's.
@@ -33,6 +41,9 @@ from pathlib import Path
 RUN = Path(os.environ.get("NINELIVES_RUN", "/run/virtax/vmm"))
 MONITOR = Path(os.environ.get("NINELIVES_MONITOR", "/usr/local/bin/virtax-vmm"))
 OWN = MONITOR.with_name(MONITOR.name + ".virtax")
+WORKER = Path(os.environ.get("NINELIVES_WORKER", "/usr/local/bin/virtax-worker"))
+# The storage server is the same program, and the worker waits for it.
+SERVICES = ("virtax-storage.service", "virtax-worker.service")
 # What virtax's installer put on this server: its release, and the digest of each file.
 RECORD = Path("/var/lib/virtax/installed-server-version-worker")
 PATIENCE = 20
@@ -230,12 +241,16 @@ def spares():
             pass
 
 
-def replace(by):
-    """Puts the program `by` in the monitor's place in one step, and has the worker start its spares from it."""
-    new = MONITOR.with_name(MONITOR.name + ".new")
+def swap(by, program):
+    new = program.with_name(program.name + ".new")
     shutil.copy2(by, new)
     new.chmod(0o755)
-    os.replace(new, MONITOR)
+    os.replace(new, program)
+
+
+def replace(by):
+    """Puts the program `by` in the monitor's place in one step, and has the worker start its spares from it."""
+    swap(by, MONITOR)
     for pid in list(spares()):
         os.kill(pid, signal.SIGTERM)
 
@@ -244,36 +259,66 @@ def digest(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
 
-def installed():
-    """The release of virtax on this server and the digest of its own monitor, as far as its installer says."""
+def installed(program=None):
+    """The release of virtax on this server and the digest of its own program, as far as its installer says."""
     try:
         release, *files = RECORD.read_text().splitlines()
     except (FileNotFoundError, ValueError):
         return None, None
-    return release, {file: sum for sum, file in (line.split(None, 1) for line in files if " " in line)}.get(str(MONITOR))
+    return release, {file: sum for sum, file in (line.split(None, 1) for line in files if " " in line)}.get(str(program or MONITOR))
 
 
-def install(file, anyway=False, module=False):
-    file = Path(file)
+def fit(file, program, option, anyway):
+    """Refuses a file that is not the program it is given for, or is one for another release of virtax."""
     try:
         helped = subprocess.run([file.resolve(), "--help"], capture_output=True, text=True, timeout=10)
     except OSError as error:
         raise Refused(f"{file} does not run here: {error}") from None
-    if helped.returncode or "--orders" not in helped.stdout:
-        raise Refused(f"{file} is not a virtax-vmm")
-    if not MONITOR.exists():
-        raise Refused(f"there is no virtax worker on this server: {MONITOR} is missing")
-    release, own = installed()
+    if helped.returncode or option not in helped.stdout:
+        raise Refused(f"{file} is not a {program.name}")
+    if not program.exists():
+        raise Refused(f"there is no virtax worker on this server: {program} is missing")
+    release, own = installed(program)
     said = re.search(r"for virtax (\d[\w.-]*\w)", helped.stdout)
     if release and not anyway and (not said or said[1] != release):
         raise Refused(f"{file} {f'is for virtax {said[1]}' if said else 'does not say which virtax it is for'}, and this server runs {release}: --anyway installs it all the same")
-    # After an upgrade of virtax its newer monitor is in place, and the kept one is of the release before.
-    if not OWN.exists() or digest(MONITOR) == own:
-        shutil.copy2(MONITOR, OWN)
+    return own
+
+
+def keep(program, kept, own):
+    """Keeps virtax's own program. After an upgrade of virtax its newer one is in place, and the kept one is of the release before."""
+    if not kept.exists() or digest(program) == own:
+        shutil.copy2(program, kept)
+
+
+def install(file, anyway=False, module=False):
+    file = Path(file)
+    keep(MONITOR, OWN, fit(file, MONITOR, "--orders", anyway))
     # Before the spares start from the new build: a monitor asks for the module as it starts.
     held = with_module() + "\n" if module else ""
     replace(file)
     return held + "It is installed. New machines run on it; ninelives renew has those that run already do so, if they have a keeper."
+
+
+def standby(file, anyway=False):
+    """Puts a worker in place that can stand by for another server's machines."""
+    file = Path(file)
+    keep(WORKER, own_worker(), fit(file, WORKER, "--vmms", anyway))
+    swap(file, WORKER)
+    restart()
+    return ("This server can stand by, and have another stand by for it. Ask for it machine by machine: "
+            "create it with --label standby=true, then vx machine move ID --to NAME.")
+
+
+def own_worker():
+    return WORKER.with_name(WORKER.name + ".virtax")
+
+
+def restart():
+    # As virtax's own installer does it at an upgrade. The machines run on: their monitors are not the services'.
+    done = subprocess.run(["systemctl", "restart", *SERVICES], capture_output=True, text=True)
+    if done.returncode:
+        raise Refused(f"virtax's worker did not start again: {done.stderr.strip()}. journalctl -u virtax-worker says why, and ninelives undo puts virtax's own back")
 
 
 def hold(file=None):
@@ -494,20 +539,82 @@ def renew(words, as_json=False):
     return 0
 
 
+def back(program, kept):
+    """What is to be put back in the program's place, or nothing if virtax's own is there."""
+    release, own = installed(program)
+    if digest(program) == own or not (own or kept.exists()):
+        kept.unlink(missing_ok=True)
+        return None
+    if not kept.exists():
+        raise Refused(f"{program} is not that of virtax {release}, and that one was not kept: virtax's installer puts it back")
+    if own and digest(kept) != own:
+        raise Refused(f"{kept} is not that of virtax {release}, which this server runs: virtax's installer puts that one back")
+    return kept
+
+
 def undo():
     let_go()
-    release, own = installed()
-    if digest(MONITOR) == own or not (own or OWN.exists()):
-        OWN.unlink(missing_ok=True)
+    if WORKER.exists() and (kept := back(WORKER, own_worker())):
+        swap(kept, WORKER)
+        restart()
+        kept.unlink()
+    if not back(MONITOR, OWN):
         return "virtax's own monitor is in its place."
-    if not OWN.exists():
-        raise Refused(f"{MONITOR} is not the monitor of virtax {release}, and that one was not kept: virtax's installer puts it back")
-    if own and digest(OWN) != own:
-        raise Refused(f"{OWN} is not the monitor of virtax {release}, which this server runs: virtax's installer puts that one back")
     replace(OWN)
     OWN.unlink()
     left = len(machines())
     return "virtax's own monitor is back in its place." + (f" {left} machines run on the patched one until they are stopped or moved." if left else "")
+
+
+def unguarded(listed):
+    """The running machines that want a server to stand by and have none."""
+    return [one for one in listed if one["phase"] == "running" and not one.get("moving") and not one.get("arriving")]
+
+
+def guard(every=1, longest=60):
+    """Standing by is a move that does not end: a machine that is not moving has nobody. The cluster's log decides
+    who has the machine, so a second guard, or one that starts again, does no harm."""
+    asked = {}  # By machine: the server it runs on, when to ask again, how long to wait then, and who was asked or lost.
+    while True:
+        try:
+            listed = json.loads(vx("machine", "list", "--label", "standby=true", "--json"))["machines"]
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+            print(f"the cluster does not say which machines there are: {reason(error)}", flush=True)
+            listed = []
+        for one in unguarded(listed):
+            # After a loss it runs on another server, so it is asked for at once. Called off on the same one, later and later.
+            which, now = (one["id"], one.get("on")), time.monotonic()
+            on, at, wait, tried = asked.get(which[0], (which[1], 0, every, []))
+            if on != which[1]:
+                at, wait, tried = 0, every, [*tried, on]  # The lost one may still be in the list as alive.
+            if now < at:
+                continue
+            try:
+                # virtax chooses first. It may choose a server whose worker cannot stand by, and would do so again.
+                other = next(iter(sorted(workers() - {which[1], *tried})), None) if tried else None
+                if tried and not other:
+                    tried = []
+                to = json.loads(vx("machine", "move", one["id"], *(["--to", other] if other else []), "--json")).get("moving")
+                print(f"{which[0]} runs on {which[1]}: {to} is asked to stand by", flush=True)
+            except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+                to = other
+                print(f"{which[0]} runs on {which[1]} and NOBODY stands by: {reason(error)}", flush=True)
+            asked[which[0]] = which[1], now + wait, min(wait * 2, longest), tried + [to] if to else tried
+        time.sleep(every)
+
+
+def workers():
+    """The servers that take machines."""
+    return {one["name"] for one in json.loads(vx("node", "list", "--json"))["members"]
+            if one["kind"] == "worker" and one.get("placement") != "excluded" and one.get("health") != "dead"}
+
+
+def vx(*words):
+    return subprocess.run(["vx", *words], check=True, capture_output=True, text=True, timeout=30).stdout
+
+
+def reason(error):
+    return ((getattr(error, "stderr", None) or str(error)).strip().splitlines() or [type(error).__name__])[-1]
 
 
 def watch():
@@ -522,7 +629,7 @@ def watch():
 def main(words):
     as_json = "--json" in words
     words = [word for word in words if word != "--json"]
-    if words and words[0] in {"kill", "install", "hold", "renew", "undo"}:
+    if words and words[0] in {"kill", "install", "standby", "hold", "renew", "undo"}:
         # Only an option before the argument separator can be a preview.
         options = words[:words.index("--")] if "--" in words else words
         if words[0] != "renew" or "--dry-run" not in options:
@@ -555,12 +662,19 @@ def dispatch(words, as_json):
             print(kill(machine(asked)))
         case ["install", *asked] if len(files := [word for word in asked if word not in ("--anyway", "--no-module")]) == 1 and not files[0].startswith("--"):
             print(install(files[0], "--anyway" in asked, "--no-module" not in asked))
+        case ["standby", *asked] if len(files := [word for word in asked if word != "--anyway"]) == 1 and not files[0].startswith("--"):
+            print(standby(files[0], "--anyway" in asked))
         case ["renew", *asked]:
             return renew(asked, as_json)
         case ["hold"]:
             print(hold())
         case ["hold", file]:
             print(hold(Path(file)))
+        case ["guard"]:
+            try:
+                guard()
+            except KeyboardInterrupt:
+                pass
         case ["undo"]:
             print(undo())
         case ["help" | "--help" | "-h"]:

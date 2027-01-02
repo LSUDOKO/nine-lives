@@ -80,6 +80,15 @@ def lost(node):
     return not members(node) and not Path("/run/netns", node).exists()
 
 
+def refused(node):
+    """TCP segments that a server threw away for a wrong checksum."""
+    lines = subprocess.check_output(
+        ["ip", "netns", "exec", node, "cat", "/proc/net/snmp"], text=True
+    ).splitlines()
+    names, values = [line.split() for line in lines if line.startswith("Tcp:")]
+    return int(values[names.index("InCsumErrors")])
+
+
 def cut(node):
     require(
         os.environ.get("GITHUB_ACTIONS") == "true"
@@ -184,7 +193,9 @@ def run(r, cloud=None, loaded=False):
     disk = None
     if not cloud and Path("out/trial").exists():
         r["profile"] = Path("out/profile").read_text().strip()
-        require(r["profile"] in ("gigabit", "unlimited"), "unknown link profile")
+        require(
+            r["profile"] in ("gigabit", "unlimited", "corrupt"), "unknown link profile"
+        )
         r["trial"] = int(Path("out/trial").read_text())
         r["host_boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
         r["cpu"] = next(
@@ -291,6 +302,11 @@ def run(r, cloud=None, loaded=False):
                 # The external controller cannot timestamp the loss exactly.
                 began = time.monotonic()
             else:
+                if r.get("profile") == "corrupt":
+                    event["refused"] = {node: refused(node) for node in (old, new)}
+                    require(
+                        all(event["refused"].values()), "no damaged packet arrived"
+                    )
                 event.update(cut(old))
             guest(observer, f"touch /tmp/release{n}")
             barrier(f"done{n}")

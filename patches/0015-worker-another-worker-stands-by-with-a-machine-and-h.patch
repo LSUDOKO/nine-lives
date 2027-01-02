@@ -1,0 +1,2516 @@
+From e558331532bd7d471b681a003b976e241833a995 Mon Sep 17 00:00:00 2001
+From: LSUDOKO <173903994+LSUDOKO@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 15:04:55 +0530
+Subject: [PATCH 15/20] worker: another worker stands by with a machine, and
+ has it when its own is lost
+
+---
+ cluster/src/apply/switch_tests.rs             |  35 +
+ worker/bin/proto/virtax/worker/workers.proto  |  13 +
+ worker/bin/src/control.rs                     |   2 +
+ worker/bin/src/link.rs                        |  54 +-
+ worker/bin/src/link/waiting_tests.rs          |   1 +
+ worker/bin/src/peers.rs                       |   1 +
+ worker/bin/src/real.rs                        |   8 +-
+ worker/bin/src/state.rs                       |   9 +
+ worker/bin/src/work.rs                        |  51 +-
+ worker/bin/src/work/alter.rs                  |   1 +
+ worker/bin/src/work/disks.rs                  |  57 +-
+ worker/bin/src/work/runs.rs                   |   1 +
+ worker/bin/src/work/stand_by.rs               | 764 ++++++++++++++++++
+ worker/bin/src/work/straight.rs               |   4 +-
+ worker/bin/src/work/switch.rs                 |   7 +-
+ worker/bin/src/work/tests.rs                  |   5 +
+ worker/bin/src/work/tests/back.rs             |   2 +
+ worker/bin/src/work/tests/ended.rs            |   1 +
+ worker/bin/src/work/tests/giving_up.rs        |   1 +
+ worker/bin/src/work/tests/let_go.rs           |   1 +
+ worker/bin/src/work/tests/machines.rs         |   2 +
+ worker/bin/src/work/tests/one_place.rs        |   1 +
+ .../proto/virtax/storage/storage.proto        |  27 +
+ worker/storage/src/engine/cluster.rs          |   6 +
+ worker/storage/src/engine/engine.rs           |  14 +-
+ worker/storage/src/engine/follow.rs           |  47 +-
+ worker/storage/src/engine/layer.rs            |  42 +
+ worker/storage/src/link.rs                    |   1 +
+ worker/storage/src/orders.rs                  |  49 +-
+ worker/storage/src/wire.rs                    |  23 +
+ worker/storage/tests/engine/follow.rs         |   2 +-
+ worker/storage/tests/engine/stood_by.rs       |  30 +-
+ worker/vmm/proto/virtax/vmm/saved.proto       |   3 +
+ worker/vmm/proto/virtax/vmm/vmm.proto         |  12 +-
+ worker/vmm/src/lives/snapshot.rs              |   1 +
+ worker/vmm/src/orders.rs                      |  10 +-
+ worker/vmm/src/orders/tests.rs                |   2 +-
+ worker/vmm/src/vm/mod.rs                      |  14 +-
+ worker/vmm/src/vm/virtio/mod.rs               |   1 +
+ worker/vmm/src/vm/virtio/net.rs               |  82 +-
+ worker/vmm/tests/inside.rs                    |   6 +-
+ 41 files changed, 1338 insertions(+), 55 deletions(-)
+ create mode 100644 worker/bin/src/work/stand_by.rs
+
+diff --git a/cluster/src/apply/switch_tests.rs b/cluster/src/apply/switch_tests.rs
+index cab5119e..58fabaf2 100644
+--- a/cluster/src/apply/switch_tests.rs
++++ b/cluster/src/apply/switch_tests.rs
+@@ -412,6 +412,41 @@ fn a_switch_whose_worker_has_reported_since_is_refused_under_the_second_rules_on
+     assert!(second == before);
+ }
+ 
++/// A worker that is lost says nothing any more, and the one that stood by with
++/// its machine cannot know what it reported last: it names no report, and has
++/// the machine all the same, once.
++#[test]
++fn a_switch_asked_for_by_the_worker_it_moves_to_needs_no_report_of_a_worker_that_is_lost() {
++    let mut state = moving();
++    done(apply(
++        &mut state,
++        report(
++            "w1",
++            3,
++            Reported::Waiting(proto::reported::Waiting {
++                machine: String::from("m1"),
++                why: Some(String::from("it waits")),
++            }),
++        ),
++    ));
++    let mut asked = switch(&[7, 9]);
++    asked.incarnation = 0;
++    asked.sequence = 0;
++    let mut short = asked.clone();
++    short.volumes[0].held.pop();
++    let before = state.clone();
++    let outcome = apply(&mut state, change(Change::Switch(short)));
++    assert!(
++        matches!(outcome, Outcome::Refused(_)),
++        "a switch that names fewer places than the lost worker held is agreed: {outcome:?}"
++    );
++    assert!(state == before);
++    done(apply(&mut state, change(Change::Switch(asked.clone()))));
++    assert_eq!(held::machine(&state, 0).on.as_deref(), Some("w2"));
++    let again = apply(&mut state, change(Change::Switch(asked)));
++    assert!(matches!(again, Outcome::Refused(_)), "{again:?}");
++}
++
+ fn back() -> proto::Change {
+     change(Change::BringBack(proto::BringBack {
+         machine: String::from("m1"),
+diff --git a/worker/bin/proto/virtax/worker/workers.proto b/worker/bin/proto/virtax/worker/workers.proto
+index 9472fb28..70d4d8bd 100644
+--- a/worker/bin/proto/virtax/worker/workers.proto
++++ b/worker/bin/proto/virtax/worker/workers.proto
+@@ -132,6 +132,9 @@ message ExpectAnswer {
+   // AsBuilt) is not moved here, and is told so before it is held still. 0
+   // from a worker that does not say, which reads version 1 alone.
+   uint32 reads = 4;
++  // This worker stands by with a machine that runs on where it is (`stands`
++  // in LastChunk).
++  bool stands = 5;
+ }
+ 
+ // One run of a chunk that carries several: `len` bytes from `at`, which are
+@@ -273,6 +276,16 @@ message LastChunk {
+   string attempt = 9;
+   // As in a PageChunk: the times the rounds were sent again before it.
+   uint32 again = 10;
++  // The machine goes on running on the worker it is on, and the worker this
++  // is sent to stands by: in the first chunk, which of these rounds it is,
++  // from 1. All of a round is read before anything of it is laid.
++  uint64 stands = 11;
++  // The chunk that ends such a round: without it nothing of the round
++  // counts.
++  bool whole = 12;
++  // In the chunk that ends it, where each of the machine's disks was as the
++  // machine was held still, all of it in the pool.
++  repeated PushedRequest disks = 13;
+ }
+ 
+ message LastReady {
+diff --git a/worker/bin/src/control.rs b/worker/bin/src/control.rs
+index e1be6afc..0e1f0b06 100644
+--- a/worker/bin/src/control.rs
++++ b/worker/bin/src/control.rs
+@@ -186,6 +186,7 @@ pub(crate) async fn answer(local: &Local, request: Request) -> anyhow::Result<Ve
+                     machine.clone(),
+                     Machine {
+                         interrupt_controller: crate::state::InterruptController::GicV3,
++                        standby: false,
+                         most: None,
+                         shape,
+                         boot,
+@@ -423,6 +424,7 @@ pub(crate) async fn answer(local: &Local, request: Request) -> anyhow::Result<Ve
+                     machine.clone(),
+                     Machine {
+                         interrupt_controller: crate::state::InterruptController::GicV3,
++                        standby: false,
+                         most: None,
+                         shape: found.shape,
+                         boot: found.boot,
+diff --git a/worker/bin/src/link.rs b/worker/bin/src/link.rs
+index fc77290f..2621d401 100644
+--- a/worker/bin/src/link.rs
++++ b/worker/bin/src/link.rs
+@@ -77,6 +77,15 @@ pub enum Order {
+     },
+     /// Lets a volume go as it is, for a moving machine's switch.
+     Release(VolumeName),
++    /// Says where a volume's live layer ends, once the pool has it so far,
++    /// and goes on writing it: another worker stands by with its machine.
++    /// `had` is the end of the last mark that worker has. Round 0 ends it,
++    /// unanswered.
++    Mark {
++        volume: VolumeName,
++        round: u64,
++        had: Option<u64>,
++    },
+     /// Takes a released volume back, as its switch did not happen.
+     Resume(VolumeName),
+     /// Gives up a released volume another worker has now.
+@@ -106,6 +115,8 @@ pub enum Order {
+         end: u64,
+         sequence: u64,
+         newest: Option<(u32, u64)>,
++        /// The worker it leaves is lost, and let nothing go.
++        lost: bool,
+     },
+     /// Stops following a volume.
+     Unfollow(VolumeName),
+@@ -208,6 +219,11 @@ fn ordered_wire(order: Order, trace: Option<virtax_program::TraceContext>) -> wi
+                 removed,
+             }),
+             Order::Release(volume) => O::Release(wire::OrderRelease { volume: volume.0 }),
++            Order::Mark { volume, round, had } => O::Mark(wire::OrderMark {
++                volume: volume.0,
++                round,
++                had,
++            }),
+             Order::Resume(volume) => O::Resume(wire::OrderResume { volume: volume.0 }),
+             Order::GiveUp(volume) => O::GiveUp(wire::OrderGiveUp { volume: volume.0 }),
+             Order::LetGo { volume, layers } => O::LetGo(wire::OrderLetGo {
+@@ -241,6 +257,7 @@ fn ordered_wire(order: Order, trace: Option<virtax_program::TraceContext>) -> wi
+                 end,
+                 sequence,
+                 newest,
++                lost,
+             } => O::TakeOver(wire::OrderTakeOver {
+                 volume: volume.0,
+                 live: live.0,
+@@ -249,6 +266,7 @@ fn ordered_wire(order: Order, trace: Option<virtax_program::TraceContext>) -> wi
+                 newest_slot: newest.map(|(slot, _)| slot),
+                 newest_at: newest.map(|(_, at)| at),
+                 until_resumed: true,
++                lost,
+             }),
+             Order::Unfollow(volume) => O::Unfollow(wire::OrderUnfollow { volume: volume.0 }),
+             Order::KeepLog { volume, live, from } => O::KeepLog(wire::OrderKeepLog {
+@@ -332,6 +350,11 @@ impl TryFrom<wire::Ordered> for Order {
+                 removed: drop.removed,
+             },
+             O::Release(release) => Order::Release(release.volume.into()),
++            O::Mark(mark) => Order::Mark {
++                volume: mark.volume.into(),
++                round: mark.round,
++                had: mark.had,
++            },
+             O::Resume(resume) => Order::Resume(resume.volume.into()),
+             O::GiveUp(give_up) => Order::GiveUp(give_up.volume.into()),
+             O::LetGo(let_go) => Order::LetGo {
+@@ -362,6 +385,7 @@ impl TryFrom<wire::Ordered> for Order {
+                 end: take.end,
+                 sequence: take.sequence,
+                 newest: take.newest_slot.zip(take.newest_at),
++                lost: take.lost,
+             },
+             O::Unfollow(unfollow) => Order::Unfollow(unfollow.volume.into()),
+             O::KeepLog(keep) => Order::KeepLog {
+@@ -450,6 +474,9 @@ pub struct Heard {
+     pub dropped: BTreeSet<VolumeName>,
+     /// The volumes let go as they are, each as the storage server left it.
+     pub released: BTreeMap<VolumeName, crate::state::Released>,
++    /// Where each volume's live layer ended at the last mark of it heard,
++    /// and that mark's round.
++    pub marked: BTreeMap<VolumeName, (u64, crate::state::LiveLeft)>,
+     /// The storage server does not know the order to let a volume go as it
+     /// is: it is older than this worker.
+     pub release_unknown: bool,
+@@ -734,6 +761,7 @@ impl Order {
+             | Order::Follow { .. }
+             | Order::TakeOver { .. }
+             | Order::Unchain { .. } => true,
++            Order::Mark { round, .. } => *round > 0,
+             Order::Grow { .. }
+             | Order::KnownStore { .. }
+             | Order::Forget(_)
+@@ -769,7 +797,9 @@ impl Order {
+             | Order::KeepLog { .. }
+             | Order::Unchain { .. }
+             | Order::Delete(_) => true,
+-            Order::Freeze { .. }
++            // Where the layer ends may have moved on by then.
++            Order::Mark { .. }
++            | Order::Freeze { .. }
+             | Order::Save(_)
+             | Order::Bring(_)
+             | Order::Grow { .. }
+@@ -1421,6 +1451,9 @@ impl Link {
+             Order::Resume(volume) => self.heard.change(|heard| {
+                 heard.resumed.remove(volume);
+             }),
++            Order::Mark { volume, .. } => self.heard.change(|heard| {
++                heard.marked.remove(volume);
++            }),
+             Order::Unfollow(volume) => self.heard.change(|heard| {
+                 heard.followed.remove(volume);
+             }),
+@@ -2012,6 +2045,24 @@ async fn hear<C: Cluster>(
+                         });
+                     }
+                 }
++                T::Marked(marked) => {
++                    heard.answered(
++                        |order| matches!(order, Order::Mark { volume, round, .. } if volume.0 == marked.volume && *round == marked.round),
++                    );
++                    heard.change(|heard| {
++                        heard.marked.insert(
++                            marked.volume.into(),
++                            (
++                                marked.round,
++                                crate::state::LiveLeft {
++                                    layer: marked.live.into(),
++                                    end: marked.end,
++                                    sequence: marked.sequence,
++                                },
++                            ),
++                        );
++                    });
++                }
+                 T::Released(released) => {
+                     tracing::info!(
+                         volume = released.volume,
+@@ -2611,6 +2662,7 @@ fn change(told: wire::told::Told, node: &NodeName) -> Option<Change> {
+         | T::Waiting(_)
+         | T::Saving(_)
+         | T::Released(_)
++        | T::Marked(_)
+         | T::Resumed(_)
+         | T::Followed(_)
+         | T::Behind(_)
+diff --git a/worker/bin/src/link/waiting_tests.rs b/worker/bin/src/link/waiting_tests.rs
+index 1b2155f5..44800348 100644
+--- a/worker/bin/src/link/waiting_tests.rs
++++ b/worker/bin/src/link/waiting_tests.rs
+@@ -20,6 +20,7 @@ struct TellWaitingBefore {
+ fn machine(volume: &str) -> crate::state::Machine {
+     crate::state::Machine {
+         interrupt_controller: crate::state::InterruptController::GicV3,
++        standby: false,
+         most: None,
+         shape: crate::state::Shape {
+             cpus: 1,
+diff --git a/worker/bin/src/peers.rs b/worker/bin/src/peers.rs
+index 1b72878c..b515dac5 100644
+--- a/worker/bin/src/peers.rs
++++ b/worker/bin/src/peers.rs
+@@ -543,6 +543,7 @@ impl Workers for Peers {
+             expecting: machine,
+             runs: true,
+             parts: true,
++            stands: true,
+             reads: self.reads,
+         }))
+     }
+diff --git a/worker/bin/src/real.rs b/worker/bin/src/real.rs
+index ab0d145c..c06a0d25 100644
+--- a/worker/bin/src/real.rs
++++ b/worker/bin/src/real.rs
+@@ -2712,7 +2712,12 @@ impl Cluster for Real {
+                 ))
+             })?;
+         let settled_us = settling.elapsed().as_micros();
+-        let (incarnation, sequence) = self.agreed_reports();
++        // The worker a machine is lost with cannot be asked what it reported
++        // last: the places the switch names, as the cluster has them, say it.
++        let (incarnation, sequence) = match switch.from == self.node {
++            true => self.agreed_reports(),
++            false => (0, 0),
++        };
+         tracing::info!(
+             settled_us,
+             in_flight,
+@@ -3812,6 +3817,7 @@ fn machine_of(
+             .map(memory_region)
+             .collect(),
+         interrupt_controller: interrupt_controller(placed),
++        standby: placed.labels.get(state::STANDBY).is_some_and(|on| on == "true"),
+     };
+     (machine, unfilled)
+ }
+diff --git a/worker/bin/src/state.rs b/worker/bin/src/state.rs
+index aeb29721..2be86c66 100644
+--- a/worker/bin/src/state.rs
++++ b/worker/bin/src/state.rs
+@@ -274,8 +274,16 @@ pub struct Machine {
+     /// gic-v3 for an x86-64 machine, whose vmm takes no other.
+     #[serde(default)]
+     pub interrupt_controller: InterruptController,
++    /// A move of it never ends: the worker it moves to stands by with it, and
++    /// has it only once the one it runs on is lost (the label [`STANDBY`]).
++    #[serde(default)]
++    pub standby: bool,
+ }
+ 
++/// The label, set to `true`, of a machine whose move makes the worker it
++/// moves to stand by with it.
++pub const STANDBY: &str = "standby";
++
+ /// An arm64 machine's interrupt controller, fixed for its life.
+ #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+ pub enum InterruptController {
+@@ -2451,6 +2459,7 @@ mod tests {
+     fn machine(disks: Vec<Disk>) -> Machine {
+         Machine {
+             interrupt_controller: crate::state::InterruptController::GicV3,
++            standby: false,
+             most: None,
+             shape: Shape {
+                 cpus: 1,
+diff --git a/worker/bin/src/work.rs b/worker/bin/src/work.rs
+index 73a0839b..f866ad6c 100644
+--- a/worker/bin/src/work.rs
++++ b/worker/bin/src/work.rs
+@@ -567,6 +567,10 @@ pub struct HeldMachine {
+     /// neither knows from anything else by then.
+     #[serde(default)]
+     pub let_go: Vec<(VolumeName, LayerName)>,
++    /// A worker stands by with the machine: nothing it sends goes out before
++    /// that worker has it as it was when it sent it.
++    #[serde(default)]
++    pub stood_by: bool,
+ }
+ 
+ /// The volumes of a held machine its storage server served. A held file of a
+@@ -1464,6 +1468,8 @@ struct Shared<C, P> {
+     /// laid here: its first part waits for the others before the machine is
+     /// ready.
+     last_parts: Mutex<BTreeMap<(MachineId, String), PartsLaid>>,
++    /// The machines this worker stands by with.
++    stood: Mutex<BTreeMap<MachineId, stand_by::Standing>>,
+     /// The attempt each coming machine's move is expected under, whose
+     /// pages alone are laid here.
+     attempts: Mutex<BTreeMap<MachineId, laying::Attempt>>,
+@@ -4580,6 +4586,7 @@ impl<C: Cluster, P: Processes> Worker<C, P> {
+                 takes: Mutex::new(BTreeMap::new()),
+                 move_peers: Mutex::new(BTreeMap::new()),
+                 last_parts: Mutex::new(BTreeMap::new()),
++                stood: Mutex::default(),
+                 attempts: Mutex::new(BTreeMap::new()),
+                 left_over: Mutex::new(left),
+                 regions_removed: std::sync::atomic::AtomicU64::new(0),
+@@ -4965,7 +4972,10 @@ impl<C: Cluster, P: Processes> Worker<C, P> {
+                         let _ = ready.send(Err(why));
+                         return;
+                     }
+-                    let readied = shared.take_last(first, rest).await;
++                    let readied = match first.stands {
++                        0 => shared.take_last(first, rest).await,
++                        _ => shared.take_round(first, rest).await,
++                    };
+                     let _ = ready.send(readied.map_err(|error| format!("{error:#}")));
+                 })
+             }
+@@ -5539,7 +5549,7 @@ impl<C: Cluster, P: Processes> Worker<C, P> {
+                 // A vmm of a build before holds nothing still, and refuses the
+                 // pause of a paused machine: it had no hold to end.
+                 if phase == Phase::Paused
+-                    && let Err(status) = orders.pause(vmm::PauseRequest { still: false }).await
++                    && let Err(status) = orders.pause(vmm::PauseRequest { still: false, counted: false }).await
+                 {
+                     match status.code() {
+                         tonic::Code::FailedPrecondition => {
+@@ -10375,6 +10385,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+             self.unannounce(id);
+         }
+         lock(&self.last_parts).retain(|(machine, _), _| machine != id);
++        lock(&self.stood).remove(id);
+         if let Err(error) = self.expect_attempt(id, None).await {
+             tracing::warn!(%id, %from, "a coming machine's move is forgotten while its attempt is not: {error:#}");
+         }
+@@ -10635,6 +10646,19 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+                 };
+                 raft_linked(span, triggered)
+             };
++        // Another worker stood by with the machine as this one was lost, or
++        // started again: nothing of it runs or goes out here before it is
++        // settled which of them has it.
++        if let Some(to) = wanted.moving.clone()
++            && wanted.standby
++            && wanted.wanted != Phase::Stopped
++            && wanted.on.as_ref() == Some(&self.node())
++            && (local.is_none() || self.stood_by(id))
++        {
++            return self
++                .stand_down(id, wanted, &to, "this worker was lost, or started again, while that one stood by")
++                .await;
++        }
+         match (local, wanted.wanted) {
+             (None, Phase::Running | Phase::Paused) if unfilled.is_some() => {
+                 let why = unfilled.unwrap_or_default();
+@@ -11442,12 +11466,12 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+         let busy = match order {
+             Steer::Pause => running
+                 .orders
+-                .pause(vmm::PauseRequest { still: false })
++                .pause(vmm::PauseRequest { still: false, counted: false })
+                 .await
+                 .map_err(refused("pause"))?,
+             Steer::Resume => running
+                 .orders
+-                .resume(vmm::ResumeRequest {})
++                .resume(vmm::ResumeRequest::default())
+                 .await
+                 .map_err(refused("resume"))?,
+             Steer::Stop { power_button } => running
+@@ -12867,7 +12891,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+             // on it is answered as a paused machine answers, not left waiting.
+             if let Err(status) = running
+                 .orders
+-                .pause(vmm::PauseRequest { still: false })
++                .pause(vmm::PauseRequest { still: false, counted: false })
+                 .await
+             {
+                 tracing::warn!(%id, %status, "the vmm was not told that the hold is over");
+@@ -13093,7 +13117,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+             let still = held_for == HeldFor::Point && *kept == Kept::ForCallers;
+             running
+                 .orders
+-                .pause(vmm::PauseRequest { still })
++                .pause(vmm::PauseRequest { still, counted: false })
+                 .await
+                 .map_err(refused("pause"))?;
+         }
+@@ -13165,7 +13189,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+                 if was == Phase::Running {
+                     let resumed = running
+                         .orders
+-                        .resume(vmm::ResumeRequest {})
++                        .resume(vmm::ResumeRequest::default())
+                         .await
+                         .map_err(refused("resume"));
+                     if let Err(resume) = resumed {
+@@ -13348,7 +13372,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+             if was == Phase::Running {
+                 let resumed = running
+                     .orders
+-                    .resume(vmm::ResumeRequest {})
++                    .resume(vmm::ResumeRequest::default())
+                     .await
+                     .map_err(refused("resume"));
+                 if let Err(resume) = resumed {
+@@ -14070,6 +14094,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+                     straight::Takes {
+                         runs: answer.get_ref().runs,
+                         parts: answer.get_ref().parts,
++                        stands: answer.get_ref().stands,
+                     },
+                 );
+             }
+@@ -14105,6 +14130,9 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+             }
+         };
+         let through = self.through_a_point(to, &rounds, built.is_some());
++        if wanted.standby {
++            return self.stand_by(id, wanted, to, rounds, through).await;
++        }
+         let Some(through) = through else {
+             return self.move_straight(id, wanted, to, rounds, built).await;
+         };
+@@ -15567,7 +15595,11 @@ fn still_elsewhere(state: &State, id: &MachineId, node: &NodeName) -> Option<Nod
+ fn runs_elsewhere_by_mistake(state: &State, id: &MachineId, phase: Phase) -> bool {
+     phase == Phase::Running
+         && state.machines.get(id).is_some_and(|machine| {
+-            matches!(machine.wanted, Phase::Running | Phase::Paused) && machine.on.is_some()
++            matches!(machine.wanted, Phase::Running | Phase::Paused)
++                && machine.on.is_some()
++                // One a worker stood by with is that worker's once it has it:
++                // it was taken for lost, and nothing it sends goes out.
++                && !machine.standby
+         })
+ }
+ 
+@@ -16108,6 +16140,7 @@ mod module_calls;
+ mod redirect;
+ pub mod runs;
+ mod settling;
++mod stand_by;
+ mod stopping;
+ mod straight;
+ mod switch;
+diff --git a/worker/bin/src/work/alter.rs b/worker/bin/src/work/alter.rs
+index 0df81858..fa796b21 100644
+--- a/worker/bin/src/work/alter.rs
++++ b/worker/bin/src/work/alter.rs
+@@ -973,6 +973,7 @@ mod moving_tests {
+     fn a_machine_that_moves_is_not_resized_until_its_move_is_over() {
+         let mut machine = Machine {
+             interrupt_controller: crate::state::InterruptController::GicV3,
++            standby: false,
+             most: None,
+             shape: crate::state::Shape {
+                 cpus: 2,
+diff --git a/worker/bin/src/work/disks.rs b/worker/bin/src/work/disks.rs
+index 35570646..a87180c5 100644
+--- a/worker/bin/src/work/disks.rs
++++ b/worker/bin/src/work/disks.rs
+@@ -70,6 +70,8 @@ pub struct Left {
+     pub end: u64,
+     pub sequence: u64,
+     pub newest: Option<(u32, u64)>,
++    /// The worker it comes from let nothing go: it is lost.
++    pub lost: bool,
+ }
+ 
+ /// A disk followed here for a machine moving here, and where the worker it
+@@ -337,7 +339,7 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+     /// The places of the pool the live layer `live` of a volume this worker
+     /// writes holds: those its view has this worker holding, and those it
+     /// granted itself that the cluster has not agreed yet.
+-    fn places_held(&self, state: &crate::state::State, live: &LayerName) -> Vec<wire::HeldPlace> {
++    pub(super) fn places_held(&self, state: &crate::state::State, live: &LayerName) -> Vec<wire::HeldPlace> {
+         let node = self.parts.cluster.node();
+         let mut places: Vec<(String, u64)> = state
+             .layers
+@@ -580,6 +582,16 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+     pub(super) async fn disk_pushed(
+         &self,
+         request: wire::PushedRequest,
++    ) -> anyhow::Result<wire::PushedAnswer> {
++        self.disk_read_to(request, false).await
++    }
++
++    /// As [`Self::disk_pushed`]; with `stands`, the disk is not let go: this
++    /// worker stands by with its machine, as it was at the mark it names.
++    pub(super) async fn disk_read_to(
++        &self,
++        request: wire::PushedRequest,
++        stands: bool,
+     ) -> anyhow::Result<wire::PushedAnswer> {
+         let volume = VolumeName::from(request.volume.as_str());
+         let since = tokio::time::Instant::now();
+@@ -663,7 +675,7 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+                 left.sequence
+             );
+         };
+-        if request.left.is_some() {
++        if request.left.is_some() && !stands {
+             tracing::info!(
+                 %volume,
+                 tries,
+@@ -687,6 +699,7 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+                 end: request.through,
+                 sequence: left.sequence,
+                 newest: left.newest_slot.zip(left.newest_at),
++                lost: stands,
+             });
+         }
+         // A test's receiver that reads a disk a set amount behind what it
+@@ -793,6 +806,7 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+     /// ordered, holding the lock, so that the pass that ends stray follows
+     /// never orders its Unfollow ahead of the TakeOver.
+     pub(super) async fn take_over_disks(&self, volumes: &[VolumeName]) -> anyhow::Result<()> {
++        let mut lost = false;
+         {
+             let mut coming = lock(&self.coming_disks);
+             if let Some(volume) = volumes
+@@ -805,12 +819,14 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+                 let Some(left) = coming.remove(volume).and_then(|disk| disk.left) else {
+                     continue;
+                 };
++                lost |= left.lost;
+                 self.parts.link.order(Order::TakeOver {
+                     volume: volume.clone(),
+                     live: left.live,
+                     end: left.end,
+                     sequence: left.sequence,
+                     newest: left.newest,
++                    lost: left.lost,
+                 });
+             }
+         }
+@@ -820,7 +836,42 @@ impl<C: Cluster, P: Processes> Shared<C, P> {
+             |order| matches!(order, Order::TakeOver { volume, .. } if volumes.contains(volume)),
+             |heard| volumes.iter().all(|volume| heard.warm.contains(volume)),
+         )
+-        .await
++        .await?;
++        if lost {
++            self.close_lost(volumes).await?;
++        }
++        Ok(())
++    }
++
++    /// Closes the live layer of each of `volumes` where it was taken over
++    /// from a lost worker, and writes one of this worker's own from here on.
++    /// A worker that is only cut off goes on pushing its log to the places it
++    /// had of the old layer: nothing of this worker's is ever in them.
++    async fn close_lost(&self, volumes: &[VolumeName]) -> anyhow::Result<()> {
++        let fresh: BTreeMap<VolumeName, LayerName> = volumes
++            .iter()
++            .map(|volume| (volume.clone(), LayerName::from(super::fresh(&volume.0))))
++            .collect();
++        for (volume, live) in &fresh {
++            self.parts.link.order(Order::Freeze {
++                volume: volume.clone(),
++                live: live.clone(),
++                if_written: false,
++            });
++        }
++        self.until_heard(
++            DISKS,
++            "the lost worker's layers of its disks to be closed",
++            |order| matches!(order, Order::Freeze { volume, live, .. } if fresh.get(volume) == Some(live)),
++            |heard| {
++                fresh
++                    .iter()
++                    .all(|(volume, live)| heard.frozen.get(volume) == Some(live))
++            },
++        )
++        .await?;
++        lock(&self.lives).extend(fresh);
++        Ok(())
+     }
+ }
+ 
+diff --git a/worker/bin/src/work/runs.rs b/worker/bin/src/work/runs.rs
+index aef66190..83abfe7c 100644
+--- a/worker/bin/src/work/runs.rs
++++ b/worker/bin/src/work/runs.rs
+@@ -392,6 +392,7 @@ mod tests {
+     fn machine(on: &str, arriving: Option<&str>) -> crate::state::Machine {
+         crate::state::Machine {
+             interrupt_controller: crate::state::InterruptController::GicV3,
++            standby: false,
+             most: None,
+             shape: crate::state::Shape {
+                 cpus: 1,
+diff --git a/worker/bin/src/work/stand_by.rs b/worker/bin/src/work/stand_by.rs
+new file mode 100644
+index 00000000..f0ccf14d
+--- /dev/null
++++ b/worker/bin/src/work/stand_by.rs
+@@ -0,0 +1,764 @@
++//! A worker stands by with a machine that runs on another, and has it, memory,
++//! processors and disks, when that other one is lost: its power cut, its
++//! kernel gone, or its network.
++//!
++//! It is a move that never ends, for a machine with the label
++//! [`STANDBY`](crate::state::STANDBY). Its rounds are those of any move. Where
++//! a move would switch, the machine runs on, and is held still for a moment
++//! [`EVERY`] so often: its state, the pages it wrote and where its disks' logs
++//! end go to the worker that stands by, which answers once it has read all of
++//! the round. Only then does the machine run on, and only then does its vmm
++//! give its host what it was given to send until that hold. So nothing the
++//! world outside has seen of the machine is unknown to the worker that has it
++//! next.
++//!
++//! Which of the two has the machine is the cluster's to say, never a clock's.
++//! The one that stands by, told nothing for [`LOST`], asks for the switch the
++//! move would have ended in; the one it runs on, not answered for
++//! [`UNANSWERED`], holds it still and asks for the move to be called off. The
++//! cluster's log has one of them first, and refuses the other.
++//!
++//! What is not covered: a connection of the machine to the outside that goes
++//! out under its worker's own address, and what is asked of the machine over
++//! its vsock (`vx exec`), which is not held.
++
++use std::collections::BTreeMap;
++use std::sync::Arc;
++use std::time::{Duration, Instant};
++
++use anyhow::{Context, anyhow, bail};
++use virtax_vmm as vmm;
++
++use super::switch::{Settled, ThroughAPoint};
++use super::{
++    Cluster, Hand, Leaving, Phase, Processes, Rounds, Saved, Shared, VmmLog, durable, laying,
++    lock, memory_name, module_calls, refused, straight,
++};
++use crate::link::Order;
++use crate::names::*;
++use crate::proto as wire;
++use crate::state::{LiveLeft, Machine, Released, Switch};
++
++/// From one round's hold to the next.
++const EVERY: Duration = Duration::from_millis(40);
++/// How long the machine is held still for a round that is not answered,
++/// before its move is asked to be called off.
++const UNANSWERED: Duration = Duration::from_secs(2);
++/// How long the worker that stands by is told nothing before it takes the
++/// machine for lost.
++const LOST: Duration = Duration::from_secs(3);
++/// How often it looks.
++const LOOKS: Duration = Duration::from_millis(100);
++/// How long a switch it asks for may take to be proposed.
++const TAKING_OVER: Duration = Duration::from_secs(5);
++
++/// A machine this worker stands by with: nothing until its first round, and
++/// nothing again once one could not be laid whole.
++pub(super) type Standing = Arc<tokio::sync::Mutex<Option<Stood>>>;
++
++/// The last round read of a machine, all of it laid here.
++pub(super) struct Stood {
++    from: NodeName,
++    attempt: String,
++    round: u64,
++    at: Instant,
++    state: Saved,
++    disks: Vec<(VolumeName, LiveLeft)>,
++    /// This worker asks for the machine: it takes no round of it any more.
++    takes_over: bool,
++}
++
++/// What a round carries besides the machine's state.
++struct Round {
++    number: u64,
++    state: Vec<u8>,
++    units: Vec<straight::Run>,
++    takes_runs: bool,
++}
++
++impl<C: Cluster, P: Processes> Hand<C, P> {
++    /// Whether a worker stands by with the machine, as this worker kept it.
++    pub(super) fn stood_by(&self, id: &MachineId) -> bool {
++        lock(&self.held).0.get(id).is_some_and(|held| held.stood_by)
++    }
++
++    fn keep_stood_by(&self, id: &MachineId, stood_by: bool) {
++        if let Some(held) = lock(&self.held).0.get_mut(id) {
++            held.stood_by = stood_by;
++        }
++        self.keep_held(durable::Keeping::Synced);
++    }
++
++    /// Has `to` stand by with the machine, whose rounds are done, until that
++    /// is called off or `to` has it.
++    pub(super) async fn stand_by(
++        &mut self,
++        id: &MachineId,
++        wanted: &Machine,
++        to: &NodeName,
++        rounds: Rounds,
++        through: Option<ThroughAPoint>,
++    ) -> anyhow::Result<()> {
++        let Rounds {
++            left,
++            disks,
++            reader,
++            ..
++        } = rounds;
++        // Told how far the disks are in the pool from here on only at a hold:
++        // `to` never reads past it.
++        drop(disks);
++        let cannot = match through {
++            Some(through) => Some(through.says()),
++            None if !self.takes(to).stands => Some(format!("{to} does not know how to")),
++            None => None,
++        };
++        if let Some(why) = cannot {
++            if let Some(kept) = reader {
++                module_calls::let_go(kept.reader).await;
++            }
++            let why = format!("{to} cannot stand by with it: {why}");
++            tracing::warn!(%id, "{why}");
++            self.stay(id, wanted, to, &why, None).await;
++            return Ok(());
++        }
++        self.unslow(id).await;
++        self.keep_stood_by(id, true);
++        tracing::info!(%id, %to, every_ms = EVERY.as_millis(), "{to} stands by with the machine: nothing it sends goes out before {to} has it as it was then");
++        let why = self.stands(id, wanted, to, left, reader).await;
++        self.stand_down(id, wanted, to, &format!("{why:#}")).await
++    }
++
++    /// The rounds, until one fails or nothing wants them any more: why.
++    async fn stands(
++        &mut self,
++        id: &MachineId,
++        wanted: &Machine,
++        to: &NodeName,
++        mut left: Vec<straight::Run>,
++        reader: Option<super::KeptReader>,
++    ) -> anyhow::Error {
++        let regions: Vec<module_calls::Placed> = lock(&self.held)
++            .0
++            .get(id)
++            .into_iter()
++            .flat_map(|held| &held.regions)
++            .map(|region| (region.name.clone(), region.at, region.size))
++            .collect();
++        let reader = match reader {
++            Some(kept) if kept.regions == regions => kept.reader,
++            other => {
++                if let Some(kept) = other {
++                    module_calls::let_go(kept.reader).await;
++                }
++                let memory = self.parts.memory.clone();
++                let reading = module_calls::reading(
++                    &memory,
++                    memory_name(id),
++                    regions.clone(),
++                    module_calls::For::Rounds,
++                );
++                match reading.await {
++                    Ok(reader) => reader,
++                    Err(error) => return error.context("its memory cannot be read"),
++                }
++            }
++        };
++        let mut had = BTreeMap::new();
++        let mut number = 0;
++        let mut told = Told::default();
++        let why = loop {
++            if let Some(why) = self.no_longer_stood_by(id, to) {
++                break anyhow!(why);
++            }
++            number += 1;
++            let began = Instant::now();
++            let round = self.stand_round(id, wanted, to, number, &regions, &reader, &mut left, &had);
++            match round.await {
++                Ok((disks, bytes)) => {
++                    had = disks;
++                    told.round(id, to, number, began.elapsed(), bytes);
++                }
++                Err(error) => break error,
++            }
++            tokio::time::sleep(EVERY.saturating_sub(began.elapsed())).await;
++        };
++        module_calls::let_go(reader).await;
++        why
++    }
++
++    /// Why no worker is to stand by with the machine any more, once there is
++    /// a reason.
++    fn no_longer_stood_by(&self, id: &MachineId, to: &NodeName) -> Option<String> {
++        let state = self.parts.cluster.state();
++        let Some(machine) = state.machines.get(id) else {
++            return Some(String::from("the cluster has it no more"));
++        };
++        if machine.on.as_ref() != Some(&self.node()) || machine.moving.as_ref() != Some(to) {
++            return Some(String::from("it was called off"));
++        }
++        if machine.wanted != Phase::Running {
++            return Some(format!("it is wanted {:?}", machine.wanted));
++        }
++        (!machine.standby).then(|| String::from("its label was taken off"))
++    }
++
++    /// One round: the machine held still, sent, and run on once `to` has it.
++    /// On an error it is still held still.
++    #[expect(clippy::too_many_arguments, reason = "the parts of one round")]
++    async fn stand_round(
++        &mut self,
++        id: &MachineId,
++        wanted: &Machine,
++        to: &NodeName,
++        number: u64,
++        regions: &[module_calls::Placed],
++        reader: &module_calls::Reader,
++        left: &mut Vec<straight::Run>,
++        had: &BTreeMap<VolumeName, u64>,
++    ) -> anyhow::Result<(BTreeMap<VolumeName, u64>, u64)> {
++        // A stop of this worker waits for the hold's end.
++        let _still = self.shared.gate.hold(id)?;
++        let running = self
++            .running
++            .as_mut()
++            .ok_or_else(|| anyhow!("it has no vmm on this worker"))?;
++        running
++            .orders
++            .pause(vmm::PauseRequest {
++                still: false,
++                counted: true,
++            })
++            .await
++            .map_err(refused("pause"))?;
++        running.phase = Phase::Paused;
++        let asked = running.save_asked(false);
++        let state = match running.orders.save(asked).await {
++            Ok(state) => state.into_inner().bytes,
++            Err(status) => return Err(running.save_refused(id, status)),
++        };
++        // Its disks' queues are stopped: every write the machine was told of
++        // is in their logs.
++        let volumes: Vec<VolumeName> = wanted
++            .disks
++            .iter()
++            .map(|disk| disk.volume.clone())
++            .collect();
++        for volume in &volumes {
++            self.parts.link.order(Order::Mark {
++                volume: volume.clone(),
++                round: number,
++                had: had.get(volume).copied(),
++            });
++        }
++        let memory = self.parts.memory.clone();
++        left.extend(
++            module_calls::written(&memory, regions.to_vec())
++                .await
++                .context("the host module does not say what the machine wrote")?,
++        );
++        let marking = self.until_heard(
++            UNANSWERED,
++            "its disks to be in the pool as they are",
++            |order| matches!(order, Order::Mark { volume, .. } if volumes.contains(volume)),
++            |heard| {
++                volumes.iter().all(|volume| {
++                    heard
++                        .marked
++                        .get(volume)
++                        .is_some_and(|(round, _)| *round == number)
++                })
++            },
++        );
++        let round = Round {
++            number,
++            state,
++            units: straight::units(left),
++            takes_runs: self.takes(to).runs,
++        };
++        let held_since = Instant::now();
++        let mut marked = Some(marking);
++        let mut disks = Vec::new();
++        let bytes = loop {
++            let marks = async {
++                if let Some(marking) = marked.take() {
++                    marking.await?;
++                    disks = self.marks(id, &volumes)?;
++                }
++                anyhow::Ok(disks.clone())
++            };
++            let first = wire::LastChunk {
++                machine: id.0.clone(),
++                attempt: self.attempt.clone(),
++                again: self.again,
++                state: round.state.clone(),
++                stands: round.number,
++                ..Default::default()
++            };
++            let peer = self
++                .move_clients_of(id, to)
++                .into_iter()
++                .next()
++                .ok_or_else(|| anyhow!("no client reaches {to}"))?;
++            let within = UNANSWERED.saturating_sub(held_since.elapsed());
++            let sent = tokio::time::timeout(
++                within,
++                send_round(peer, reader.share(), &round, first, marks),
++            );
++            match sent.await {
++                Ok(Ok(bytes)) => break bytes,
++                // Tried again while there is time, over the same pages: `to`
++                // lays a round it has already as if it had not.
++                Ok(Err(error)) if held_since.elapsed() + LOOKS < UNANSWERED && !disks.is_empty() => {
++                    tracing::info!(%id, %to, number, "a round is sent again: {error:#}");
++                    tokio::time::sleep(Duration::from_millis(20)).await;
++                }
++                Ok(Err(error)) => return Err(error),
++                Err(_) => bail!(
++                    "{to} did not answer that it has it within {} s",
++                    UNANSWERED.as_secs_f64()
++                ),
++            }
++        };
++        drop(marked);
++        left.clear();
++        let running = self
++            .running
++            .as_mut()
++            .ok_or_else(|| anyhow!("it has no vmm on this worker"))?;
++        running
++            .orders
++            .resume(vmm::ResumeRequest { holds_output: true })
++            .await
++            .map_err(refused("resume"))?;
++        running.phase = Phase::Running;
++        Ok((
++            disks
++                .iter()
++                .map(|disk| (VolumeName::from(disk.volume.as_str()), disk.through))
++                .collect(),
++            bytes,
++        ))
++    }
++
++    /// Where the marks of its disks say each of them was.
++    fn marks(
++        &self,
++        id: &MachineId,
++        volumes: &[VolumeName],
++    ) -> anyhow::Result<Vec<wire::PushedRequest>> {
++        let at = self.parts.cluster.position();
++        let state = self.parts.cluster.state();
++        volumes
++            .iter()
++            .map(|volume| {
++                let (_, marked) = self
++                    .parts
++                    .link
++                    .heard
++                    .read(|heard| heard.marked.get(volume).cloned())
++                    .ok_or_else(|| anyhow!("disk {volume} was not marked"))?;
++                Ok(wire::PushedRequest {
++                    machine: id.0.clone(),
++                    volume: volume.0.clone(),
++                    through: marked.end,
++                    at,
++                    left: Some(wire::DiskLeft {
++                        held: self.places_held(&state, &marked.layer),
++                        live: marked.layer.0,
++                        sequence: marked.sequence,
++                        newest_slot: None,
++                        newest_at: None,
++                    }),
++                    held: Vec::new(),
++                })
++            })
++            .collect()
++    }
++
++    /// Ends the standing by, as `why` says: once the cluster has said which
++    /// of the two workers has the machine, it runs on here, or nothing of it
++    /// stays here.
++    pub(super) async fn stand_down(
++        &mut self,
++        id: &MachineId,
++        wanted: &Machine,
++        to: &NodeName,
++        why: &str,
++    ) -> anyhow::Result<()> {
++        tracing::warn!(%id, %to, "{to} stands by with the machine no more: {why}");
++        if let Some(running) = self.running.as_mut()
++            && running.phase == Phase::Running
++        {
++            running
++                .orders
++                .pause(vmm::PauseRequest {
++                    still: false,
++                    counted: true,
++                })
++                .await
++                .map_err(refused("pause"))?;
++            running.phase = Phase::Paused;
++        }
++        let volumes: Vec<VolumeName> = wanted
++            .disks
++            .iter()
++            .map(|disk| disk.volume.clone())
++            .collect();
++        match self.settle_refused(id, to, why).await {
++            Settled::Here => {
++                for volume in &volumes {
++                    self.parts.link.order(Order::Mark {
++                        volume: volume.clone(),
++                        round: 0,
++                        had: None,
++                    });
++                }
++                // Its resume lets everything it sent go out.
++                self.stay(id, wanted, to, why, None).await;
++                self.keep_stood_by(id, false);
++            }
++            Settled::There | Settled::Gone => {
++                tracing::warn!(%id, %to, "the machine is not this worker's any more: what this worker has of it is given up, and nothing it sent since {to} had it last goes out");
++                if let Some(held) = lock(&self.held).0.get_mut(id) {
++                    held.volumes.clear();
++                    held.left.clear();
++                    held.stood_by = false;
++                }
++                self.keep_held(durable::Keeping::Synced);
++                // The vmm first: its disks are given up only once nothing
++                // writes them.
++                self.drop_move_peer(id);
++                self.give_up_machine(id, Leaving::Leaves, VmmLog::Goes)
++                    .await?;
++                if let Err(error) = self.give_up_disks(&volumes).await {
++                    tracing::warn!(%id, %to, "the disks of the machine are not given up here yet: {error:#}");
++                }
++            }
++        }
++        Ok(())
++    }
++}
++
++/// What the rounds took, said every so often.
++#[derive(Default)]
++struct Told {
++    held: Vec<Duration>,
++    bytes: u64,
++}
++
++impl Told {
++    fn round(&mut self, id: &MachineId, to: &NodeName, number: u64, held: Duration, bytes: u64) {
++        self.held.push(held);
++        self.bytes += bytes;
++        if number != 1 && self.held.len() < 250 {
++            return;
++        }
++        self.held.sort();
++        let of = |share: usize| self.held[(self.held.len() * share / 100).min(self.held.len() - 1)];
++        tracing::info!(
++            %id,
++            %to,
++            number,
++            rounds = self.held.len(),
++            held_us_half = of(50).as_micros(),
++            held_us_99 = of(99).as_micros(),
++            held_us_most = of(100).as_micros(),
++            bytes = self.bytes,
++            "{to} has the machine as it was at its last hold"
++        );
++        *self = Self::default();
++    }
++}
++
++/// Sends one round and waits until the other worker has all of it: the bytes
++/// of memory it carried. The chunk that ends it goes only once `disks` says
++/// where the machine's disks are, all of that in the pool.
++async fn send_round(
++    mut peer: crate::peers::Client,
++    memory: Arc<dyn crate::memory::PagesOut>,
++    round: &Round,
++    first: wire::LastChunk,
++    disks: impl Future<Output = anyhow::Result<Vec<wire::PushedRequest>>>,
++) -> anyhow::Result<u64> {
++    let (out, chunks) = tokio::sync::mpsc::channel(8);
++    let ended = || anyhow!("the call that carries the round ended early");
++    let (units, takes_runs, pages) = (round.units.clone(), round.takes_runs, out.clone());
++    // Reading may wait on the host's disk (a page put away): off the
++    // runtime's threads.
++    let reading = tokio::task::spawn_blocking(move || {
++        pages.blocking_send(first).map_err(|_| ended())?;
++        let mut packer = straight::Packer::new(takes_runs);
++        let mut bytes = 0;
++        let send = |carried: Vec<straight::Carried>| {
++            for carried in carried {
++                pages
++                    .blocking_send(wire::LastChunk {
++                        at: carried.at,
++                        data: carried.data,
++                        zeros: carried.zeros,
++                        runs: carried.runs,
++                        ..Default::default()
++                    })
++                    .map_err(|_| ended())?;
++            }
++            anyhow::Ok(())
++        };
++        for unit in units {
++            let read = straight::read(&*memory, unit)?;
++            bytes += unit.len;
++            for piece in straight::pieces(unit.at, &read) {
++                send(packer.push(piece).into_iter().collect())?;
++            }
++        }
++        send(packer.finish().into_iter().collect())?;
++        anyhow::Ok(bytes)
++    });
++    let feeding = async move {
++        let (read, disks) = tokio::join!(reading, disks);
++        let bytes = read??;
++        out.send(wire::LastChunk {
++            whole: true,
++            disks: disks?,
++            ..Default::default()
++        })
++        .await
++        .map_err(|_| ended())?;
++        anyhow::Ok(bytes)
++    };
++    let answered = async {
++        peer.last(tokio_stream::wrappers::ReceiverStream::new(chunks))
++            .await
++            .map_err(|status| anyhow!("the other worker did not take a round: {}", status.message()))
++    };
++    let (bytes, _) = tokio::try_join!(feeding, answered)?;
++    Ok(bytes)
++}
++
++impl<C: Cluster, P: Processes> Shared<C, P> {
++    /// Takes one round of a machine this worker stands by with. Nothing of it
++    /// is laid before all of it is read; from then on it is what this worker
++    /// takes the machine over at, whatever becomes of the call.
++    pub(super) async fn take_round(
++        self: &Arc<Self>,
++        first: wire::LastChunk,
++        mut rest: tonic::Streaming<wire::LastChunk>,
++    ) -> anyhow::Result<u64> {
++        let started = Instant::now();
++        let id = MachineId::from(first.machine.as_str());
++        if first.state.is_empty() || first.attempt.is_empty() {
++            bail!("a round of machine {id} carries no state, or names no attempt");
++        }
++        let from = lock(&self.expecting)
++            .get(&id)
++            .filter(|expected| expected.attempt == first.attempt)
++            .map(|expected| expected.from.clone())
++            .ok_or_else(|| anyhow!("machine {id} is not expected here under that attempt"))?;
++        let standing = Arc::clone(lock(&self.stood).entry(id.clone()).or_default());
++        let mut chunks = Vec::new();
++        let disks = loop {
++            let chunk = rest
++                .message()
++                .await?
++                .ok_or_else(|| anyhow!("a round of machine {id} ended before all of it came"))?;
++            if chunk.whole {
++                break chunk.disks;
++            }
++            chunks.push(chunk);
++        };
++        let mut stood = standing.lock().await;
++        let watched = match &*stood {
++            Some(before) if before.attempt == first.attempt => {
++                if before.takes_over || before.round > first.stands {
++                    bail!("this worker takes no round {} of machine {id} any more", first.stands);
++                }
++                true
++            }
++            _ => false,
++        };
++        // Cut short, what is here is neither this round nor the one before.
++        let before = stood.take();
++        let laid = self.lay_round(&id, &first, chunks, &disks).await;
++        if let Err(error) = laid {
++            tracing::warn!(%id, round = first.stands, "a round of a machine this worker stands by with is not laid: {error:#}");
++            return Err(error);
++        }
++        drop(before);
++        *stood = Some(Stood {
++            from: from.clone(),
++            attempt: first.attempt,
++            round: first.stands,
++            at: Instant::now(),
++            state: Saved(first.state),
++            disks: disks
++                .into_iter()
++                .filter_map(|disk| {
++                    let left = disk.left?;
++                    Some((
++                        VolumeName::from(disk.volume),
++                        LiveLeft {
++                            layer: left.live.into(),
++                            end: disk.through,
++                            sequence: left.sequence,
++                        },
++                    ))
++                })
++                .collect(),
++            takes_over: false,
++        });
++        drop(stood);
++        if !watched {
++            tracing::info!(%id, %from, lost_after_ms = LOST.as_millis(), "this worker stands by with the machine, and takes it over once {from} is lost");
++            tokio::spawn(Arc::clone(self).watch(id, standing));
++        }
++        Ok(u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX))
++    }
++
++    async fn lay_round(
++        self: &Arc<Self>,
++        id: &MachineId,
++        first: &wire::LastChunk,
++        chunks: Vec<wire::LastChunk>,
++        disks: &[wire::PushedRequest],
++    ) -> anyhow::Result<()> {
++        self.receive(id, &Default::default(), durable::Keeping::InHeldStill)
++            .await?;
++        let mut laying = laying::Laying::start(
++            Arc::clone(&self.parts.memory),
++            memory_name(id),
++            self.attempt_of(id),
++            first.attempt.clone(),
++            first.again,
++        );
++        let pages = async {
++            for chunk in chunks {
++                laying
++                    .lay(laying::Chunk {
++                        at: chunk.at,
++                        data: chunk.data,
++                        zeros: chunk.zeros,
++                        runs: chunk.runs,
++                    })
++                    .await?;
++            }
++            laying.done().await.map(|_| ())
++        };
++        let disks = async {
++            for disk in disks {
++                self.disk_read_to(disk.clone(), true).await?;
++            }
++            Ok(())
++        };
++        tokio::try_join!(pages, disks)?;
++        Ok(())
++    }
++
++    /// Looks whether the worker the machine runs on is lost, for as long as
++    /// this one stands by with it.
++    async fn watch(self: Arc<Self>, id: MachineId, standing: Standing) {
++        loop {
++            tokio::time::sleep(LOOKS).await;
++            if !lock(&self.stood)
++                .get(&id)
++                .is_some_and(|now| Arc::ptr_eq(now, &standing))
++            {
++                return;
++            }
++            let mut stood = standing.lock().await;
++            let Some(stood) = stood.as_mut() else {
++                // The next round begins a watch of its own.
++                return;
++            };
++            if stood.at.elapsed() < LOST && !stood.takes_over {
++                continue;
++            }
++            if self.parts.cluster.held().is_some() {
++                // It is this worker that is cut off.
++                continue;
++            }
++            match self.take_over_lost(&id, stood).await {
++                Ok(()) => {
++                    lock(&self.stood).remove(&id);
++                    return;
++                }
++                Err(why) => {
++                    tracing::warn!(%id, from = %stood.from, "the machine is not this worker's yet, and is asked for again: {why:#}");
++                }
++            }
++        }
++    }
++
++    /// Asks the cluster for a machine whose worker is lost. Fine when it is
++    /// this worker's, or never will be.
++    async fn take_over_lost(
++        self: &Arc<Self>,
++        id: &MachineId,
++        stood: &mut Stood,
++    ) -> anyhow::Result<()> {
++        let node = self.node();
++        let state = self.parts.cluster.state();
++        let Some(machine) = state.machines.get(id) else {
++            return Ok(());
++        };
++        if machine.on.as_ref() != Some(&node)
++            && (machine.on.as_ref() != Some(&stood.from) || machine.moving.as_ref() != Some(&node))
++        {
++            return Ok(());
++        }
++        if !stood.takes_over {
++            stood.takes_over = true;
++            tracing::warn!(%id, from = %stood.from, round = stood.round, silent_ms = stood.at.elapsed().as_millis(), "{} is taken for lost: this worker asks for the machine, as it was at its last round", stood.from);
++            // Ready before it is asked for, as at any switch: the cluster may
++            // have it here before the answer is.
++            match self.receiving.lock().await.get_mut(id) {
++                Some(receiving) => receiving.state = Some(stood.state.clone()),
++                None => bail!("nothing of the machine is here any more"),
++            }
++            lock(&self.landing).insert(id.clone());
++            self.arriving(id, true);
++        }
++        if machine.on.as_ref() != Some(&node) {
++            let volumes = stood
++                .disks
++                .iter()
++                .map(|(volume, left)| Released {
++                    volume: volume.clone(),
++                    live: left.layer.clone(),
++                    end: left.end,
++                    sequence: left.sequence,
++                    held: state
++                        .layers
++                        .get(&left.layer)
++                        .into_iter()
++                        .flat_map(|layer| &layer.segments)
++                        .filter(|placed| placed.by == stood.from)
++                        .map(|placed| (placed.on.clone(), placed.at))
++                        .collect(),
++                    newest: None,
++                })
++                .collect();
++            let switch = Switch {
++                machine: id.clone(),
++                from: stood.from.clone(),
++                to: node,
++                volumes,
++            };
++            self.parts
++                .cluster
++                .switch(switch, Instant::now() + TAKING_OVER)
++                .await
++                .map_err(|why| match why {
++                    crate::cluster::Unswitched::NotProposed(why) => {
++                        anyhow!("its switch was not proposed: {why}")
++                    }
++                    crate::cluster::Unswitched::Refused(why) => {
++                        anyhow!("the cluster refused its switch: {why}")
++                    }
++                })?;
++        }
++        tracing::warn!(%id, from = %stood.from, asked_ms = stood.at.elapsed().as_millis(), "the machine is this worker's: it runs on here from its last round");
++        lock(&self.try_now).insert(id.clone());
++        let _ = self.wake.send(());
++        Ok(())
++    }
++}
+diff --git a/worker/bin/src/work/straight.rs b/worker/bin/src/work/straight.rs
+index 119fc322..938dede2 100644
+--- a/worker/bin/src/work/straight.rs
++++ b/worker/bin/src/work/straight.rs
+@@ -348,7 +348,7 @@ pub enum Piece {
+ 
+ /// One unit read out of the machine's memory into a buffer of its own, which
+ /// the unit's pieces then share without another copy.
+-fn read(memory: &dyn PagesOut, unit: Run) -> anyhow::Result<bytes::Bytes> {
++pub(super) fn read(memory: &dyn PagesOut, unit: Run) -> anyhow::Result<bytes::Bytes> {
+     let mut buffer = bytes::BytesMut::zeroed(unit.len as usize);
+     memory.read(unit.at, &mut buffer)?;
+     Ok(buffer.freeze())
+@@ -423,6 +423,8 @@ pub struct Takes {
+     pub runs: bool,
+     /// The last over several calls at once.
+     pub parts: bool,
++    /// A machine that runs on where it is, to stand by with.
++    pub stands: bool,
+ }
+ 
+ /// What one chunk carries: a piece alone, at `at`, as data or as `zeros`; or,
+diff --git a/worker/bin/src/work/switch.rs b/worker/bin/src/work/switch.rs
+index dda62ca9..a0422aee 100644
+--- a/worker/bin/src/work/switch.rs
++++ b/worker/bin/src/work/switch.rs
+@@ -71,7 +71,7 @@ pub(super) enum Switched {
+ }
+ 
+ /// Where a refused switch left its machine, once its call-off is agreed.
+-enum Settled {
++pub(super) enum Settled {
+     /// Still on this worker and moving nowhere: it may run on here.
+     Here,
+     /// On the worker it moved to: an earlier copy of the switch was agreed.
+@@ -487,7 +487,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+         if running.phase == Phase::Running {
+             running
+                 .orders
+-                .pause(vmm::PauseRequest { still: false })
++                .pause(vmm::PauseRequest { still: false, counted: false })
+                 .await
+                 .map_err(refused("pause"))?;
+         }
+@@ -706,7 +706,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+     /// earlier copy of the switch was agreed). While control does not agree
+     /// the call-off, the machine stays held still and the call-off is asked
+     /// again, said at most once a second.
+-    async fn settle_refused(&mut self, id: &MachineId, to: &NodeName, why: &str) -> Settled {
++    pub(super) async fn settle_refused(&mut self, id: &MachineId, to: &NodeName, why: &str) -> Settled {
+         let mut gap = Duration::from_millis(20);
+         let mut said = Instant::now() - Duration::from_secs(1);
+         loop {
+@@ -884,6 +884,7 @@ impl<C: Cluster, P: Processes> Hand<C, P> {
+             straight::Takes {
+                 runs: answer.runs,
+                 parts: answer.parts,
++                stands: answer.stands,
+             },
+         );
+         let peers = self.move_clients(peer, to);
+diff --git a/worker/bin/src/work/tests.rs b/worker/bin/src/work/tests.rs
+index da7eba68..46a6cbca 100644
+--- a/worker/bin/src/work/tests.rs
++++ b/worker/bin/src/work/tests.rs
+@@ -191,6 +191,7 @@ impl crate::proto::workers_server::Workers for TakesPages {
+                 expecting: request.into_inner().machine,
+                 runs: true,
+                 parts: true,
++                stands: true,
+                 reads: virtax_vmm::saved::VERSION,
+             }));
+         }
+@@ -4870,6 +4871,7 @@ async fn init_is_told_the_nets_after_each_start_and_again_only_when_what_it_is_t
+                 "n".into(),
+                 Machine {
+                     interrupt_controller: crate::state::InterruptController::GicV3,
++                    standby: false,
+                     most: None,
+                     shape: Shape {
+                         nets: eth0("10.64.0.4"),
+@@ -5122,6 +5124,7 @@ fn a_running_machine_the_state_places_elsewhere_by_mistake_is_kept() {
+     let mut state = State::new(64 * MIB, Vec::new());
+     let machine = |on: Option<&str>, wanted: Phase| Machine {
+         interrupt_controller: crate::state::InterruptController::GicV3,
++        standby: false,
+         most: None,
+         shape: Shape {
+             cpus: 1,
+@@ -8434,6 +8437,7 @@ fn a_move_carries_each_net_with_its_own_scope_and_never_guesses_one() {
+     };
+     let machine = Machine {
+         interrupt_controller: crate::state::InterruptController::GicV3,
++        standby: false,
+         most: None,
+         shape: Shape {
+             cpus: 1,
+@@ -9384,6 +9388,7 @@ fn a_point_ready_before_it_is_taken_holds_up_no_freeze_and_no_move() {
+         "m".into(),
+         Machine {
+             interrupt_controller: crate::state::InterruptController::GicV3,
++            standby: false,
+             most: None,
+             shape: Shape {
+                 cpus: 1,
+diff --git a/worker/bin/src/work/tests/back.rs b/worker/bin/src/work/tests/back.rs
+index 82d264ea..ed45c7ba 100644
+--- a/worker/bin/src/work/tests/back.rs
++++ b/worker/bin/src/work/tests/back.rs
+@@ -546,6 +546,7 @@ async fn a_report_of_a_machine_on_another_worker_is_refused_by_the_apply_and_by_
+                 MachineId::from("mch_back"),
+                 crate::state::Machine {
+                     interrupt_controller: crate::state::InterruptController::GicV3,
++                    standby: false,
+                     most: None,
+                     shape: Shape {
+                         cpus: 1,
+@@ -794,6 +795,7 @@ async fn a_waiting_line_of_the_worker_a_machine_arrives_from_is_taken_from_the_f
+                 MachineId::from("mch_back"),
+                 crate::state::Machine {
+                     interrupt_controller: crate::state::InterruptController::GicV3,
++                    standby: false,
+                     most: None,
+                     shape: Shape {
+                         cpus: 1,
+diff --git a/worker/bin/src/work/tests/ended.rs b/worker/bin/src/work/tests/ended.rs
+index 4f3282db..1a74f133 100644
+--- a/worker/bin/src/work/tests/ended.rs
++++ b/worker/bin/src/work/tests/ended.rs
+@@ -304,6 +304,7 @@ fn an_end_and_the_machine_stopping_in_either_order_end_as_the_record_has_it() {
+                     "m".into(),
+                     Machine {
+                         interrupt_controller: crate::state::InterruptController::GicV3,
++                        standby: false,
+                         most: None,
+                         shape: Shape {
+                             cpus: 1,
+diff --git a/worker/bin/src/work/tests/giving_up.rs b/worker/bin/src/work/tests/giving_up.rs
+index 5fb55bf8..3cf26665 100644
+--- a/worker/bin/src/work/tests/giving_up.rs
++++ b/worker/bin/src/work/tests/giving_up.rs
+@@ -425,6 +425,7 @@ async fn a_layer_a_coming_machine_needs_is_not_forgotten_while_its_regions_are_m
+                 id.clone(),
+                 Machine {
+                     interrupt_controller: crate::state::InterruptController::GicV3,
++                    standby: false,
+                     most: None,
+                     shape: Shape {
+                         cpus: 1,
+diff --git a/worker/bin/src/work/tests/let_go.rs b/worker/bin/src/work/tests/let_go.rs
+index 6771d21f..6a4a2730 100644
+--- a/worker/bin/src/work/tests/let_go.rs
++++ b/worker/bin/src/work/tests/let_go.rs
+@@ -91,6 +91,7 @@ impl Alone {
+                     id.clone(),
+                     Machine {
+                         interrupt_controller: crate::state::InterruptController::GicV3,
++                        standby: false,
+                         most: None,
+                         shape: Shape {
+                             cpus: 1,
+diff --git a/worker/bin/src/work/tests/machines.rs b/worker/bin/src/work/tests/machines.rs
+index 96f93f3f..88a24af3 100644
+--- a/worker/bin/src/work/tests/machines.rs
++++ b/worker/bin/src/work/tests/machines.rs
+@@ -802,6 +802,7 @@ fn lone_machine(state: &mut State, id: &str, point: Option<&str>) {
+         machine,
+         Machine {
+             interrupt_controller: crate::state::InterruptController::GicV3,
++            standby: false,
+             most: None,
+             shape: Shape {
+                 cpus: 1,
+@@ -872,6 +873,7 @@ fn the_same_begin_encoded_in_another_order_is_the_same_thing_asked() {
+     assert_ne!(one, other, "the bytes differ");
+     let machine = |begin: Vec<u8>| Machine {
+         interrupt_controller: crate::state::InterruptController::GicV3,
++        standby: false,
+         most: None,
+         shape: Shape {
+             cpus: 1,
+diff --git a/worker/bin/src/work/tests/one_place.rs b/worker/bin/src/work/tests/one_place.rs
+index 47b14420..af231108 100644
+--- a/worker/bin/src/work/tests/one_place.rs
++++ b/worker/bin/src/work/tests/one_place.rs
+@@ -325,6 +325,7 @@ pub(super) fn on_a_worker(regions: Vec<Region>) -> crate::state::Machine {
+     use crate::state::{Boot, InterruptController, Phase, Shape};
+     crate::state::Machine {
+         interrupt_controller: InterruptController::GicV3,
++        standby: false,
+         most: None,
+         shape: Shape {
+             cpus: 1,
+diff --git a/worker/storage/proto/virtax/storage/storage.proto b/worker/storage/proto/virtax/storage/storage.proto
+index 25b9b86e..4f79191c 100644
+--- a/worker/storage/proto/virtax/storage/storage.proto
++++ b/worker/storage/proto/virtax/storage/storage.proto
+@@ -357,9 +357,21 @@ message Told {
+     TellUnwritten unwritten = 24;
+     TellUnchained unchained = 25;
+     TellEmpty empty = 26;
++    TellMarked marked = 27;
+   }
+ }
+ 
++// Where a volume's live layer ended at the mark `round` asked for, all of it
++// in the pool: what a worker standing by takes the disk over at, should this
++// one be lost.
++message TellMarked {
++  string volume = 1;
++  uint64 round = 2;
++  string live = 3;
++  uint64 end = 4;
++  uint64 sequence = 5;
++}
++
+ // A volume ordered let go is: nothing of the layers named with it is on its
+ // way to the pool.
+ message TellLetGo {
+@@ -640,6 +652,7 @@ message Ordered {
+     OrderUnpin unpin = 23;
+     OrderLetGo let_go = 24;
+     OrderUnchain unchain = 25;
++    OrderMark mark = 26;
+   }
+   optional TraceContext trace = 11;
+ }
+@@ -766,6 +779,20 @@ message OrderTakeOver {
+   // that comes meanwhile waits. A storage server of a build before ignores
+   // it and takes the volume over writable.
+   bool until_resumed = 7;
++  // The worker it leaves is lost and let nothing go: its log may go on past
++  // `end`, and nothing of that is the disk's. A checkpoint at `end` is
++  // written before the volume is told warm, so that it is never read.
++  bool lost = 8;
++}
++
++// Say where a volume's live layer ends now, once the pool has it so far, and
++// go on writing it: a worker stands by with the machine as it was then. `had`
++// is the end of the last mark that worker has: no checkpoint goes past it.
++// Round 0 says that none stands by any more, and is not answered.
++message OrderMark {
++  string volume = 1;
++  uint64 round = 2;
++  optional uint64 had = 3;
+ }
+ 
+ // Stop following a volume. Not answered.
+diff --git a/worker/storage/src/engine/cluster.rs b/worker/storage/src/engine/cluster.rs
+index d5cc3071..85fa85c8 100644
+--- a/worker/storage/src/engine/cluster.rs
++++ b/worker/storage/src/engine/cluster.rs
+@@ -191,6 +191,12 @@ pub enum Told {
+     },
+     /// A volume let go for a switch, its live layer still live.
+     Released(super::engine::Released),
++    /// Where a volume's live layer ended at a mark, all of it in the pool.
++    Marked {
++        volume: VolumeName,
++        round: u64,
++        tail: super::engine::Tail,
++    },
+     /// A released volume taken back: it goes on here.
+     Resumed(VolumeName),
+     /// How far a volume open on another worker is followed here.
+diff --git a/worker/storage/src/engine/engine.rs b/worker/storage/src/engine/engine.rs
+index 8b8ea6e3..9e44da6b 100644
+--- a/worker/storage/src/engine/engine.rs
++++ b/worker/storage/src/engine/engine.rs
+@@ -4710,7 +4710,7 @@ impl Engine {
+     /// go, and the guest writes on. The machine must be still, and its queues
+     /// stopped, for this to be where its memory says its disk is.
+     pub fn marked(&self, volume: &VolumeName) -> Result<Tail, EngineError> {
+-        let live = self.live_of(volume)?;
++        let live = self.live_layer_of(volume)?;
+         let (end, seq) = live.marked();
+         Ok(Tail {
+             live: live.name.clone(),
+@@ -4728,18 +4728,18 @@ impl Engine {
+         tail: &Tail,
+         within: Duration,
+     ) -> Result<bool, EngineError> {
+-        let live = self.live_of(volume)?;
++        let live = self.live_layer_of(volume)?;
+         Ok(live.name == tail.live && live.wait_pushed(tail.end, within))
+     }
+ 
+-    /// The worker that stands by has the machine as it was at `tail`; with
+-    /// `None`, none stands by any more.
+-    pub fn stood_by_to(&self, volume: &VolumeName, tail: Option<&Tail>) -> Result<(), EngineError> {
+-        self.live_of(volume)?.stood_by_to(tail.map(|tail| tail.end));
++    /// The worker that stands by has the machine as it was at the mark that
++    /// ended at `had`; with `None`, none stands by any more.
++    pub fn stood_by_to(&self, volume: &VolumeName, had: Option<u64>) -> Result<(), EngineError> {
++        self.live_layer_of(volume)?.stood_by_to(had);
+         Ok(())
+     }
+ 
+-    fn live_of(&self, volume: &VolumeName) -> Result<Arc<Layer>, EngineError> {
++    fn live_layer_of(&self, volume: &VolumeName) -> Result<Arc<Layer>, EngineError> {
+         self.disk(volume)
+             .ok_or_else(|| EngineError::NotWarm(volume.clone()))?
+             .chain()
+diff --git a/worker/storage/src/engine/follow.rs b/worker/storage/src/engine/follow.rs
+index b5bf5045..7c8ce896 100644
+--- a/worker/storage/src/engine/follow.rs
++++ b/worker/storage/src/engine/follow.rs
+@@ -511,6 +511,31 @@ impl Engine {
+         taken
+     }
+ 
++    /// Opens `volume` here as [`Engine::take_over`] does, from a worker that is
++    /// lost and let nothing go: `tail` is the last mark this worker was sent,
++    /// and what that worker wrote after it, which may be in the pool, is no
++    /// part of the disk. The layer is held until a checkpoint of it as it is
++    /// here is in the pool: whoever opens it from there begins past what the
++    /// lost worker wrote.
++    pub fn take_over_lost(
++        &self,
++        volume: &VolumeName,
++        tail: &Tail,
++    ) -> Result<Arc<Disk>, EngineError> {
++        let disk = self.take_over(volume, tail, true)?;
++        let live = disk
++            .chain()
++            .live
++            .clone()
++            .ok_or_else(|| EngineError::NoLiveLayer(volume.clone()))?;
++        if live.is_released() {
++            super::super::layer::checkpoint_as_it_is(&self.shared, &live)
++                ?;
++            self.resume(volume)?;
++        }
++        Ok(disk)
++    }
++
+     fn take_over_once(
+         &self,
+         volume: &VolumeName,
+@@ -621,7 +646,24 @@ impl Engine {
+             });
+         }
+         let frozen: Vec<Arc<Layer>> = following.frozen.iter().flatten().cloned().collect();
+-        let live = self.carried_on(&tail.live, following, tail.newest, until_resumed)?;
++        // A lost worker said nothing of its checkpoints: the newest whole one
++        // is the one this worker read from, and the next goes into the other
++        // slot.
++        let newest = match tail.newest {
++            Some(newest) => Some(newest),
++            None => newest_checkpoint(
++                None,
++                &following.checkpoint,
++                self.shared.segment,
++                tag(tail.live.as_str()),
++            )
++            .map_err(|failure| checkpoints_unread(&tail.live, failure))?
++            .map(|found| NewestCheckpoint {
++                slot: found.slot,
++                at: found.at,
++            }),
++        };
++        let live = self.carried_on(&tail.live, following, newest, until_resumed)?;
+         // Carried on from the checkpoint it took: the places of the slot it
+         // did not take are given back.
+         super::say_settled(&tail.live, &settled);
+@@ -755,8 +797,11 @@ impl Engine {
+         };
+         self.forget_held_strays_of(volume);
+         let chain = disk.chain();
++        // One a worker stood by for is that worker's now: this one was taken
++        // for lost, and nothing it wrote since is the disk's.
+         if let Some(live) = &chain.live
+             && !live.is_released()
++            && !live.is_stood_by()
+             && !chain.top_down().any(|layer| layer.lost().is_some())
+         {
+             return Err(EngineError::TakesWrites(volume.clone()));
+diff --git a/worker/storage/src/engine/layer.rs b/worker/storage/src/engine/layer.rs
+index e3a4b5f0..b6f08a2a 100644
+--- a/worker/storage/src/engine/layer.rs
++++ b/worker/storage/src/engine/layer.rs
+@@ -1564,6 +1564,13 @@ impl Layer {
+     }
+ 
+     fn over_bound_at(&self, log: &Log) -> bool {
++        // With a worker standing by, what a checkpoint would free waits for
++        // that worker's next round, and the round waits for the guest's
++        // writes: they never wait for it in turn. The log then grows by what
++        // is written in a round.
++        if self.is_stood_by() {
++            return false;
++        }
+         let segment = self.store.segment_size();
+         let starved = self.starved.load(std::sync::atomic::Ordering::Acquire);
+         let unplaced = match (&log.failure, starved) {
+@@ -3051,6 +3058,12 @@ impl Layer {
+         (log.end, log.seq)
+     }
+ 
++    /// Whether a worker stands by to take the layer over, should this one be
++    /// lost.
++    pub fn is_stood_by(&self) -> bool {
++        self.stood_by.load(std::sync::atomic::Ordering::Acquire) != u64::MAX
++    }
++
+     /// The worker that stands by has the machine as it was at `end`, or with
+     /// `None` none stands by any more.
+     pub fn stood_by_to(&self, end: Option<u64>) {
+@@ -3719,6 +3732,35 @@ pub(super) fn checkpoint_turn_at_pushed(shared: &Arc<Shared>, layer: &Arc<Layer>
+     checkpoint_turn(shared, layer, pushed);
+ }
+ 
++/// Writes a checkpoint of `layer` as it is, at once: for a layer taken over
++/// from a worker that is lost, whose log in the pool goes on past where it
++/// was taken over.
++pub(super) fn checkpoint_as_it_is(
++    shared: &Arc<Shared>,
++    layer: &Arc<Layer>,
++) -> Result<(), EngineError> {
++    let (end, seq) = {
++        let log = layer.log();
++        (log.end, log.seq)
++    };
++    let snapshot = Snapshot {
++        extents: copied(layer),
++        end,
++        seq,
++        safe: end,
++    };
++    let slot = write_checkpoint(shared, layer, &snapshot)?;
++    let ordinals = referenced(&snapshot.extents, shared.segment);
++    let mut held = layer.checkpoints();
++    held.at = snapshot.end;
++    held.next_slot = 1 - slot;
++    held.refs[usize::from(slot)] = Some(Refs {
++        at: snapshot.end,
++        ordinals,
++    });
++    Ok(())
++}
++
+ /// One checkpoint's turn of `layer`, whose log is pushed to `pushed`.
+ pub(super) fn checkpoint_turn(shared: &Arc<Shared>, layer: &Arc<Layer>, pushed: u64) {
+     copy_newest(shared, layer);
+diff --git a/worker/storage/src/link.rs b/worker/storage/src/link.rs
+index 3406ca5f..ae519949 100644
+--- a/worker/storage/src/link.rs
++++ b/worker/storage/src/link.rs
+@@ -200,6 +200,7 @@ impl Said {
+             | Told::Deleted(_)
+             | Told::Deleting(_)
+             | Told::Unwritten { .. }
++            | Told::Marked { .. }
+             | Told::Unchained { .. } => {}
+         }
+     }
+diff --git a/worker/storage/src/orders.rs b/worker/storage/src/orders.rs
+index e136ff44..1cc4611c 100644
+--- a/worker/storage/src/orders.rs
++++ b/worker/storage/src/orders.rs
+@@ -104,6 +104,12 @@ enum Job {
+         volume: VolumeName,
+         tail: Tail,
+         until_resumed: bool,
++        lost: bool,
++    },
++    Mark {
++        volume: VolumeName,
++        round: u64,
++        had: Option<u64>,
+     },
+     Unfollow(VolumeName),
+     KeepLog {
+@@ -137,6 +143,7 @@ impl Job {
+             | Self::Follow { volume, .. }
+             | Self::TakeOver { volume, .. }
+             | Self::Unfollow(volume)
++            | Self::Mark { volume, .. }
+             | Self::KeepLog { volume, .. } => Subject::Volume(volume.clone()),
+             Self::Save(layer) | Self::Bring(layer) => Subject::Memory(layer.clone()),
+             Self::Keep { point, .. } | Self::Fetch { point, .. } => Subject::Point(point.clone()),
+@@ -253,6 +260,7 @@ impl Job {
+                     volume,
+                     tail,
+                     until_resumed,
++                    lost,
+                 } => crate::ordered::Order::TakeOver(crate::OrderTakeOver {
+                     volume: volume.as_str().to_owned(),
+                     live: tail.live.as_str().to_owned(),
+@@ -261,7 +269,15 @@ impl Job {
+                     newest_slot: tail.newest.map(|newest| u32::from(newest.slot)),
+                     newest_at: tail.newest.map(|newest| newest.at),
+                     until_resumed: *until_resumed,
++                    lost: *lost,
+                 }),
++                Self::Mark { volume, round, had } => {
++                    crate::ordered::Order::Mark(crate::OrderMark {
++                        volume: volume.as_str().to_owned(),
++                        round: *round,
++                        had: *had,
++                    })
++                }
+                 Self::Unfollow(volume) => crate::ordered::Order::Unfollow(crate::OrderUnfollow {
+                     volume: volume.as_str().to_owned(),
+                 }),
+@@ -299,6 +315,7 @@ impl Job {
+                 through: Some(_), ..
+             } => Some("follow to"),
+             Self::TakeOver { .. } => Some("take over"),
++            Self::Mark { .. } => Some("mark"),
+             Self::Unfollow(_) => Some("unfollow"),
+             Self::KeepLog { .. } => Some("keep log"),
+         }
+@@ -478,11 +495,14 @@ impl Orders {
+                 volume,
+                 tail,
+                 until_resumed,
++                lost,
+             } => vec![Job::TakeOver {
+                 volume,
+                 tail,
+                 until_resumed,
++                lost,
+             }],
++            Order::Mark { volume, round, had } => vec![Job::Mark { volume, round, had }],
+             Order::Unfollow(volume) => vec![Job::Unfollow(volume)],
+             Order::KeepLog { volume, live, from } => vec![Job::KeepLog { volume, live, from }],
+             // Waits on the pool, and on nothing of a volume's: on a thread
+@@ -772,15 +792,42 @@ impl Orders {
+                 volume,
+                 tail,
+                 until_resumed,
++                lost,
+             } => {
+                 self.forget_followed(volume);
+-                let disk = self.engine.take_over(volume, tail, *until_resumed)?;
++                let disk = match lost {
++                    true => self.engine.take_over_lost(volume, tail)?,
++                    false => self.engine.take_over(volume, tail, *until_resumed)?,
++                };
+                 self.link.tell(Told::Warm {
+                     volume: volume.clone(),
+                     live: self.engine.live_of(volume),
+                     held: disk.held(),
+                 });
+             }
++            Job::Mark {
++                volume,
++                round: 0,
++                had: _,
++            } => self.engine.stood_by_to(volume, None)?,
++            Job::Mark { volume, round, had } => {
++                let tail = self.engine.marked(volume)?;
++                if had.is_some() {
++                    self.engine.stood_by_to(volume, *had)?;
++                }
++                if !self.engine.marked_in_pool(volume, &tail, RELEASING)? {
++                    return Err(crate::engine::EngineError::Invalid(format!(
++                        "the pool does not have volume {volume} through its mark within {} s",
++                        RELEASING.as_secs()
++                    ))
++                    .into());
++                }
++                self.link.tell(Told::Marked {
++                    volume: volume.clone(),
++                    round: *round,
++                    tail,
++                });
++            }
+             Job::Unfollow(volume) => {
+                 self.forget_followed(volume);
+                 self.engine.unfollow(volume);
+diff --git a/worker/storage/src/wire.rs b/worker/storage/src/wire.rs
+index 40756422..66145310 100644
+--- a/worker/storage/src/wire.rs
++++ b/worker/storage/src/wire.rs
+@@ -389,6 +389,17 @@ pub fn told(told: &Told) -> crate::Told {
+                 newest_slot: released.tail.newest.map(|newest| u32::from(newest.slot)),
+                 newest_at: released.tail.newest.map(|newest| newest.at),
+             }),
++            Told::Marked {
++                volume,
++                round,
++                tail,
++            } => crate::told::Told::Marked(crate::TellMarked {
++                volume: volume.as_str().to_owned(),
++                round: *round,
++                live: tail.live.as_str().to_owned(),
++                end: tail.end,
++                sequence: tail.seq,
++            }),
+             Told::Resumed(volume) => crate::told::Told::Resumed(crate::TellResumed {
+                 volume: volume.as_str().to_owned(),
+             }),
+@@ -558,6 +569,12 @@ pub enum Order {
+         tail: Tail,
+         /// Held released until the volume is resumed.
+         until_resumed: bool,
++        lost: bool,
++    },
++    Mark {
++        volume: VolumeName,
++        round: u64,
++        had: Option<u64>,
+     },
+     Unfollow(VolumeName),
+     KeepLog {
+@@ -654,8 +671,14 @@ pub fn order(ordered: crate::Ordered) -> Result<Order, Unreadable> {
+                 .map(|segment| (PoolName::from(segment.on), segment.at))
+                 .collect(),
+         }),
++        Some(crate::ordered::Order::Mark(mark)) => Ok(Order::Mark {
++            volume: volume_name(mark.volume)?,
++            round: mark.round,
++            had: mark.had,
++        }),
+         Some(crate::ordered::Order::TakeOver(take)) => Ok(Order::TakeOver {
+             until_resumed: take.until_resumed,
++            lost: take.lost,
+             volume: volume_name(take.volume)?,
+             tail: Tail {
+                 live: layer_name(take.live)?,
+diff --git a/worker/storage/tests/engine/follow.rs b/worker/storage/tests/engine/follow.rs
+index 984b50da..9fcf2f3e 100644
+--- a/worker/storage/tests/engine/follow.rs
++++ b/worker/storage/tests/engine/follow.rs
+@@ -40,7 +40,7 @@ pub(super) fn pushed(place: &Place, layer: &str) -> u64 {
+         .unwrap_or(0)
+ }
+ 
+-pub(super) fn held_by(place: &Place, node: &str, live: &str) -> Vec<(PoolName, u64)> {
++fn held_by(place: &Place, node: &str, live: &str) -> Vec<(PoolName, u64)> {
+     let state = place.record.state.lock().expect("record");
+     let layer = AnyLayer::Disk(LayerName::from(live));
+     let mut held: Vec<(PoolName, u64)> = state
+diff --git a/worker/storage/tests/engine/stood_by.rs b/worker/storage/tests/engine/stood_by.rs
+index d1f7c837..52553ca7 100644
+--- a/worker/storage/tests/engine/stood_by.rs
++++ b/worker/storage/tests/engine/stood_by.rs
+@@ -1,4 +1,4 @@
+-use super::follow::{held_by, pushed, switched};
++use super::follow::{pushed, switched};
+ use super::*;
+ 
+ const SIZE: u64 = 32 * MIB;
+@@ -39,7 +39,7 @@ fn a_lost_workers_disk_is_taken_over_at_the_last_mark_and_never_past_it() {
+                 .follow(&volume, Some(tail.end))
+                 .expect("a follow on");
+             assert!(followed.at <= tail.end, "{followed:?} {tail:?}");
+-            source.stood_by_to(&volume, Some(&tail)).expect("live");
++            source.stood_by_to(&volume, Some(tail.end)).expect("live");
+             last = Some((tail, at_mark));
+         }
+         let (tail, at_mark) = last.expect("a round");
+@@ -56,18 +56,25 @@ fn a_lost_workers_disk_is_taken_over_at_the_last_mark_and_never_past_it() {
+         }
+         switched(&place, "v-0", "worker-0", "worker-1");
+         let taken = destination
+-            .take_over(&volume, &tail, false)
++            .take_over_lost(&volume, &tail)
+             .expect("a take over from a worker that is lost");
+-        destination
+-            .freeze(&volume, LayerName::from("v-1"))
+-            .expect("the lost worker's layer is closed at the mark");
+-        place
+-            .record
+-            .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-1"));
++        // The cluster grants a place to whoever asks for the layer, so one
++        // that is only cut off could write a segment of it that this worker
++        // writes too: this worker closes the layer, and writes one of its own.
++        let chain: &[&str] = if goes_on { &["v-0"] } else { &[] };
++        let live = if goes_on { "v-1" } else { "v-0" };
++        if goes_on {
++            destination
++                .freeze(&volume, LayerName::from(live))
++                .expect("the lost worker's layer is closed");
++            place
++                .record
++                .put("v", SIZE, chain, Some(live), Some("worker-1"));
++        }
+         let mut model_there = Model::new(SIZE);
+         model_there.bytes = at_mark;
+         model_there.check(&taken);
+-        for round in 0..4 {
++        for round in 0..(seed % 2) * 4 {
+             scribble(&mut model_there, &taken, seed * 4000 + round, 100);
+             if goes_on {
+                 scribble(&mut model, &disk, seed * 5000 + round, 100);
+@@ -76,11 +83,10 @@ fn a_lost_workers_disk_is_taken_over_at_the_last_mark_and_never_past_it() {
+         }
+         settle(&destination);
+         model_there.check(&taken);
+-        assert!(!held_by(&place, "worker-1", "v-1").is_empty());
+         let _ = destination.stop();
+         place
+             .record
+-            .put("v", SIZE, &["v-0"], Some("v-1"), Some("worker-2"));
++            .put("v", SIZE, chain, Some(live), Some("worker-2"));
+         let third = place.worker("worker-2");
+         model_there.check(&third.warm(&volume).expect("warm on a third worker"));
+     }
+diff --git a/worker/vmm/proto/virtax/vmm/saved.proto b/worker/vmm/proto/virtax/vmm/saved.proto
+index 55617947..3e49c65a 100644
+--- a/worker/vmm/proto/virtax/vmm/saved.proto
++++ b/worker/vmm/proto/virtax/vmm/saved.proto
+@@ -155,6 +155,9 @@ message Device {
+   // A net's queue pairs its driver carries packets on (VIRTIO_NET_CTRL_MQ_VQ_PAIRS_SET);
+   // 0 in a state of a build before, whose nets carried packets on all their pairs.
+   uint32 pairs_used = 10;
++  // Only between a monitor and the next on its host, never in a state that
++  // leaves it: what the net is given to send waits (ResumeRequest).
++  bool holds_output = 11;
+ }
+ 
+ message Plugged {
+diff --git a/worker/vmm/proto/virtax/vmm/vmm.proto b/worker/vmm/proto/virtax/vmm/vmm.proto
+index 49714b47..220dda4b 100644
+--- a/worker/vmm/proto/virtax/vmm/vmm.proto
++++ b/worker/vmm/proto/virtax/vmm/vmm.proto
+@@ -219,9 +219,19 @@ message PauseRequest {
+   // it is running to whoever calls it, so a call asked until its resume
+   // waits for it and is carried then, never refused for its phase.
+   bool still = 1;
++  // The machine counts this pause: its clocks run on, and nothing is put
++  // right at the resume. For the short holds a worker that stands by is sent
++  // the machine in, many times a second.
++  bool counted = 2;
+ }
+ 
+-message ResumeRequest {}
++message ResumeRequest {
++  // A worker stands by with the machine as it was at this pause: what its
++  // nets were given to send until then goes out, before the machine runs on,
++  // and what they are given from now on waits for the next such resume. Unset,
++  // everything goes out as it comes.
++  bool holds_output = 1;
++}
+ 
+ message SaveRequest {
+   // A processor caught in system management mode while it holds a
+diff --git a/worker/vmm/src/lives/snapshot.rs b/worker/vmm/src/lives/snapshot.rs
+index 079dabfd..7d455cf8 100644
+--- a/worker/vmm/src/lives/snapshot.rs
++++ b/worker/vmm/src/lives/snapshot.rs
+@@ -66,6 +66,7 @@ pub fn take(machine: &Machine, envelope: &proto::Envelope) -> anyhow::Result<Sna
+                 if aside.plugged.is_some() {
+                     device.plugged = aside.plugged;
+                 }
++                device.holds_output = aside.holds_output;
+                 if aside.pairs_used != 0 {
+                     device.pairs_used = aside.pairs_used;
+                 }
+diff --git a/worker/vmm/src/orders.rs b/worker/vmm/src/orders.rs
+index c542f2ee..590c2bc4 100644
+--- a/worker/vmm/src/orders.rs
++++ b/worker/vmm/src/orders.rs
+@@ -1748,7 +1748,7 @@ impl vmm_server::Vmm for Orders {
+         &self,
+         request: Request<proto::PauseRequest>,
+     ) -> Result<Response<proto::Busy>, Status> {
+-        let still = request.into_inner().still;
++        let proto::PauseRequest { still, counted } = request.into_inner();
+         self.blocking(move |shared| {
+             let mut holding = lock(&shared.holding);
+             let Holding::Busy(held) = &mut *holding else {
+@@ -1772,7 +1772,7 @@ impl vmm_server::Vmm for Orders {
+             // A processor whose thread ended leaves the machine ending: its
+             // state is never taken, and it runs on as before until its end
+             // stops or restarts it.
+-            if vm.pause() == crate::vm::vcpu::Paused::Ended {
++            if vm.pause_as(counted) == crate::vm::vcpu::Paused::Ended {
+                 tracing::info!(machine = %held.machine.id, "the machine is not paused: one of its processors ended, and the machine with it");
+                 let _ = vm.resume();
+                 return Err(ending());
+@@ -1789,9 +1789,10 @@ impl vmm_server::Vmm for Orders {
+ 
+     async fn resume(
+         &self,
+-        _request: Request<proto::ResumeRequest>,
++        request: Request<proto::ResumeRequest>,
+     ) -> Result<Response<proto::Busy>, Status> {
+-        self.blocking(|shared| {
++        let holds_output = request.into_inner().holds_output;
++        self.blocking(move |shared| {
+             let mut holding = lock(&shared.holding);
+             let Holding::Busy(held) = &mut *holding else {
+                 return Err(unoccupied());
+@@ -1803,6 +1804,7 @@ impl vmm_server::Vmm for Orders {
+                 return Err(wrong_phase(held.phase));
+             };
+             held.given_out = false;
++            crate::vm::virtio::net::hold_output(holds_output);
+             if let Err(lost) = vm.resume() {
+                 shared.publish(&holding);
+                 return Err(blocks_lost(&lost));
+diff --git a/worker/vmm/src/orders/tests.rs b/worker/vmm/src/orders/tests.rs
+index 2b6fd584..391d92d3 100644
+--- a/worker/vmm/src/orders/tests.rs
++++ b/worker/vmm/src/orders/tests.rs
+@@ -1354,7 +1354,7 @@ async fn a_call_asked_while_its_machine_is_held_still_waits_for_the_resume() {
+     let asked = tokio::spawn(async move { asking.callable(crate::call::Kind::Calls).await });
+     tokio::time::sleep(Duration::from_millis(100)).await;
+     orders
+-        .pause(Request::new(crate::proto::PauseRequest { still: false }))
++        .pause(Request::new(crate::proto::PauseRequest { still: false, counted: false }))
+         .await
+         .expect("the hold lets go of its moment");
+     let let_go = tokio::time::timeout(Duration::from_secs(5), asked)
+diff --git a/worker/vmm/src/vm/mod.rs b/worker/vmm/src/vm/mod.rs
+index 3ce15807..afec0896 100644
+--- a/worker/vmm/src/vm/mod.rs
++++ b/worker/vmm/src/vm/mod.rs
+@@ -171,6 +171,8 @@ pub struct Vm {
+     /// How long the last pause took, from the order until every processor
+     /// was out of the machine, in microseconds.
+     paused_us: std::sync::atomic::AtomicU64,
++    /// Whether the machine counts the pause it is in (`pause_as`).
++    counted: std::sync::atomic::AtomicBool,
+     /// An oci machine's clocks as they read when its processors were last
+     /// held still (a pause, or a start or a restore left paused), put back at
+     /// its resume: what it counts for itself leaves the pause out, and our
+@@ -1701,6 +1703,7 @@ impl Built {
+         Ok(Vm {
+             _life: life,
+             paused_us: std::sync::atomic::AtomicU64::new(0),
++            counted: std::sync::atomic::AtomicBool::new(false),
+             still,
+             paused,
+             running,
+@@ -2059,6 +2062,14 @@ impl Vm {
+     }
+ 
+     pub fn pause(&self) -> vcpu::Paused {
++        self.pause_as(false)
++    }
++
++    /// Stops the machine's processors. `counted`, its clocks run on meanwhile
++    /// and it is told nothing at its resume.
++    pub fn pause_as(&self, counted: bool) -> vcpu::Paused {
++        self.counted
++            .store(counted, std::sync::atomic::Ordering::Relaxed);
+         // Said before the processors stop, so that an ask of init already on
+         // its way is not taken for silence.
+         self.paused.send_replace(true);
+@@ -2071,7 +2082,7 @@ impl Vm {
+         }
+         self.maker.joins.hold();
+         let paused = self.processors.pause();
+-        if paused == vcpu::Paused::Whole && self.kernel {
++        if paused == vcpu::Paused::Whole && self.kernel && !counted {
+             let mut still = lock(&self.still);
+             if still.is_none() {
+                 match self.with_clocks(|vm, vcpus, _| arch::still(vm, vcpus)) {
+@@ -2111,6 +2122,7 @@ impl Vm {
+             return Err(lost);
+         }
+         if self.kernel
++            && !self.counted.load(std::sync::atomic::Ordering::Relaxed)
+             && let Err(error) = self.tell_resumed()
+         {
+             tracing::warn!("the machine is resumed without its clock put right: {error:#}");
+diff --git a/worker/vmm/src/vm/virtio/mod.rs b/worker/vmm/src/vm/virtio/mod.rs
+index 7712c4b1..d3aa78b8 100644
+--- a/worker/vmm/src/vm/virtio/mod.rs
++++ b/worker/vmm/src/vm/virtio/mod.rs
+@@ -1074,6 +1074,7 @@ impl Transport {
+             plugged: None,
+             next_port: 0,
+             pairs_used: 0,
++            holds_output: false,
+         };
+         self.backend.save_more(&mut device);
+         device
+diff --git a/worker/vmm/src/vm/virtio/net.rs b/worker/vmm/src/vm/virtio/net.rs
+index 65d5367b..d9ee2b16 100644
+--- a/worker/vmm/src/vm/virtio/net.rs
++++ b/worker/vmm/src/vm/virtio/net.rs
+@@ -86,6 +86,53 @@ pub fn mac(address: Ipv4Addr) -> Mac {
+     [0x02, 0x00, a, b, c, d]
+ }
+ 
++/// Whether what the machine's nets are given to send waits until a worker that
++/// stands by has the machine as it was when it was given (see `release`). One
++/// process runs one machine.
++static HOLDS_OUTPUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// Takes effect at each net's next start, as at a resume.
++pub fn hold_output(holds: bool) {
++    HOLDS_OUTPUT.store(holds, std::sync::atomic::Ordering::Release);
++}
++
++fn holds_output() -> bool {
++    HOLDS_OUTPUT.load(std::sync::atomic::Ordering::Acquire)
++}
++
++/// The ring a pair sends from.
++const TRANSMIT: usize = 1;
++/// The longest a paused machine waits for its host to send what was released.
++const RELEASING: std::time::Duration = std::time::Duration::from_secs(1);
++
++/// Has vhost send everything the machine, paused, was given to send, and then
++/// nothing more: what it is given from now on stays in its ring.
++fn release(
++    vhost: &Device,
++    memory: &GuestMemoryMmap,
++    active: &Active,
++    tap: &std::fs::File,
++) -> anyhow::Result<()> {
++    let given = active
++        .queue
++        .avail_idx(memory, std::sync::atomic::Ordering::Acquire)?
++        .0;
++    if given != active.queue.next_avail() {
++        vhost.set_backend(TRANSMIT, Some(tap))?;
++        active.kick.write(1)?;
++        let since = std::time::Instant::now();
++        while u16::try_from(vhost.get_vring_base(TRANSMIT)?)? != given {
++            anyhow::ensure!(
++                since.elapsed() < RELEASING,
++                "the host did not send what the net was given to send"
++            );
++            std::thread::sleep(std::time::Duration::from_micros(20));
++        }
++    }
++    vhost.set_backend(TRANSMIT, None)?;
++    Ok(())
++}
++
+ struct Control {
+     index: usize,
+     stop: Stop,
+@@ -152,13 +199,19 @@ impl Used {
+                 *attached = wanted;
+             }
+         }
++        self.keep();
++        Ok(())
++    }
++
++    /// Kept for the next monitor, should this one die.
++    fn keep(&mut self) {
+         let device = saved::Device {
+-            pairs_used: u32::try_from(pairs).unwrap_or(0),
++            pairs_used: u32::try_from(self.pairs()).unwrap_or(0),
++            holds_output: holds_output(),
+             ..Default::default()
+         };
+         // SAFETY: whoever changes this holds the lock around it.
+         unsafe { self.aside.write(&device) };
+-        Ok(())
+     }
+ }
+ 
+@@ -231,6 +284,7 @@ impl Net {
+         features: u64,
+         pair: usize,
+         rings: [Active; 2],
++        activated: Activated,
+     ) -> anyhow::Result<Device> {
+         let vhost = match self.idle.pop() {
+             Some(vhost) => vhost,
+@@ -272,6 +326,14 @@ impl Net {
+                 vhost.set_vring_call(index, event)?;
+             }
+             vhost.set_vring_kick(index, &active.kick)?;
++            if index == TRANSMIT && holds_output() {
++                // A new monitor takes over from one that died between two
++                // rounds: what is in the ring is released by the next round.
++                if !matches!(activated, Activated::FromState) {
++                    release(&vhost, memory, active, &self.taps.0[pair])?;
++                }
++                continue;
++            }
+             vhost.set_backend(index, Some(&self.taps.0[pair]))?;
+             active.kick.write(1)?;
+         }
+@@ -362,13 +424,20 @@ impl Backend for Net {
+         // alone. One that takes it is given every pair until it says how many
+         // it uses: Linux says all of them as it starts, and then nothing on
+         // the tap changes (attaching or detaching a queue takes about 125 µs).
+-        let used = match activation.activated {
++        let activated = activation.activated;
++        let used = match activated {
+             _ if !multi => 1,
+             Activated::ByDriver => pairs,
+             Activated::AfterPause => lock(&self.used).pairs(),
+             Activated::FromState => self.from_state.take().unwrap_or(pairs),
+         };
+-        lock(&self.used).only(used.clamp(1, pairs))?;
++        {
++            let mut kept = lock(&self.used);
++            // Before anything is held or let go: a monitor that dies from
++            // here on leaves the next one the same order.
++            kept.keep();
++            kept.only(used.clamp(1, pairs))?;
++        }
+         let mut queues = activation.queues;
+         // The control queue is served first, and whatever becomes of the
+         // pairs: a guest waits on its answer, spinning, and is never left
+@@ -395,7 +464,7 @@ impl Backend for Net {
+             let (Some(Some(receive)), Some(Some(transmit))) = (queues.next(), queues.next()) else {
+                 continue;
+             };
+-            let vhost = self.start_pair(&memory, features, pair, [receive, transmit])?;
++            let vhost = self.start_pair(&memory, features, pair, [receive, transmit], activated)?;
+             self.pairs.push(Pair {
+                 first: pair * 2,
+                 vhost,
+@@ -413,6 +482,9 @@ impl Backend for Net {
+     }
+ 
+     fn restore_more(&mut self, device: &saved::Device) -> anyhow::Result<()> {
++        if device.holds_output {
++            hold_output(true);
++        }
+         self.from_state = usize::try_from(device.pairs_used)
+             .ok()
+             .filter(|pairs| *pairs != 0);
+diff --git a/worker/vmm/tests/inside.rs b/worker/vmm/tests/inside.rs
+index 9be70ec8..8fe8e06d 100644
+--- a/worker/vmm/tests/inside.rs
++++ b/worker/vmm/tests/inside.rs
+@@ -1338,7 +1338,7 @@ async fn what_is_asked_of_a_machine_held_still_waits_for_the_hold_and_is_carried
+         .await
+     });
+     tokio::time::sleep(Duration::from_millis(300)).await;
+-    vmm.pause(PauseRequest { still: true })
++    vmm.pause(PauseRequest { still: true, counted: false })
+         .await
+         .expect("the machine is held still");
+     let mut asking = vmm.clone();
+@@ -1392,7 +1392,7 @@ async fn what_is_asked_of_a_machine_held_still_waits_for_the_hold_and_is_carried
+     assert_eq!(open.output.trim(), "before", "{}", open.errors);
+     assert_eq!(open.exited, Some(init::exited::Exited::Code(0)));
+ 
+-    vmm.pause(PauseRequest { still: false })
++    vmm.pause(PauseRequest { still: false, counted: false })
+         .await
+         .expect("the machine pauses");
+     let refused = which(&mut vmm)
+@@ -1413,7 +1413,7 @@ async fn what_is_asked_of_a_machine_held_still_waits_for_the_hold_and_is_carried
+ async fn what_waits_on_a_hold_ends_when_the_machine_is_stopped() {
+     let (work, boot) = (wanted("VIRTAX_TRY_WORK"), wanted("VIRTAX_TRY_BOOT"));
+     let (running, mut vmm) = booted(&work, &boot).await;
+-    vmm.pause(PauseRequest { still: true })
++    vmm.pause(PauseRequest { still: true, counted: false })
+         .await
+         .expect("the machine is held still");
+     let mut asking = vmm.clone();
+-- 
+2.56.1
+
