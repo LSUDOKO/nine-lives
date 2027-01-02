@@ -169,6 +169,8 @@ SQL""",
 def run(r, cloud=None, loaded=False):
     disk = None
     if not cloud and Path("out/trial").exists():
+        r["profile"] = Path("out/profile").read_text().strip()
+        require(r["profile"] in ("gigabit", "unlimited"), "unknown link profile")
         r["trial"] = int(Path("out/trial").read_text())
         r["host_boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
         r["cpu"] = next(
@@ -260,6 +262,8 @@ def run(r, cloud=None, loaded=False):
                 traffic.progress(observer, event)
                 if "trial" in r:
                     event["resources"].append(encoding.counters((old, new)))
+                    if r["profile"] == "gigabit":
+                        event["shaper"] = encoding.shaper(new)
             event["sessions"] = json.loads(
                 query(
                     "SELECT json_agg(pid ORDER BY pid) FROM pg_stat_activity WHERE state='idle in transaction'"

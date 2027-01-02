@@ -2,6 +2,7 @@
 
 import json
 import math
+import subprocess
 import sys
 from pathlib import Path
 from statistics import median
@@ -24,6 +25,14 @@ def counters(nodes):
             Path(f"/sys/class/net/peer{node[2:]}/statistics/rx_bytes").read_text()
         )
     return {"cpu_us": cpu, "bytes": sent}
+
+
+def shaper(node):
+    result = subprocess.check_output(
+        ["tc", "-s", "qdisc", "show", "dev", "peer" + node[2:]], text=True
+    )
+    require("qdisc tbf" in result and "rate 1Gbit" in result, "missing ingress limit")
+    return result
 
 
 def measure(event):
@@ -49,12 +58,19 @@ def summarize(records):
     )
     for key in ("host_boot", "boot"):
         require(len({r[key] for r in records if r[key]}) == 5, "reused kernel")
+    profiles = {r.get("profile", "unlimited") for r in records}
+    require(profiles in ({"unlimited"}, {"gigabit"}), "mixed link profiles")
     pairs = []
     for r in records:
         require(len(r["turns"]) == 3, "incomplete sequence")
         modes = {False: [], True: []}
         for n, t in enumerate(r["turns"], 1):
             require(t["compressed"] is ((r["trial"] + n) % 2 == 0), "unexpected order")
+            if "gigabit" in profiles:
+                require(
+                    "qdisc tbf" in t["shaper"] and "rate 1Gbit" in t["shaper"],
+                    "missing limit",
+                )
             modes[t["compressed"]].append(measure(t))
         pair = {}
         for key in modes[True][0]:
